@@ -18,13 +18,13 @@ The kinds of use:
 Two programs read this file, so the form of the entries matters. An entry is a section with a line `- Kind:`.
 Every name in backquotes on its `- Notice:` line, and every item of its `- Paths:` list, is a path from the root
 of the repository; `*` stands for any part of one file name. `crates/sumac/tests/notices.rs` fails when such a
-path matches no file, when `LICENSE` is not the text that mozilla.org publishes, when a licence text inside a
+path matches no file, when `LICENSE` is not the text that mozilla.org publishes, when a license text inside a
 notice file has changed, when a file of the kind translation does not name the notice file of its entry, or when
 a file with data of the SkyWater kit that can hold a comment does not carry the kit's notice.
 `tools/licence-headers` leaves the paths of the kinds translation, data from and computed with alone when it
-puts the licence notice into source files.
+puts the license notice into source files.
 
-What a licence permits is a question for a lawyer. Where this file says what terms ask for, it quotes them; where
+What a license permits is a question for a lawyer. Where this file says what terms ask for, it quotes them; where
 it draws a conclusion, it says "our reading", and that is the reading of engineers.
 
 ## Berkeley BSIM4 equations
@@ -62,7 +62,7 @@ original, so no line can be drawn through these files and the notice covers them
 are generated from them by `crates/sumac-bsim4/make_values.py`. The two patches are changes to
 `bsim4v5/b4v5ld.c` of ngspice and quote lines of it.
 
-ngspice's own file `COPYING` says that its "Modified BSD" licence "is adopted for all of its source code, test
+ngspice's own file `COPYING` says that its "Modified BSD" license "is adopted for all of its source code, test
 and example files except for the files listed below", and the BSIM4 folders are not in that list; each of them
 still holds the Berkeley terms. Sumac keeps the Berkeley terms.
 
@@ -84,10 +84,10 @@ What is said above about ngspice's `COPYING` holds here too.
 - Source: ngspice 47, `src/spicelib/devices/devsup.c`, functions `DEVfetlim`, `DEVlimvds` and `DEVpnjlim`. The
   file begins with three lines: "Copyright 1990 Regents of the University of California. All rights reserved.",
   "Author: 1985 Thomas L. Quarles" and "Modified: 2000 AlansFixes".
-- Terms: the "Modified BSD" licence of ngspice (its file `COPYING`): source must keep the copyright notice, the
+- Terms: the "Modified BSD" license of ngspice (its file `COPYING`): source must keep the copyright notice, the
   conditions and the disclaimer; binaries must reproduce them "in the documentation and/or other materials
   provided with the distribution"; the names of the holders may not be used to promote products.
-- Notice: `crates/sumac-bsim4/NOTICE`, with the licence text as it is.
+- Notice: `crates/sumac-bsim4/NOTICE`, with the license text as it is.
 - Paths:
   - `crates/sumac-bsim4/src/limiting.rs`
 
@@ -99,8 +99,8 @@ model in `crates/sumac-models` calls them.
 - Kind: follows
 - Source: ngspice 47, `src/spicelib/devices/dio`, `bjt`, `sw`, `csw`, `res`, `cap`, `ind`, `vsrc`, `isrc` and
   `asrc`, which go back to SPICE3 of the University of California, Berkeley.
-- Terms: the "Modified BSD" licence of ngspice, as above.
-- Notice: `crates/sumac-models/NOTICE`, `crates/sumac-circuit/NOTICE`, each with the licence text as it is.
+- Terms: the "Modified BSD" license of ngspice, as above.
+- Notice: `crates/sumac-models/NOTICE`, `crates/sumac-circuit/NOTICE`, each with the license text as it is.
 - Paths:
   - `crates/sumac-models/src/behavior.rs`
   - `crates/sumac-models/src/bjt.rs`
@@ -115,10 +115,10 @@ These files give the same results as ngspice for the same model cards and are te
 and the meaning of every parameter were taken from the source files of ngspice; the code is Sumac's own, with
 another structure (devices evaluated in batches, derivatives by dual numbers) and partly other formulas, such as
 the excess phase of the bipolar transistor and the limiting of junction voltages. Whether following equations
-this closely makes a file a derived work is not for engineers to say, so the notice and the licence text of
+this closely makes a file a derived work is not for engineers to say, so the notice and the license text of
 ngspice are kept with both crates.
 
-## ngspice: netlist language and numerical behaviour
+## ngspice: netlist language and numerical behavior
 
 - Kind: follows
 - Source: ngspice 47, by running it and by reading `src/frontend/inpcom.c`, `inp.c`, `subckt.c`,
@@ -126,12 +126,12 @@ ngspice are kept with both crates.
   device folders; `docs/spec/sky130-dialect.md` and `docs/spec/ngspice-numerics.md` give the file and line for
   each rule. The runs that these two documents report were made with ngspice 46 where they do not name
   version 47; both say so at their head, and the second lists in its section 0.4 what differs between the two.
-- Terms: the "Modified BSD" licence of ngspice for most of these files. Of the exceptions that `COPYING` lists,
+- Terms: the "Modified BSD" license of ngspice for most of these files. Of the exceptions that `COPYING` lists,
   these were read: `src/frontend/numparam` ("LGPLv2 or newer"); two files of `src/maths/KLU` ("LGPLv2"), namely
   `klusmp.c`, the wrapper of ngspice, and `klu_defaults.c`, the default settings; `src/maths/sparse` ("unnamed
   MIT license"); `src/osdi` ("MPLv2.0"); and `src/xspice` ("public domain").
-- Notice: `crates/sumac-netlist/NOTICE`. No licence text is attached, because nothing of the text of ngspice is
-  in these files (our reading: behaviour is not covered by its licences).
+- Notice: `crates/sumac-netlist/NOTICE`. No license text is attached, because nothing of the text of ngspice is
+  in these files (our reading: behavior is not covered by its licenses).
 - Paths:
   - `crates/sumac-netlist/src/*.rs`
   - `crates/sumac-expr/src/functions.rs`
@@ -144,7 +144,7 @@ The reader accepts the netlists that ngspice accepts in the mode the SKY130 kit 
 values; the raw files are in the format ngspice reads and writes; options such as `rshunt` mean what they mean
 there. The two documents describe the rules in their own words and as formulas, with the names of functions and
 variables of ngspice as references. A comparison of every run of six words in the tracked files with the whole
-source of ngspice 47 found, outside the licence texts and the BSIM parameter names, only runs of digits, single
+source of ngspice 47 found, outside the license texts and the BSIM parameter names, only runs of digits, single
 letters and everyday phrases; no function of `src/frontend/numparam` has its name in the reader, apart from
 words of the netlist language (`agauss`, `gauss`, `aunif`, `unif`, `limit`, `ternary_fcn`) and the words
 formula, keyword and message.
@@ -173,11 +173,11 @@ the two parts of ln 2 in common with `e_exp.c` and nothing else) and the tests w
   `sky130A`. `docs/spec/sky130-dialect.md`, section 0, names the build that was read for the netlist reader;
   which build each data file was made from is not recorded in the files.
 - Terms: Apache License 2.0, "Copyright 2020 The SkyWater PDK Authors" (2022 on seven files of the "combined"
-  models, its library files among them). Section 4 asks that recipients get a copy of the licence, that changed
+  models, its library files among them). Section 4 asks that recipients get a copy of the license, that changed
   files say they were changed, and that the notices be kept.
 - Notice: `crates/sumac-bsim4/LICENSE-SKY130`, `crates/sumac-models/LICENSE-SKY130`,
-  `crates/sumac-netlist/LICENSE-SKY130`, each with the licence text as it is and with what was changed. The
-  three reference files and the four circuits also carry the copyright line, the name of the licence and what
+  `crates/sumac-netlist/LICENSE-SKY130`, each with the license text as it is and with what was changed. The
+  three reference files and the four circuits also carry the copyright line, the name of the license and what
   was changed in comments of their own. The data files of the netlist reader cannot: every line of them is read
   as data.
 - Paths:
@@ -214,9 +214,9 @@ symbols is in the repository.
   confirming half of the references of the benchmark, which ngspice computed, for its own error at default
   options, which is kept with them, and for one observation in `tests/corpus/RESULTS.md` (`uic`).
   `tests/targets/references.txt` says for each of its few numbers what ngspice and what Sumac found.
-- Terms: ngspice is under its "Modified BSD" licence, Xyce under the GNU General Public License, "either
+- Terms: ngspice is under its "Modified BSD" license, Xyce under the GNU General Public License, "either
   version 3 of the License, or (at your option) any later version". Our reading: numbers that a program
-  computes are not covered by the licence of the program, and no text of either program is in these files.
+  computes are not covered by the license of the program, and no text of either program is in these files.
 - Notice: `crates/sumac-bsim4/NOTICE`, `crates/sumac-models/NOTICE`, `crates/sumac-circuit/NOTICE`,
   `crates/sumac-netlist/NOTICE`; the files in the folder tests at the root say at their head, or the
   programs beside them say, how they were made.
@@ -238,7 +238,7 @@ Where the circuits use the SKY130 kit, the results also depend on its models; se
 
 - Kind: data from
 - Source: 42 public repositories of circuit designs, each named in `tests/corpus/MANIFEST.md` with its address,
-  the commit that was read and its licence.
+  the commit that was read and its license.
 - Terms: Apache-2.0 for 27 of them, MIT for 12, Apache-2.0 and MPL-2.0 for 2, and the GNU General Public
   License 3 for one (`lhrodovalho_sky130_rodovalho_ip__sbcs`).
 - Notice: `tests/corpus/MANIFEST.md`.
@@ -349,7 +349,7 @@ Sumac.
 
 Nothing in the repository is taken from Xyce, which is under the GNU General Public License, version 3 or later.
 The numeric constants and every run of six words of the tracked files were compared with its source and its
-regression suite. No constant is shared with Xyce alone. The runs of words that both have are: the licence texts
+regression suite. No constant is shared with Xyce alone. The runs of words that both have are: the license texts
 and notices that the notice files hold, which Xyce holds as well; names of BSIM parameters with their values, in
 the order in which model cards give them; lines of the Berkeley BSIM4 code in the two patches, which Xyce has in
 its own BSIM4 model and which reached Sumac from ngspice (above); lines of netlists such as `l 0 0 w 0 0`; runs

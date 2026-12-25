@@ -19,7 +19,7 @@ such as `.meas` and unknown `.options` are skipped with a warning.)
 | Crate | Role |
 |---|---|
 | `sumac-num` | SIMD lanes, automatic derivatives, complex numbers, own `exp` and `ln` |
-| `sumac-sparse` | Sparse LU factorisation, real and complex |
+| `sumac-sparse` | Sparse LU factorization, real and complex |
 | `sumac-expr` | Expressions with exact partial derivatives |
 | `sumac-circuit` | `Circuit`: flat, evaluated, in SI units. The meeting point of all front ends |
 | `sumac-netlist` | SPICE text and process design kits to `Circuit` |
@@ -84,6 +84,18 @@ signal handler; what was committed or written by then stays valid. The raw file 
 plot is marked as incomplete from its first byte on, and the mark is removed when the
 analysis has succeeded, so that a killed run cannot be mistaken for a finished one.
 
+A transient analysis that would not end stops by itself. The loop in
+`crates/sumac/src/run.rs`, which serves the command line, C and Python, looks back over
+the last 5 million points, or over the last 1 GB of results if they are fewer. It does so
+every 200,000 points or every 40 MB. If the steps covered, in the mean, less than 1e-3 of
+the longest one, and if at that pace the rest would take more than 1e8 points and 1e9
+numbers, that is an honest stop. (A point before the first recorded time counts for two
+numbers.) The stretch has to be long, because a burst of fast pulses at the start of a
+quiet run looks as if it had no end. A run whose longest step asks for 1e7 points or more
+is never stopped. Counts and simulated time decide, never a clock, so that a busy machine
+stops a run where an idle one does. A program that proposes and commits the steps itself
+is not stopped.
+
 A number that is not finite ends in a step that is repeated or in an error that names
 the device or the node. It is never a result, and never a panic.
 
@@ -106,7 +118,7 @@ the device or the node. It is never a result, and never a panic.
    time. Never a wrong result with exit code 0. This is meant for everything that is recorded:
    the voltages of nodes, the currents of sources and inductors, and every current that is
    the rate of change of a charge. It is the rule and not yet the record: of the 1,706 cases
-   in `tests/families`, 375 come back wrong with exit code 0, most of them in currents and
+   in `tests/families`, 374 come back wrong with exit code 0, most of them in currents and
    charges. "Known limits and defects" in [manual.md](manual.md) says which.
 4. No stop where ngspice 47 completes at the same `reltol` and default options otherwise, on
    the circuit families in `tests/families`. `expected.txt` there has every case, and what
@@ -262,13 +274,13 @@ accurate; `trbdf2` takes two stages in every step, does not ring and is as accur
 
 ### Jumps
 
-Switches, and behavioural sources with comparisons, `u`, `sgn`, rounding, remainders or
+Switches, and behavioral sources with comparisons, `u`, `sgn`, rounding, remainders or
 tables with two values at one point, have *states* between which their equations jump. No
 step can be solved across a jump, and none is.
 
 1. A device can be evaluated *held*: in the state its memory names, whatever the voltages
    ask for. It reports the state they ask for. Held devices are smooth.
-2. Switches are always held within a step. Behavioural sources are held when a step
+2. Switches are always held within a step. Behavioral sources are held when a step
    without that fails, or shows a jump larger than a step's error may be: most
    changes of formula are between two that meet, as in a diode written by cases, and
    nobody has to stop for those.
@@ -339,7 +351,7 @@ needs. See `docs/spec/gpu-portability.md`.
 * No fast-math, no unordered floating-point sums.
 * A crate without `unsafe` code says `#![forbid(unsafe_code)]` and keeps it that way.
   New `unsafe` code in the others says beside it why it is sound.
-* Do not copy code whose licence does not allow it. Learn the behaviour, cite the
+* Do not copy code whose license does not allow it. Learn the behavior, cite the
   paper, write your own.
 * Confidential foundry files never enter this repository, its tests or its issue
   tracker.

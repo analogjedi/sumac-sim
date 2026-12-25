@@ -54,7 +54,7 @@ So ngspice grants the engine time **before the step is committed** and then cuts
 | Fixed input queue (default 128). Overflow forces a shorter step | `cfunc:434-449` |
 | Recovery loop with "client simulator requested output in the past" | `cfunc:308-330` |
 | Multiple irreversible instances need a manual priority. The hybrid loop stops at the first instance that rejects the step, so earlier ones have already run | `xspice/cm/cm.c:734-739`, `xspice/evt/evtcall_hybrids.c:78-84` |
-| A2D has no crossing localisation: `adc_bridge` queues an event at the current analog time point | `xspice/icm/digital/adc_bridge/cfunc.mod:188`, `240` |
+| A2D has no crossing localization: `adc_bridge` queues an event at the current analog time point | `xspice/icm/digital/adc_bridge/cfunc.mod:188`, `240` |
 | Verilator shim: X inputs are silently ignored (two-state) | `xspice/verilog/verilator_shim.cpp:69-70` |
 | Verilator shim: `VerilatedContext` is a local `unique_ptr` in `Cosim_setup`, destroyed on return while the model still references it (use after free by C++ rules; not run) | `verilator_shim.cpp:205-209` |
 | Verilator shim: multi-bit inout set uses `\|` instead of `\|=` | `verilator_shim.cpp:83` |
@@ -72,7 +72,7 @@ So ngspice grants the engine time **before the step is committed** and then cuts
 - D2A: `xyce_updateTimeVoltagePairs(dacName, n, t[], v[])`. ADC data: `xyce_getTimeVoltagePairsADC...`, `xyce_getTimeStatePairsADC...`.
 - `simulateUntil` sets a pause time and resumes the transient; a request at or before the current time is a fatal user error (`src/CircuitPKG/N_CIR_Xyce.C:1976-2030`). There is no way to go back.
 - `YDAC` merges new pairs into a time-voltage list with `tr`/`tf` ramps and publishes each time as a breakpoint (`src/DeviceModelPKG/OpenModels/N_DEV_DAC.C:337-480`, `608-630`).
-- `YADC` quantises after each accepted step and records `(t_accept + settlingTime, V)` when the code changes. The comment says it sets a breakpoint, but `getInstanceBreakPoints` pushes none, so the crossing is not localised (`N_DEV_ADC.C:439-520`).
+- `YADC` quantizes after each accepted step and records `(t_accept + settlingTime, V)` when the code changes. The comment says it sets a breakpoint, but `getInstanceBreakPoints` pushes none, so the crossing is not localized (`N_DEV_ADC.C:439-520`).
 - Consequence: the caller learns of an A2D change only after `simulateUntil` returns. Latency is bounded by the caller's sync interval, not by the circuit.
 - The VPI example calls `simulateUntil` in a fixed loop from one `$task` and notes a DAC bug at time zero (`VPIExamples/runXyceWithDAC/runXyceWithDAC.c`).
 
@@ -96,7 +96,7 @@ verilator --cc --timing --timescale-override /1fs -CFLAGS -fPIC \
 - `--threads 1` (default) gives a single-threaded model that may run inside a multithreaded host. [V]
 - `--savable` and `--timing` are **mutually exclusive** (`%Error: Unsupported: --timing and --savable not supported together`, observed). [V]
 - Build every model library with `-fvisibility=hidden` and load with `RTLD_LOCAL`, or link all models and one runtime into a single library, so runtime copies do not interpose on each other. [U]
-- Licence of the runtime (`verilated*.cpp/h`): `LGPL-3.0-only OR Artistic-2.0` (SPDX headers). [V] It is linked into the user's model library, not into the Sumac kernel. [D]
+- License of the runtime (`verilated*.cpp/h`): `LGPL-3.0-only OR Artistic-2.0` (SPDX headers). [V] It is linked into the user's model library, not into the Sumac kernel. [D]
 
 ### 2.2 Calls
 
@@ -116,7 +116,7 @@ uint64_t n = top->nextTimeSlot();                  // only if eventsPending()
 top->final();                                      // once, at end
 ```
 
-Behaviour, observed with 5.054 [V]:
+Behavior, observed with 5.054 [V]:
 
 - `eventsPending()` is **false before the first `eval()`**. `initial` blocks run in that first `eval()`.
 - Changing inputs and calling `eval()` at a time **between** slots is legal and runs the sensitive logic; pending delays are unaffected.
@@ -163,10 +163,10 @@ void exchange(uint64_t t, Changes in, Result& r) {   // requires ctx->time() <= 
 
 ### 2.4 SystemVerilog subset that matters
 
-- Mostly **two-state**. `x` in source becomes a constant (`--x-assign`), uninitialised state defaults to a random-capable value (`--x-initial unique`); `=== 'x` never fires. [V] Sumac sets `--x-assign 0 --x-initial 0` by default for reproducibility and exposes `+verilator+rand+reset` for reset-bug hunting. [D]
+- Mostly **two-state**. `x` in source becomes a constant (`--x-assign`), uninitialized state defaults to a random-capable value (`--x-initial unique`); `=== 'x` never fires. [V] Sumac sets `--x-assign 0 --x-initial 0` by default for reproducibility and exposes `+verilator+rand+reset` for reset-bug hunting. [D]
 - All timing controls are supported with `--timing`. Rise/fall/turn-off delays are unsupported; min/typ/max uses typ. [V]
-- Tristate: only simple structures, converted to two-state; MOS/tristate gate primitives and specify blocks are unsupported or ignored. [V] Pad-level `inout` with strengths must be modelled in the analog netlist or in the bridge. [D]
-- Latches work but disable optimisations. [V]
+- Tristate: only simple structures, converted to two-state; MOS/tristate gate primitives and specify blocks are unsupported or ignored. [V] Pad-level `inout` with strengths must be modeled in the analog netlist or in the bridge. [D]
+- Latches work but disable optimizations. [V]
 - `real` ports: supported as C++ `double` members. [U]
 
 ### 2.5 DPI and VPI hooks
@@ -192,7 +192,7 @@ import "DPI-C" context function real sumac_probe_read(input int id);   // commit
 
 **Decision [D]: run `vvp` as a subprocess** with a Sumac VPI module. Reasons: availability, isolation from aborts, unlimited instances, restartability (needed for DC and checkpoint), and no linking of GPL code into Sumac (`vpi_user.h` and `sv_vpi_user.h` in Icarus 13 carry GPL-2-or-later headers [V]). An in-process `libvvp` adapter can be added later behind the same trait.
 
-The module is built without Icarus's `vpi_user.h`: `cosim/icarus/vpi_ieee1364.h` declares the interface from the IEEE standard. It runs inside `vvp`, which is a process of its own, and nothing of Icarus is in this repository. Whoever passes the two on together has the GPL to follow as well. Do not copy code from ngspice's shims (`vpi.c` is GPL-2-or-later) or Xyce (GPL-3) into Sumac: its licence, the MPL 2.0, does not allow it.
+The module is built without Icarus's `vpi_user.h`: `cosim/icarus/vpi_ieee1364.h` declares the interface from the IEEE standard. It runs inside `vvp`, which is a process of its own, and nothing of Icarus is in this repository. Whoever passes the two on together has the GPL to follow as well. Do not copy code from ngspice's shims (`vpi.c` is GPL-2-or-later) or Xyce (GPL-3) into Sumac: its license, the MPL 2.0, does not allow it.
 
 ```
 iverilog -g2012 -o dut.vvp sumac_wrap.v <sources>
@@ -221,7 +221,7 @@ vvp -N -M <dir> -m sumac_vpi dut.vvp +sumac_fd=<inherited socket> +sumac_ports=<
 
 There is **no next-event query**: Icarus 13 `vpi_user.h` does not define `vpiTimeQueue` [V]. Icarus is therefore a blind engine.
 
-Observed [V] (pipe-driven VPI module, Icarus 13): `vpi_put_value(..., vpiNoDelay)` in a `cbAfterDelay` callback does not show dependent logic updated on return; the result of a nonblocking assignment is visible at the following `cbReadWriteSynch`. `cbValueChange` fires at time 0 for initialisation. `vpi_get_time(vpiSimTime)` counts precision units; `vpi_get(vpiTimeUnit, NULL)` returns the precision (-12 with `timescale 1ns/1ps`), while `vpi_get(vpiTimeUnit, top)` returns -9. Use `vpiTimePrecision` with a `NULL` handle.
+Observed [V] (pipe-driven VPI module, Icarus 13): `vpi_put_value(..., vpiNoDelay)` in a `cbAfterDelay` callback does not show dependent logic updated on return; the result of a nonblocking assignment is visible at the following `cbReadWriteSynch`. `cbValueChange` fires at time 0 for initialization. `vpi_get_time(vpiSimTime)` counts precision units; `vpi_get(vpiTimeUnit, NULL)` returns the precision (-12 with `timescale 1ns/1ps`), while `vpi_get(vpiTimeUnit, top)` returns -9. Use `vpiTimePrecision` with a `NULL` handle.
 
 ### 3.4 State machine of `sumac_vpi` [D]
 
@@ -257,14 +257,14 @@ Rules [D]:
 
 ---
 
-## 4. Synchronisation protocol
+## 4. Synchronization protocol
 
 Implemented in `crates/sumac-cosim`, except for 4.11. Section 4.12 lists what building it has changed in this protocol, and why.
 
 ### 4.1 Time
 
 - `Tick = u64`, 1 tick = 1 fs, `NEVER = u64::MAX`. [D]
-- Analog time is `f64` seconds. `seconds(t) = t as f64 / 1e15`; `tick_at(x)` is the tick **nearest** to `x`. The two are exact inverses up to 8 s. [T] Beyond 8 s neighbouring femtoseconds are the same `f64`, so longer runs are refused.
+- Analog time is `f64` seconds. `seconds(t) = t as f64 / 1e15`; `tick_at(x)` is the tick **nearest** to `x`. The two are exact inverses up to 8 s. [T] Beyond 8 s neighboring femtoseconds are the same `f64`, so longer runs are refused.
 - Do not multiply by `1e-15`: that constant is not exactly a femtosecond. With `t * 1e-15` one way and `ceil(x * 1e15 - 1e-3)` the other, 8 % of the ticks up to 8 s come back as a different one, the first at 8.3 ms. [V]
 - An analog time counts as the same moment as the nearest tick. That is wrong by 0.5 fs at most. Rounding up looks safer but is not: `3 * 1e-9` lies slightly above `3e-9` in double precision, and an engine that counts picoseconds would hear of it a whole picosecond late.
 - The solver may take steps shorter than a femtosecond, so several committed steps can lie within one tick. To the engines they are one moment, at which they may be called several times.
@@ -529,7 +529,7 @@ The cost of speculation is one discarded analog solve per digital output change 
 - For an engine whose every event changes an output (a clock generator), breakpoint mode. Make it selectable; default speculative. [D]
 - A delay on the output. If it is longer than the analog step, the change is known before the solver gets there, and nothing is discarded. [T]
 
-### 4.10 Initialisation and DC operating point
+### 4.10 Initialization and DC operating point
 
 1. `start()` every engine with each input's `initial` value (`0` by default; engines supporting X may get `X`). This runs `initial` blocks.
 2. Let the engines settle among themselves. Give the D2A sources the values of the outputs as if they had always had them: no ramps, and delays do not count.
@@ -610,7 +610,7 @@ Vivado XSIM: drive it through its XSI C API instead; whether it supports VPI was
 
 - `vlog_startup_routines[]`, and a named bootstrap entry for tools that take `lib:entry`.
 - Only IEEE-standard calls: `vpi_register_cb` with the reasons in 3.3, `vpi_remove_cb`, `vpi_handle_by_name`, `vpi_iterate(vpiPort)`, `vpi_get`, `vpi_get_str`, `vpi_get_time(vpiSimTime)`, `vpi_get_value`/`vpi_put_value` (`vpiVectorVal`, `vpiRealVal`, `vpiNoDelay`), `vpi_control(vpiFinish)`, `vpi_free_object`.
-- Access enabled on the wrapper signals (tools optimise signals away otherwise).
+- Access enabled on the wrapper signals (tools optimize signals away otherwise).
 - Time: `vpi_get(vpiTimePrecision, NULL)`; convert to fs; reject precision finer than 1 fs.
 - Do not assume `cbReadWriteSynch` fires once per slot: commercial schedulers may run further deltas after it; the re-register loop handles this. [U]
 - Optionally use `vpi_iterate(vpiTimeQueue, NULL)` (IEEE 1364) to obtain the next event time and upgrade to lookahead. Probe at start-up; support varies and was not tested. [U]
@@ -643,7 +643,7 @@ Each command but `WATCH` gets exactly one `RESULT`. A dead peer (EOF) or a confi
 
 **Facts [V]** (source of `accellera-official/systemc`, `src/sysc/kernel/`):
 
-- Licence: Apache-2.0 (`LICENSE`).
+- License: Apache-2.0 (`LICENSE`).
 - `sc_start(d, SC_RUN_TO_TIME)` runs and then sets time to `entry + d`, unless paused or stopped. `SC_RUN_TO_TIME` is the default.
 - Events **at** the end time are triggered but their processes are not run ("hold off on the delta for the until_t time", `sc_simcontext::simulate`). `sc_pending_activity_at_current_time()` is then true; `sc_start(SC_ZERO_TIME)` runs **one** delta cycle.
 - `sc_time_to_pending_activity(ctx)` returns a **relative** time: 0 if activity now, else `next - sc_time_stamp()`; with nothing pending it is `sc_time::max() - now`.
@@ -700,11 +700,11 @@ class Model(sumac.CosimModel):
 
 **NumPy exchange** [D]: allocate the input and output buffers once in the kernel; expose them once as NumPy views (PyO3 `numpy`, or the buffer protocol); reuse them on every call. Do not wrap raw pointers per call. The views are valid only during the callback; document that models must copy what they keep. For block processing (decimation filters, SAR logic post-processing) collect N samples in the kernel and call once with arrays.
 
-**GIL**: multiple Python engines serialise on it. Free-threaded CPython exists from 3.13; importing a C extension not marked safe re-enables the GIL; single-thread overhead about 1% on macOS aarch64 and 8% on x86-64 Linux (CPython free-threading HOWTO). [V] Do not depend on it.
+**GIL**: multiple Python engines serialize on it. Free-threaded CPython exists from 3.13; importing a C extension not marked safe re-enables the GIL; single-thread overhead about 1% on macOS aarch64 and 8% on x86-64 Linux (CPython free-threading HOWTO). [V] Do not depend on it.
 
 **Subprocess**: same wire protocol as section 5; `multiprocessing.shared_memory` for large arrays. Use for isolation, a different interpreter/venv, or heavy ML models. Cost is a process round trip per event instead of a function call.
 
-**cocotb** [V]: cocotb is a VPI/VHPI library running **inside** an HDL simulator; its triggers (`Timer`, `ValueChange`, `ReadWrite`, `ReadOnly`, `NextTimeStep`) are simulator callbacks. It is not an engine Sumac can embed. Licence: BSD-style (`LICENSE`). Relation [D]: (a) run cocotb testbenches unchanged inside the Icarus/commercial process next to `sumac_vpi` [U]; (b) model Sumac's Python trigger names on cocotb's so users can move across.
+**cocotb** [V]: cocotb is a VPI/VHPI library running **inside** an HDL simulator; its triggers (`Timer`, `ValueChange`, `ReadWrite`, `ReadOnly`, `NextTimeStep`) are simulator callbacks. It is not an engine Sumac can embed. License: BSD-style (`LICENSE`). Relation [D]: (a) run cocotb testbenches unchanged inside the Icarus/commercial process next to `sumac_vpi` [U]; (b) model Sumac's Python trigger names on cocotb's so users can move across.
 
 ---
 
@@ -1012,7 +1012,7 @@ Acceptance circuits, with the digital part in HDL: SAR ADC loop, charge-pump PLL
 
 ## 11. Not determined
 
-- Behaviour of any commercial simulator; `vpiTimeQueue` support; XSIM VPI.
+- Behavior of any commercial simulator; `vpiTimeQueue` support; XSIM VPI.
 - SystemC was not built or run; linking requirements without `sc_main`.
 - Several Verilator model libraries in one process, and models that run in different threads: this works on macOS and, since December 2026, on Linux (Debian, arm64), where the tests do it. With other Linux systems it is untested (symbol interposition).
 - cocotb co-loaded with `sumac_vpi`.

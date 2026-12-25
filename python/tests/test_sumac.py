@@ -13,7 +13,9 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unittest
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -178,6 +180,38 @@ class Errors(unittest.TestCase):
             c.run()
         self.assertEqual(len(caught.exception.result), 0)
         self.assertIn("error", caught.exception.result.stats["analyses"][0])
+
+
+    def test_an_error_comes_with_what_was_noticed_before_it(self):
+        """The cause is often a card that was skipped or taken for the title."""
+        title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n"
+        unclosed = "t\n.meas op x find v(a)\n.subckt s a\nr1 a 0 1\n.end\n"
+        cases = [
+            (lambda: sumac.loads(unclosed), "never closed", "'.meas'"),
+            (lambda: sumac.loads(title).run(), "unknown model 'dd'", "the first line is the title"),
+            (lambda: sumac.loads(title).simulation(), "unknown model 'dd'", "the first line is the title"),
+        ]
+        for call, message, warning in cases:
+            with self.assertRaisesRegex(sumac.NetlistError, message) as caught:
+                call()
+            self.assertEqual(len(caught.exception.warnings), 1)
+            self.assertIn(warning, caught.exception.warnings[0])
+            if hasattr(BaseException, "add_note"):
+                self.assertIn("\nwarning: ", "".join(traceback.format_exception_only(caught.exception)))
+
+    def test_a_processor_that_does_not_do_is_named(self):
+        """No circuit is made there, and the library has the reason."""
+
+        class Refusing:
+            def sumac_circuit_create(self, out):
+                return 7
+
+            def sumac_circuit_error(self, circuit):
+                return b"this processor computes wrong numbers" if circuit is None else b""
+
+        with unittest.mock.patch.object(sys.modules["sumac._circuit"], "lib", Refusing()):
+            with self.assertRaisesRegex(sumac.UnsupportedError, "^this processor computes wrong numbers$"):
+                sumac.Circuit()
 
 
 class Mistakes(unittest.TestCase):

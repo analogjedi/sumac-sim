@@ -573,6 +573,12 @@ impl Simulator {
         let s = self.stepper.as_mut().expect("no transient analysis has been started");
         s.commit(&mut self.core, corner);
     }
+    /// The unknown that keeps the steps short, as `v(out)` or `i(l1)`, if the last step was one
+    /// whose error tells.
+    pub fn hardest_to_follow(&self) -> Option<String> {
+        let eq = &self.core.eq;
+        self.stepper().hardest(eq, &self.core.opt).map(|u| solver::describe(&eq.sys, u))
+    }
     /// Whether the next step starts afresh, without using what was before.
     pub fn starts_afresh(&self) -> bool {
         self.stepper().starts_afresh()

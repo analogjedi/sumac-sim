@@ -121,7 +121,7 @@ impl Index {
             Some(name) => format!("{} ({})", f.message, self.instance(&name, f.at, f.calls.into_iter())),
             None => f.message,
         };
-        Error { file, line, message }
+        Error { file, line, message, warnings: self.warnings.list().collect() }
     }
 
     /// Describes the instance `path`, in which there is something wrong at `at`.
@@ -297,7 +297,9 @@ impl<'a> Reader<'a> {
                 self.index.files.push(f);
                 Ok(self.index.files.len() as u32 - 1)
             }
-            Err((line, message)) => Err(Error { file: path, line, message }),
+            Err((line, message)) => {
+                Err(Error { file: path, line, message, warnings: self.index.warnings.list().collect() })
+            }
         }
     }
 

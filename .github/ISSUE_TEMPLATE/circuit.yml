@@ -63,7 +63,7 @@ body:
     id: commit
     attributes:
       label: Commit
-      description: The one you built, from `git rev-parse HEAD`.
+      description: The one you built, from `git rev-parse HEAD`. If you have the ZIP, the day you took it.
     validations:
       required: true
   - type: checkboxes

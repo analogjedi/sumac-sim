@@ -518,6 +518,7 @@ impl<L: Real> Batch<L> {
             }
             let zero = L::splat(0.0);
             // As in `eval_block`, where nothing is limited.
+            #[allow(clippy::eq_op)]
             let between = |p: usize, q: usize| (nodes[p] - nodes[q]) - (zero - zero);
             let state = values_batch::evaluate(c, e, self.shape, n, &v, between, cx.charges);
             let place = Place { shape: self.shape, nodes: n, pattern: &self.pattern, multiplier: block.multiplier };

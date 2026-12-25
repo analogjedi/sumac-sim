@@ -29,11 +29,18 @@ pub enum Kind {
 pub struct Error {
     pub kind: Kind,
     message: String,
+    /// What had been noticed about the netlist until then. The cause is often there.
+    pub warnings: Vec<String>,
 }
 
 impl Error {
     pub fn new(kind: Kind, message: impl Into<String>) -> Error {
-        Error { kind, message: message.into() }
+        Error { kind, message: message.into(), warnings: Vec::new() }
+    }
+    /// The same error with what had been noticed before it.
+    pub(crate) fn after(mut self, warnings: &[String]) -> Error {
+        self.warnings = warnings.to_vec();
+        self
     }
     pub(crate) fn argument(message: impl Into<String>) -> Error {
         Error::new(Kind::Argument, message)
@@ -58,7 +65,7 @@ impl std::error::Error for Error {}
 
 impl From<sumac_netlist::Error> for Error {
     fn from(e: sumac_netlist::Error) -> Error {
-        Error::new(Kind::Netlist, e.to_string())
+        Error::new(Kind::Netlist, e.to_string()).after(&e.warnings)
     }
 }
 

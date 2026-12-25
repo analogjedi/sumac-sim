@@ -17,6 +17,24 @@ const USAGE: &str = "usage: sumac run <deck> [--raw FILE] [--stats FILE] [--relt
                  [--threads N] [--quiet]
        sumac --version";
 
+const HELP: &str = "
+Runs every analysis in a SPICE netlist. Warnings and errors go to standard error.
+
+  --raw FILE          write the results to FILE, a binary raw file as ngspice writes it;
+                      without this option they are discarded
+  --stats FILE        write sizes, times and work done to FILE, as JSON
+  --reltol X          relative tolerance, instead of the netlist's (default 1e-3)
+  --temp C            temperature in degrees Celsius, instead of the netlist's
+  --param NAME=VALUE  replace a top-level .param; may be repeated
+  --bin-width WHICH   the width that picks a transistor's model bin: per-finger, as
+                      foundry kits expect (default), or total
+  --threads N         threads for the numerical work; the result does not depend on it
+  --quiet             leave out the line for each analysis
+
+Numbers may have a SPICE suffix, as in 10u or 2meg. The exit code is 0 if every
+analysis has a result, 1 after an error, 2 if the command line is wrong, 3 after a bug
+in the simulator, and 130 after Ctrl-C. The manual is docs/manual.md in the source.";
+
 #[derive(Debug, Default)]
 struct Args {
     deck: PathBuf,
@@ -203,16 +221,25 @@ enum Outcome {
     Interrupted,
 }
 
+/// The message of an error. What had been noticed before it goes to standard error first: the
+/// cause is often there.
+fn told(e: Error) -> String {
+    for w in &e.warnings {
+        eprintln!("warning: {w}");
+    }
+    e.to_string()
+}
+
 fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Result<Outcome, String> {
     let started = Instant::now();
-    let design = load(args).map_err(|e| e.to_string())?;
+    let design = load(args).map_err(told)?;
     let load_s = started.elapsed().as_secs_f64();
     for output in [&args.raw, &args.stats].into_iter().flatten() {
         design.inputs().check_output(output).map_err(|e| e.to_string())?;
     }
     // Until here there is nothing to save, and Ctrl-C ends the program.
     stop_on_interrupt();
-    let (mut run, computed, written) = run(design, args).map_err(|e| e.to_string())?;
+    let (mut run, computed, written) = run(design, args).map_err(told)?;
     run.stats.load_s = load_s;
     for w in &run.warnings {
         eprintln!("warning: {w}");
@@ -270,7 +297,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Some("--help" | "-h" | "help") => {
-            println!("{USAGE}");
+            println!("{USAGE}\n{HELP}");
             return ExitCode::SUCCESS;
         }
         Some("run") => {}
@@ -281,7 +308,7 @@ fn main() -> ExitCode {
     }
     let args = match parse(&args[1..]) {
         Ok(a) if a.help => {
-            println!("{USAGE}");
+            println!("{USAGE}\n{HELP}");
             return ExitCode::SUCCESS;
         }
         Ok(a) => a,

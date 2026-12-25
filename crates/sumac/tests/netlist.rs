@@ -46,6 +46,35 @@ fn a_linear_deck_runs_with_its_settings() {
     assert!((d.run().unwrap().plots[0].signal("out").unwrap()[0] - 1.0).abs() < 1e-12);
 }
 
+/// Whatever ends a run before its first analysis, the error comes with the warnings: they
+/// often tell the cause.
+#[test]
+fn an_error_comes_with_what_was_noticed_before_it() {
+    let failure = |deck: &str| parse(deck).run().unwrap_err();
+    let cases = [
+        // Nothing to run, because the analysis stands in a control block.
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.control\ntran 1n 1u\n.endc\n.end\n", "no analysis", "'.control' blocks"),
+        // Found while the equations are made, and while the names to save are looked up.
+        ("t\nv1 a 0 1\nm1 a a 0 0 n\n.model n nmos level=1\n.tf v(a) v1\n.op\n.end\n", "m1", "'.tf'"),
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.tf v(a) v1\n.save @r1[x]\n.op\n.end\n", "cannot save", "'.tf'"),
+        ("t\nv1 a 0 1\nd1 a 0 d\n.model d d\n.tf v(a) v1\n.save @d1[id]\n.tran 1n 1u\n.end\n", "cannot save", "'.tf'"),
+    ];
+    for (deck, message, warning) in cases {
+        let e = failure(deck);
+        assert!(e.to_string().contains(message), "{deck}\n{e}");
+        assert!(e.warnings.len() == 1 && e.warnings[0].contains(warning), "{deck}\n{:?}", e.warnings);
+    }
+    // The source that the program wants to drive was taken for the title.
+    let mut d = parse("v1 a 0 dc 1\nr1 a 0 1k\n.op\n.end\n");
+    d.set_external("v1", None);
+    for e in [d.run().unwrap_err(), d.simulation().err().unwrap()] {
+        assert!(e.to_string().contains("no device 'v1'") && e.warnings[0].contains("the first line is the title"), "{e:?}");
+    }
+    // The same when a simulation is to be stepped by hand.
+    let e = parse(cases[1].0).simulation().err().unwrap();
+    assert!(e.warnings.len() == 1 && e.warnings[0].contains("'.tf'"), "{e:?}");
+}
+
 // ---- SKY130, against ngspice reading the same deck
 
 fn ngspice(program: &Path, folder: &Path, deck: &Path) -> Vec<Plot> {

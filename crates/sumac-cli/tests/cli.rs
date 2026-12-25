@@ -67,7 +67,15 @@ fn help_is_given_for_the_run_command() {
     for args in [&["--help"][..], &["run", "--help"], &["run", "a.cir", "-h"]] {
         let o = sumac(args);
         assert!(o.status.success(), "{args:?}: {}", stderr(&o));
-        assert!(String::from_utf8_lossy(&o.stdout).contains("usage"), "{args:?}");
+        let said = String::from_utf8_lossy(&o.stdout);
+        assert!(said.starts_with("usage"), "{args:?}: {said}");
+        // Every option has a line that says what it does.
+        for option in ["raw", "stats", "reltol", "temp", "param", "bin-width", "threads", "quiet"] {
+            let explained = |l: &str| l.starts_with(&format!("  --{option} ")) && l.split_whitespace().count() > 5;
+            assert!(said.lines().any(explained), "--{option} in {said}");
+        }
+        let manual = said.split_whitespace().find(|w| w.starts_with("docs/")).unwrap();
+        assert!(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(manual).is_file(), "{manual}");
     }
 }
 
@@ -121,6 +129,26 @@ fn no_file_of_the_circuit_is_overwritten() {
     }
     assert!(sumac(&["run", &path("deck.cir"), "--raw", &path("fine.raw")]).status.success());
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// The cause of an error is often a card that was skipped or taken for the title.
+#[test]
+fn a_warning_is_shown_before_the_error_that_it_explains() {
+    let deck = scratch("explained.cir");
+    let decks = [
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.control\nop\n.endc\n.end\n", "'.control' blocks", "error: no analysis"),
+        (".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n", "the first line is the title", "unknown model 'dd'"),
+    ];
+    for (text, warning, error) in decks {
+        std::fs::write(&deck, text).unwrap();
+        let o = sumac(&["run", deck.to_str().unwrap(), "--quiet"]);
+        assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+        let said = stderr(&o);
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 2, "{said}");
+        assert!(lines[0].starts_with("warning: ") && lines[0].contains(warning) && lines[1].contains(error), "{said}");
+    }
+    std::fs::remove_file(&deck).unwrap();
 }
 
 /// Something is wrong with each of these, and the user is told what.
@@ -338,6 +366,30 @@ fn control_c_leaves_a_valid_raw_file() {
     let (t, v) = (&plot.columns[0], plot.signal("out").unwrap());
     for (t, v) in t.iter().zip(v) {
         assert!((v - (1.0 - (-t / 1e-6).exp())).abs() < 2e-3, "{v} at {t}");
+    }
+}
+
+/// A step strikes a tank that nothing damps, and the run lasts for 500 million of its periods.
+/// It would fill the disk. Instead it stops by itself, says why and keeps the points so far.
+#[cfg(unix)]
+#[test]
+fn a_run_that_would_not_end_stops_by_itself() {
+    let (deck, out) = (scratch("tank.cir"), scratch("tank.raw"));
+    let text = "tank\nv1 in 0 pulse(0 1 1u 10p 10p 1 2)\nl1 in out 1n\nc1 out 0 1p\n.save v(out)\n.tran 1m 100m\n.end\n";
+    std::fs::write(&deck, text).unwrap();
+    let o = heed_interrupts_and_limit_files(&mut Command::new(env!("CARGO_BIN_EXE_sumac")))
+        .args([Path::new("run"), &deck, Path::new("--raw"), &out, Path::new("--quiet")])
+        .output()
+        .unwrap();
+    let said = stderr(&o);
+    assert_eq!(o.status.code(), Some(1), "{said}");
+    assert!(said.starts_with("error: tran: too many points at t = ") && said.lines().count() == 1, "{said}");
+    let plots = raw::read_marked(&out).unwrap();
+    assert!(plots.len() == 1 && plots[0].1, "the plot is not marked as incomplete");
+    assert_eq!(plots[0].0.points(), 5_000_001);
+    assert!(out.metadata().unwrap().len() < 80_001_000);
+    for file in [deck, out] {
+        std::fs::remove_file(file).unwrap();
     }
 }
 

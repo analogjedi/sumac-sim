@@ -873,7 +873,7 @@ impl<'d> Translator<'_, 'd> {
             Meaning::Compare(op) => self.binary(op, args.remove(0), Part::number(0.0)),
             Meaning::Table { extend } => {
                 if self.mode == Mode::Number {
-                    return fault(name, format!("'{name}' can only be used in behavioural sources"));
+                    return fault(name, format!("'{name}' can only be used in behavioral sources"));
                 }
                 self.join(args, |mut p| {
                     let x = Box::new(p.remove(0));

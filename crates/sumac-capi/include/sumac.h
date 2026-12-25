@@ -201,7 +201,10 @@ int sumac_circuit_add_tran(sumac_circuit *circuit, double step, double stop, dou
 /* "all", "v(node)" or "i(device)". Without any, everything is recorded. */
 int sumac_circuit_save(sumac_circuit *circuit, const char *what);
 
-/* Warnings of the last run. The strings live until the next run. */
+/* Warnings of the last run. When a netlist cannot be loaded, or a circuit cannot
+ * be run or stepped, they are what had been noticed until then: the cause is
+ * often there. The strings live until the next call that loads, runs or makes a
+ * sumac_sim. */
 int sumac_circuit_warning_count(sumac_circuit *circuit, size_t *count);
 int sumac_circuit_warning(sumac_circuit *circuit, size_t index, const char **warning);
 

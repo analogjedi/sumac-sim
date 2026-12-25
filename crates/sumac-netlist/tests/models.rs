@@ -162,7 +162,13 @@ fn mistakes_about_models() {
     check_errors(&cases.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect::<Vec<_>>());
     check_errors(&[(&format!("m1 a a a a odd{rest}"), "test.cir:7: expected 'name = value' in model 'odd', not '2'")]);
     // A type that is not known only matters if it is used.
-    check_errors(&[("r1 a 0 x\n.model x y", "test.cir:3: models of type 'y' are not supported (needed for 'x')")]);
+    check_errors(&[
+        ("r1 a 0 x\n.model x y", "test.cir:3: models of type 'y' are not supported (needed for 'x')"),
+        // With three nodes, as power transistors are written.
+        ("m1 d g 0 x\n.model x vdmos(vto=3)", "test.cir:3: models of type 'vdmos' are not supported (needed for 'x')"),
+        ("m1 d g 0 x l=1u\n.model x nmos level=8", "test.cir:2: 'm1' needs a drain, a gate, a source, a bulk and a model"),
+        ("m1 d g 0 0", "test.cir:2: 'm1' has no model"),
+    ]);
     assert!(circuit("r1 a 0 1\n.model x y").warnings.is_empty());
     check_warnings(&[(
         "r1 a 0 rm l=1 w=1\n.model rm r rsh=1\n.model rm r rsh=2",

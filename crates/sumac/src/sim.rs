@@ -29,7 +29,8 @@ pub struct Simulation {
 impl Design {
     pub fn simulation(&self) -> Result<Simulation, Error> {
         let mut circuit = self.circuit()?;
-        let sim = Simulator::new(circuit.clone(), &builders())?;
+        let sim = Simulator::new(circuit.clone(), &builders());
+        let sim = sim.map_err(|e| Error::from(e).after(&circuit.warnings))?;
         circuit.warnings.extend_from_slice(&sim.system().warnings);
         let sys = sim.system();
         let signals = (0..sys.len() as Unknown).map(|u| signal(sys, u)).collect();

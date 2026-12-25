@@ -8,3 +8,6 @@ __pycache__/
 !/crates/*/tests/**/*.raw
 /tests/kit/_work/
 /tests/referee/_work/
+# Digital models that the commands of cosim/README.md build here.
+/lib*.dylib
+/lib*.so

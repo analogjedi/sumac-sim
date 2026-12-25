@@ -1,3 +1,10 @@
+# One row for each circuit and setting of families.py, which says what the circuits are. The last number of a
+# setting is reltol.
+# right: within the family's limits of the truth. WRONG: exit code 0 and a result that is not. stop: no result,
+# and a message. CRASH: neither, or no end within the time allowed.
+# ngspice 47 ran at the same reltol and its default options otherwise. "meter" in a setting is an ammeter in
+# series, not the integrator that the manual recommends.
+# The circuits were picked because they hurt one simulator or another. The counts say nothing about yours.
 # setting                                    sumac  ngspice
 idiode: n=0.1 5V 0.01                        right  WRONG
 idiode: n=0.1 5V 0.001                       right  WRONG
@@ -1450,7 +1457,7 @@ stale: 5V n=0.01 0.1A 0.001                  WRONG  right
 stale: 5V n=0.01 0.1A 0.0001                 right  WRONG
 stale: 5V n=0.01 10A 0.001                   WRONG  right
 stale: 5V n=0.01 10A 0.0001                  WRONG  WRONG
-creep: step 89u 0.01                         CRASH  WRONG
+creep: step 89u 0.01                         stop   WRONG
 creep: step 89u 0.001                        right  WRONG
 creep: step 30u 0.01                         right  right
 creep: step 30u 0.001                        WRONG  right
@@ -1632,7 +1639,7 @@ bridgeonset: 2.2nF 0.001                     WRONG  WRONG
 bridgeonset: 2.2nF ammeters 0.01             WRONG  WRONG
 bridgeonset: 2.2nF ammeters 0.001            WRONG  WRONG
 bridgeonset: 2.2nF ammeters 0.0001           right  WRONG
-bridgeonset: 22nF 0.01                       WRONG  WRONG
+bridgeonset: 22nF 0.01                       right  WRONG
 bridgeonset: 22nF 0.001                      WRONG  WRONG
 bridgeonset: 22nF 0.0001                     right  WRONG
 bridgeonset: 22nF ammeters 0.01              WRONG  WRONG

@@ -7,6 +7,15 @@
 class SumacError(RuntimeError):
     #: Results obtained before the failure, if any.
     result = None
+    #: What had been noticed about the netlist until then. The cause is often there.
+    warnings = ()
+
+    def _noticed(self, warnings):
+        """Keep the warnings. Python 3.11 and later print them below the message."""
+        self.warnings = list(warnings)
+        if hasattr(self, "add_note"):
+            for w in self.warnings:
+                self.add_note(f"warning: {w}")
 
 
 class ArgumentError(SumacError, ValueError):

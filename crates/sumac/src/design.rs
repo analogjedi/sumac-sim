@@ -156,6 +156,11 @@ impl Design {
                 (**c).clone()
             }
         };
+        self.settle(&mut c, temp).map_err(|e| e.after(&c.warnings))?;
+        Ok(c)
+    }
+    /// Give the circuit what was chosen for this design, and check it.
+    fn settle(&self, c: &mut Circuit, temp: Option<f64>) -> Result<(), Error> {
         if let Some(t) = temp {
             c.options.temp = t;
         }
@@ -166,16 +171,16 @@ impl Design {
             apply(&mut c.options, name, *value)?;
         }
         for (name, initial) in &self.externals {
-            make_external(&mut c, name, *initial)?;
+            make_external(c, name, *initial)?;
         }
-        check(&c)?;
+        check(c)?;
         if c.options.threads > MOST_THREADS {
             return Err(Error::argument(format!(
                 "option 'threads': at most {MOST_THREADS}, not {}",
                 c.options.threads
             )));
         }
-        Ok(c)
+        Ok(())
     }
     /// The first source that the netlist leaves to the program (`external`) and
     /// that the program has not given a value.

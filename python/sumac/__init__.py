@@ -16,6 +16,10 @@
 ``sumac.load(path)`` reads a netlist instead. Signal values are numpy arrays
 when numpy is installed, memoryviews otherwise; neither is a copy.
 
+``Circuit.warnings`` has the warnings of the last run. When a netlist cannot be
+read or run, the exception has in ``warnings`` what had been noticed until then:
+the cause is often there.
+
 Ctrl-C stops a run; the KeyboardInterrupt carries what was computed until then
 in ``result``. See ``Circuit.run`` for progress reports and cancelling.
 """

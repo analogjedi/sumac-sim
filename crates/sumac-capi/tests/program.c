@@ -274,6 +274,50 @@ static void mistakes(void) {
     sumac_circuit_free(c);
 }
 
+/* The one warning that a call that failed has left behind. */
+static void noticed(sumac_circuit *c, const char *what) {
+    size_t count = 0;
+    const char *warning = "";
+    COK(sumac_circuit_warning_count(c, &count));
+    CHECK(count == 1);
+    COK(sumac_circuit_warning(c, 0, &warning));
+    CHECK(strstr(warning, what) != NULL);
+}
+
+/* The cause of an error is often a card that was skipped or taken for the title. */
+static void explained(void) {
+    const char *title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n";
+    const char *open = "t\n.meas op x find v(a)\n.subckt s a\nr1 a 0 1\n.end\n";
+    const char *fine = "t\nv1 a 0 1\nr1 a 0 1k\n.op\n.end\n";
+    sumac_circuit *c = NULL;
+    sumac_result *r = NULL;
+    sumac_sim *s = NULL;
+    size_t count;
+
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, title, "title.cir"));
+    CHECK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, &r) == SUMAC_ERR_NETLIST && r == NULL);
+    noticed(c, "the first line is the title");
+    sumac_circuit_free(c);
+
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, title, "title.cir"));
+    CHECK(sumac_sim_create(c, &s) == SUMAC_ERR_NETLIST && s == NULL);
+    noticed(c, "the first line is the title");
+    sumac_circuit_free(c);
+
+    /* What cannot be read leaves the circuit empty, and the next one starts afresh. */
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    CHECK(sumac_circuit_load_string(c, open, "open.cir") == SUMAC_ERR_NETLIST);
+    noticed(c, "'.meas'");
+    COK(sumac_circuit_load_string(c, fine, "fine.cir"));
+    COK(sumac_circuit_warning_count(c, &count));
+    CHECK(count == 0);
+    COK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, &r));
+    sumac_result_free(r);
+    sumac_circuit_free(c);
+}
+
 /* A run that would take hours, stopped by a signal, a thread or its callback. */
 static sumac_cancel *cancel;
 
@@ -471,6 +515,7 @@ int main(int argc, char **argv) {
     run(argv[1]);
     step();
     mistakes();
+    explained();
     stop();
     in_use();
     no_results(argv[1]);

@@ -56,7 +56,7 @@ ask you to treat it that way.
 
 ## Where it falls short
 
-- 375 wrong answers are known. The ones nobody has found yet are not in that number.
+- 374 wrong answers are known. The ones nobody has found yet are not in that number.
 - Judges are typed by agents too. They have been wrong in both directions, and some of the 1,706 verdicts may still be.
 - ngspice, Xyce and the textbook can catch a wrong result. They cannot catch a wrong idea of what a designer needs. For
   that we need you: [CONTRIBUTING.md](../CONTRIBUTING.md) says how.

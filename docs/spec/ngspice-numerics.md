@@ -1,4 +1,4 @@
-# ngspice 47 numerical behaviour: reference for the Sumac engine
+# ngspice 47 numerical behavior: reference for the Sumac engine
 
 Status: how ngspice computes, read from its source as a reference for our tests. Written 2026-12-22, before the engine was built, with later additions. The remarks that begin with "Sumac:" and section 10.4 are what was proposed then; [architecture.md](../architecture.md) describes what was built, and 10.6 lists where Sumac differs on purpose.
 Source read: the ngspice 47 release. All line numbers are for that tree.
@@ -15,7 +15,7 @@ Source read: the ngspice 47 release. All line numbers are for that tree.
 | [A] | My analysis or arithmetic from the cited code. Not executed unless it says so. |
 | [U] | Not determined. |
 
-The study was made without an ngspice 47 that runs. Later additions (in 1.2, 9.5 and 9.8) say where one was run. Every file that matters here is textually identical between 46 and 47 except those listed in 0.4, so [B] and [R] carry over to 47 except where 0.4 says otherwise. One exception is general: version 46 discards the result of every device convergence test, version 47 uses it (0.4, 2.4). Iteration counts tagged [B] or [R] therefore carry over only to circuits whose device tests pass trivially: R, C, L, K, V, I, linear E, F, G, H, and diodes and BJTs without `off`. With B sources (also behavioural R, C, L, see 9.1 to 9.3), MOSFETs, VDMOS or `off` devices version 47 can need more iterations. UNVERIFIED by execution.
+The study was made without an ngspice 47 that runs. Later additions (in 1.2, 9.5 and 9.8) say where one was run. Every file that matters here is textually identical between 46 and 47 except those listed in 0.4, so [B] and [R] carry over to 47 except where 0.4 says otherwise. One exception is general: version 46 discards the result of every device convergence test, version 47 uses it (0.4, 2.4). Iteration counts tagged [B] or [R] therefore carry over only to circuits whose device tests pass trivially: R, C, L, K, V, I, linear E, F, G, H, and diodes and BJTs without `off`. With B sources (also behavioral R, C, L, see 9.1 to 9.3), MOSFETs, VDMOS or `off` devices version 47 can need more iterations. UNVERIFIED by execution.
 
 ### 0.2 Path shorthand
 
@@ -62,7 +62,7 @@ Compared with the tag `ngspice-46` of the upstream repository. Identical: all of
 | `I PULSE`, value 0 or negative | 0 meant "not given" (PW=0 became `tstop`); negative values accepted | same rules as `V PULSE` |
 | `I PWL` | no `r=`/`td=`, old breakpoint code | same as `V PWL` |
 | `I SFFM` | TD and PHASEM both read from the 6th value, PHASEC from the 7th; TD not applied | 6th value TD, 7th PHASEM, 8th PHASEC; output 0 up to TD (`DEV/isrc/isrcload.c:227-263`) |
-| Transient, last step | equalising rule could also halve the last step | extra test against `tstop` (`ANA/dctran.c:590-591`) |
+| Transient, last step | equalizing rule could also halve the last step | extra test against `tstop` (`ANA/dctran.c:590-591`) |
 | After a transient | `CKTag` kept its last value | `CKTag[0..1]` reset to 0 (`ANA/dctran.c:452`, `:911`, `ANA/optran.c:487`) |
 | Diode, BJT, VBIC, JFET, JFET2, MES, MESA, HFET1/2, VDMOS in a DC sweep | charges integrated | no integration (`DEV/dio/dioload.c:661-662`, `DEV/bjt/bjtload.c:800-801`) |
 | `C='expression'` (9.2) | 1 F auxiliary capacitor driven by an E source | 1 uF auxiliary capacitor, and 1e15 Ohm across the device (`FE/inpcom.c:6968-6990`) |
@@ -81,7 +81,7 @@ The same netlist can therefore give different waveforms in 46 and 47 when a PULS
 
 The columns for 46 are measured [B], also with `hsa`. The columns for 47 are measured on 46_1 with `ngbehavior=lt`, where `pow()` is the same code as in 47 (compared as text), and agree with the card formula computed by hand; 47 itself was not run. The signed value is what the card says, and Xyce gives it too (`std::pow`, `Xyce/src/UtilityPKG/ExpressionSrc/ast.h:641-652`). In version 47 the wrong slope (7.9) adds an error to the small-signal conductance of these resistors: +14 % for `_2p85` with `l=1` at 0.5 V, +1 % with `l=5`. Sumac: `x^round(b)` for integer `b`, with the exact slope. A difference of this size against version 46 is not a Sumac error. The spot value 15.8379 uA for `res_high_po_0p35` in `sky130-dialect.md` is a version 46 value; the signed power gives 16.0974 uA.
 
-### 0.5 Licence
+### 0.5 License
 
 ngspice itself is Modified BSD. The files in `KLU/` are LGPL (`COPYING:28-29`). For this document only the ngspice wrapper `KLU/klusmp.c` and the default settings `KLU/klu_defaults.c` were read. The formulas here are described in our own words and in mathematical form; do not paste ngspice code into Sumac without keeping its notice.
 
@@ -177,8 +177,8 @@ Defaults are set in `ANA/cktntask.c:93-144`, copied to the circuit by `ANA/cktdo
 | Diagonal gmin | Added to the pivot positions after column pre-ordering, so it also lands on the +/-1 entries of voltage source branch equations | Added to structural diagonals of the original matrix |
 | Effect of a 0.01 S diagonal gmin on a 5 V source | node = 5/1.01 = 4.9505 V [B] | node = 5.0 V [B] |
 | `pivtol` | used | ignored |
-| `pivrel` | re-checked at each reorder request | partial pivoting tolerance, checked only at a full factorisation |
-| Singular refactorisation | Request a reorder, then **reload the devices and repeat** (`NI/niiter.c:196-207`) | Full factorisation of the same matrix in the same iteration (`NI/niiter.c:161-195`) |
+| `pivrel` | re-checked at each reorder request | partial pivoting tolerance, checked only at a full factorization |
+| Singular refactorization | Request a reorder, then **reload the devices and repeat** (`NI/niiter.c:196-207`) | Full factorization of the same matrix in the same iteration (`NI/niiter.c:161-195`) |
 | `.ic`/`.nodeset` on a node without a diagonal entry | entry is created | error `E_NOMEM` after a warning (`ANA/cktic.c:30-45`, `:53-68`) |
 | Noise, pole-zero | supported | refused with an error [B for noise] |
 | Scaling, ordering | none, Markowitz | row maximum scaling, block triangular form plus AMD (`KLU/klu_defaults.c`) |
@@ -192,7 +192,7 @@ Because of the first row, an operating point found through gmin stepping passes 
 | Name | Field | Where it goes | Changed by |
 |---|---|---|---|
 | Junction gmin | `CKTgmin` | Inside device models, in parallel with each pn junction | option `gmin`, `new_gmin` (3.4) |
-| Diagonal gmin | `CKTdiagGmin` | Added to every matrix diagonal just before factorisation (`KLU/klusmp.c:574-626`, `:757-811`) | only the stepping routines of `ANA/cktop.c` |
+| Diagonal gmin | `CKTdiagGmin` | Added to every matrix diagonal just before factorization (`KLU/klusmp.c:574-626`, `:757-811`) | only the stepping routines of `ANA/cktop.c` |
 
 `CKTdiagGmin` starts at 0 (`DEV/cktinit.c:77`) and is assigned only in `ANA/cktop.c`. `.options gshunt=G` sets only `CKTgshunt` (`ANA/cktdojob.c:73`), which the stepping routines later copy into `CKTdiagGmin`. Consequences, both [B]:
 
@@ -240,9 +240,9 @@ Sumac should implement a node shunt as an ordinary element that is either always
 
 - `rhs`, `rhsOld`: two solution vectors, index 0 is ground. Pointers are swapped, not copied.
 - `state0..state7`: per-device storage. `state0` is written by the load functions, `state1` is the last accepted time point, and so on. `max(2, maxord)+2` vectors exist (`ANA/cktsetup.c:192-194`), rotated by pointer.
-- `mode`: one analysis bit plus one initialisation bit (`INC/cktdefs.h:171-199`).
+- `mode`: one analysis bit plus one initialization bit (`INC/cktdefs.h:171-199`).
 
-| Analysis bit | Value | Initialisation bit | Value |
+| Analysis bit | Value | Initialization bit | Value |
 |---|---|---|---|
 | `MODETRAN` | 0x1 | `MODEINITFLOAT` | 0x100 |
 | `MODEAC` | 0x2 | `MODEINITJCT` | 0x200 |
@@ -273,7 +273,7 @@ loop:
     else:
         factor(diagGmin)
         if singular:
-            KLU:    full factorisation of the same matrix now; error -> return it
+            KLU:    full factorization of the same matrix now; error -> return it
             Sparse: reorder = true; continue                     # reload everything, :196-207
     solve(rhs)                                                   # rhs is now the new iterate
     rhs[0] = rhsOld[0] = 0
@@ -301,9 +301,9 @@ Exact edge cases:
 - The limit test comes after the solve and before the convergence test. `maxIter+1` load/factor/solve passes are made and the last one is thrown away even if it had converged.
 - The limit counts iterations of this call only.
 - After `reorder` is set by the `INITTRAN` branch, the second iteration of the first time point is also an `order_and_factor`.
-- On the Sparse singular path the state machine is not advanced: the same initialisation mode is loaded again.
+- On the Sparse singular path the state machine is not advanced: the same initialization mode is loaded again.
 - `E_ITERLIM` returns without swapping, so `rhsOld` keeps the second last iterate. Callers that retry must restore their own copy. `ANA/dctran.c` does not (6.3).
-- After a failed KLU refactorisation the reorder flag stays set (`NI/niiter.c:171`), so the next iteration is a complete factorisation too.
+- After a failed KLU refactorization the reorder flag stays set (`NI/niiter.c:171`), so the next iteration is a complete factorization too.
 
 ### 2.3 Order inside one load
 
@@ -333,7 +333,7 @@ Device tests. Common form: `|i_hat - i| > reltol*max(|i_hat|,|i|) + abstol` mean
 |---|---|---|
 | Diode | total current, or bottom and sidewall separately with RSW | `DEV/dio/dioconv.c:36-83` |
 | BJT | collector and base | `DEV/bjt/bjtconv.c` |
-| BSIM4v5 | drain, source/drain resistor currents (rdsMod), gate-source, gate-drain, gate-bulk tunnelling, body. Skipped for `off` devices in `INITFIX` | `DEV/bsim4v5/b4v5cvtest.c:46-198` |
+| BSIM4v5 | drain, source/drain resistor currents (rdsMod), gate-source, gate-drain, gate-bulk tunneling, body. Skipped for `off` devices in `INITFIX` | `DEV/bsim4v5/b4v5cvtest.c:46-198` |
 | Other BSIM, BSIMSOI, HiSIM, VBIC, HICUM2 | the same idea, voltages from `rhsOld` | `*cvtest.c`, `vbicconv.c`, `hicum2conv.c` |
 | MOS1, 2, 3, 6, 9, SOI3 | drain and bulk current, voltages from **`rhs`** | `DEV/mos1/mos1conv.c:36-94` |
 | VDMOS | drain current, voltages from **`rhs`** (the `gm` term has the wrong sign); body diode, voltage from `rhsOld` | `DEV/vdmos/vdmosconv.c:34-107` |
@@ -347,7 +347,7 @@ What this test really does [A]: for the devices that use `rhsOld`, `state0` was 
 
 Also [A]: `+/-Inf` passes condition 2 and 3, because the tolerance becomes infinite too. Test `is_finite` instead of `!is_nan`.
 
-### 2.5 Initialisation states and minimum work
+### 2.5 Initialization states and minimum work
 
 | Start mode | Used by | States visited | Minimum iterations |
 |---|---|---|---|
@@ -360,7 +360,7 @@ Also [A]: `+/-Inf` passes condition 2 and 3, because the tolerance becomes infin
 - With `hadNodeset` the first `INITFLOAT` pass is forced to be non-converged, because the nodeset clamps have just been released. `hadNodeset` is set in `ANA/cktic.c:46` and never cleared.
 - [B][R]: a linear RC circuit with 1007 time steps takes 2014 transient iterations plus 3 for the operating point.
 
-Why two passes are needed structurally: charges and companion currents in `state0` are computed only inside the load, from `rhsOld`. In the `INITPRED` pass a capacitor even copies its old charge (`DEV/cap/capload.c:54-57`). Without a second load the accepted point would store the wrong charge history. An engine that evaluates `q(v)` at the accepted solution removes the second factorisation and solve for linear and weakly nonlinear steps.
+Why two passes are needed structurally: charges and companion currents in `state0` are computed only inside the load, from `rhsOld`. In the `INITPRED` pass a capacitor even copies its old charge (`DEV/cap/capload.c:54-57`). Without a second load the accepted point would store the wrong charge history. An engine that evaluates `q(v)` at the accepted solution removes the second factorization and solve for linear and weakly nonlinear steps.
 
 ### 2.6 Which iterate is reported
 
@@ -368,13 +368,13 @@ On success the function returns before the final swap. `rhs` holds the newest so
 
 For the comparison harness: ngspice values carry an error up to `reltol*|v|+vntol` that Sumac would not have. Differences below about 1e-3 relative at default settings are not evidence of a Sumac error.
 
-### 2.7 Factorisation and reordering
+### 2.7 Factorization and reordering
 
 Sparse 1.3:
 
-- First factorisation: Markowitz ordering with diagonal preference, `pivrel` as relative and `pivtol` as absolute threshold (`SP/spfactor.c:258-298`). `pivtol` only filters candidates; if nothing else is left a smaller pivot is accepted (`SP/spfactor.c:157-167`).
-- Later reorder requests: the old order is kept as long as each pivot satisfies `|pivot| > pivrel*max|column below|`. Re-pivoting starts at the first step that fails (`SP/spfactor.c:223-257`). So the reorder at `INITJCT`, `INITFIX` and `INITTRAN` is normally only a checked refactorisation.
-- Ordinary factorisation: frozen order. The only failure is a pivot that is exactly 0.0 (`SP/spfactor.c:370`, `:404`, `:428`). There is no growth or residual check. A pivot of 1e-300 is accepted.
+- First factorization: Markowitz ordering with diagonal preference, `pivrel` as relative and `pivtol` as absolute threshold (`SP/spfactor.c:258-298`). `pivtol` only filters candidates; if nothing else is left a smaller pivot is accepted (`SP/spfactor.c:157-167`).
+- Later reorder requests: the old order is kept as long as each pivot satisfies `|pivot| > pivrel*max|column below|`. Re-pivoting starts at the first step that fails (`SP/spfactor.c:223-257`). So the reorder at `INITJCT`, `INITFIX` and `INITTRAN` is normally only a checked refactorization.
+- Ordinary factorization: frozen order. The only failure is a pivot that is exactly 0.0 (`SP/spfactor.c:370`, `:404`, `:428`). There is no growth or residual check. A pivot of 1e-300 is accepted.
 
 KLU: a reorder is a complete `klu_factor` with partial pivoting; otherwise `klu_refactor` with frozen pivots. The symbolic ordering is computed once.
 
@@ -386,7 +386,7 @@ The operating point does two reorder calls (iterations 1 and 2). A transient wit
 
 ### 2.9 First-iteration values by device
 
-Value of the controlling voltages in each initialisation state. "limited" = `rhsOld` voltages passed through the limiter with `state0` as the old value.
+Value of the controlling voltages in each initialization state. "limited" = `rhsOld` voltages passed through the limiter with `state0` as the old value.
 
 | Device | INITJCT | INITFIX | INITSMSIG | INITTRAN | INITPRED |
 |---|---|---|---|---|---|
@@ -395,7 +395,7 @@ Value of the controlling voltages in each initialisation state. "limited" = `rhs
 | BSIM4v5 | IC values; if all zero: vds = 0.1, vgs = type*vth0 + 0.1, vbs = 0; `off`: 0 | limited; 0 if `off` | `state0` | `state1` | extrapolated, then limited |
 | Capacitor | `ic=` value (0 if absent), charge only, no stamp | `rhsOld` | - | `rhsOld`, or `ic=` with UIC | old charge copied |
 | Inductor | short circuit | short | short | `rhsOld` current, or `ic=` with UIC | old flux copied |
-| B source, behavioural R, C, L | `rhsOld` | `rhsOld` | `rhsOld` | `rhsOld` | `rhsOld`: no extrapolation, no limiting |
+| B source, behavioral R, C, L | `rhsOld` | `rhsOld` | `rhsOld` | `rhsOld` | `rhsOld`: no extrapolation, no limiting |
 
 Extrapolation (`DEV/devsup.c:814-827`): `v = (1+r)*state1 - r*state2`, `r = h/h1`. `state0 := state1` is set first, so the limiter compares the extrapolated value with the last accepted one. The node vector itself is not extrapolated: `rhsOld` is still the last accepted solution.
 
@@ -512,7 +512,7 @@ return conv == 1 ? OK : E_ITERLIM                    # no final solve with itl1
 | V or I with a DC value | x `srcFact` | x `srcFact` |
 | V or I with only a waveform | **not scaled** | x `srcFact` |
 | I with a DC value and no waveform | x `srcFact` | x `srcFact`**2** |
-| B source, also behavioural R, C, L (9.1 to 9.3) | not scaled | x `srcFact`. A behavioural R is therefore open at `srcFact = 0` [A] |
+| B source, also behavioral R, C, L (9.1 to 9.3) | not scaled | x `srcFact`. A behavioral R is therefore open at `srcFact = 0` [A] |
 | E, F, G, H | not scaled | not scaled |
 | `.nodeset`, `.ic` clamps | x `srcFact` | x `srcFact` |
 
@@ -531,7 +531,7 @@ It runs the transient algorithm of section 6 with these differences:
 | First step | `min(final/100, step)/10`, then another /10 at `t=0`: 1 ns by default (`ANA/optran.c:365`, `:518-526`) |
 | `saveDelta` | `final/50` |
 | Breakpoints | 0 and `final` only. Sources add theirs to the normal table, which is not used |
-| Equalising before a breakpoint | absent (`ANA/optran.c:581-586`) |
+| Equalizing before a breakpoint | absent (`ANA/optran.c:581-586`) |
 | Circuit time | `CKTtime` stays at 0, so all waveforms are frozen at `t=0` |
 | Ramp | `srcFact = 0.5*(1-cos(pi*t/ramp))`, not clamped after `t > ramp` (`ANA/optran.c:671`). V sources ignore `srcFact` in `MODETRAN` (`DEV/vsrc/vsrcload.c:469`), so the ramp does nothing for them. I sources without a waveform follow it (`DEV/isrc/isrcload.c:69`), so the result is wrong unless `final/ramp` is an odd integer: 1 V on a 1k/1k divider with 1 mA into its middle gives 0.5 V with ramp 5 us and 0.75 V with 4 us instead of 1.0 V [B]. `srcFact` is not reset at the end: a `.dc` after these two runs gave 0 V and 0.5 V [B] |
 | End | returns OK at `t = final` whatever the circuit is doing. No check that it has settled, no final DC solve |
@@ -783,7 +783,7 @@ At `t = 0` the released nodes violate the node equations; the first step is back
 
 ## 6. Transient
 
-`ANA/traninit.c`, `ANA/dctran.c`, `ANA/ckttrunc.c`, `ANA/cktterr.c`, `ANA/cktsetbk.c`, `ANA/cktclrbk.c`, `NI/nicomcof.c`, `NI/niinteg.c`. Describes the executable with XSPICE. The shared library build has different code around step rejection (`#ifdef SHARED_MODULE`); not analysed [U].
+`ANA/traninit.c`, `ANA/dctran.c`, `ANA/ckttrunc.c`, `ANA/cktterr.c`, `ANA/cktsetbk.c`, `ANA/cktclrbk.c`, `NI/nicomcof.c`, `NI/niinteg.c`. Describes the executable with XSPICE. The shared library build has different code around step rejection (`#ifdef SHARED_MODULE`); not analyzed [U].
 
 ### 6.1 Parameters of `.tran tstep tstop [tstart [tmax]] [uic]`
 
@@ -860,10 +860,10 @@ ACCEPTED:                                                       # nextTime, :355
 
 - The first two steps have the same length: the first accepted step passes with no error check and `h` is unchanged.
 - When the order test fails (`hNew <= 1.05*h`), the order goes back to 1 but the next `h` is still the **order 2** estimate, which is then anywhere in `(0, 1.05h]`. If it is below `0.9*h`, the next step simply starts smaller.
-- After a rejection the breakpoint and equalising rules are not applied again, `breakFlag` keeps its value, and `deltaOld[1..]` stays valid. A step that had been cut to hit a breakpoint and is rejected leaves `saveDelta` at the old large value.
+- After a rejection the breakpoint and equalizing rules are not applied again, `breakFlag` keeps its value, and `deltaOld[1..]` stays valid. A step that had been cut to hit a breakpoint and is rejected leaves `saveDelta` at the old large value.
 - Non-convergence divides `h` by 8 and drops to order 1; LTE rejection keeps the order.
 - `mode` becomes `INITPRED` before the test, so the retry of a non-first step extrapolates again from the last accepted states.
-- `state0` of the failed attempt is overwritten, not restored. `rhsOld` is not restored either: the retry starts from the iterate that the failed attempt left. Devices that extrapolate from `state1` and `state2` do not notice. B sources, behavioural R, C, L and switches read it in the first iteration. A B source whose argument has left the domain of `ln` fails again in every retry until the run ends with "Timestep too small" [B].
+- `state0` of the failed attempt is overwritten, not restored. `rhsOld` is not restored either: the retry starts from the iterate that the failed attempt left. Devices that extrapolate from `state1` and `state2` do not notice. B sources, behavioral R, C, L and switches read it in the first iteration. A B source whose argument has left the domain of `ln` fails again in every retry until the run ends with "Timestep too small" [B].
 - **A failed first step changes the initial condition.** The retry runs in `INITTRAN` again. There linear C and L compute charge and flux from `rhsOld` and copy them to `state1` (`DEV/cap/capload.c:49-63`, `DEV/ind/indload.c:45-48`, `:104-107`), and `rhsOld` now holds the failed iterate. Test [B]: a node with 1 pF is at 0 V in the operating point; in the first attempt the Newton iterate alternates between 1 V and -4 V. The first accepted point is -3.33 V, which is backward Euler from -4 V, instead of 0.22 V. The same happens to an inductor current. No message is printed. With `uic` the values come from `ic=` and stay correct. Diode, BJT and MOSFET read `state1` and stay correct.
 - `h` never exceeds `tmax`: the cut happens at the top of each step.
 - One failed attempt with `h <= delmin` ends the run (`ANA/dctran.c:899-915`). A failed attempt above `delmin` whose new `h` would be at or below it is first repeated with `h = delmin` exactly.
@@ -938,7 +938,7 @@ Trapezoidal ringing: no damping exists other than the one order-1 step after eac
 | V, I, B, E, F, G, H, R | nothing |
 | Transmission lines | own rules, not covered here [U] |
 
-Node voltages are never tested. A node without charge can move arbitrarily far in one step. A behavioural C or L (9.2, 9.3) is tested only through its auxiliary element.
+Node voltages are never tested. A node without charge can move arbitrarily far in one step. A behavioral C or L (9.2, 9.3) is tested only through its auxiliary element.
 
 ### 6.8 The error formula
 
@@ -1153,7 +1153,7 @@ if time >= next:
     setBreak(time + wait); next = time + wait - minBreak
 ```
 
-So corners closer than `minBreak` to the current time are skipped in favour of the next one. PWL uses the same pattern (`:175-224`). After the end of a non-repeating PWL, `next = tstop`.
+So corners closer than `minBreak` to the current time are skipped in favor of the next one. PWL uses the same pattern (`:175-224`). After the end of a non-repeating PWL, `next = tstop`.
 
 **`next` is reset to -1 only in the device set-up** (`DEV/vsrc/vsrcset.c:34`), that is once per job, not per analysis. A second transient in the same job misses every corner before the old threshold: of two identical `.tran` cards the first gave 256 points with exact corners, the second 208 points and no source breakpoints at all [B]. When `optran` solved the `.op` of the same job, the following `.tran` lost the first corner (nearest point 1.028 us instead of 1.0 us) [B]. The I source PWL of version 47 uses the same pattern, but its threshold is never set to -1, so it also survives from one `tran` command to the next [A]. Sumac: reset source state at the start of every transient.
 
@@ -1173,7 +1173,7 @@ Do not copy this. Use one corner generator for V and I.
 - Voltage source: branch current is positive when it flows from the positive node **through the source** to the negative node. Branch row: `v_pos - v_neg = value`.
 - Current source `I a b value`: current flows from `a` through the source to `b`, i.e. `rhs[a] -= m*value`, `rhs[b] += m*value`. In the code the first card node is bound to the field called `negNode` (`DEV/isrc/isrc.c:48-51`, `isrcdefs.h:30-31`, `isrcload.c:457-458`).
 - Of V and I only the current source has a multiplier `m`. B sources have one too.
-- Voltage sources declared as RF ports (`portnum`, `z0`) have a series resistance in `.sp` and, in this version, stamp a conductance in all analyses (`DEV/vsrc/vsrcload.c:51-65`). Not analysed further [U].
+- Voltage sources declared as RF ports (`portnum`, `z0`) have a series resistance in `.sp` and, in this version, stamp a conductance in all analyses (`DEV/vsrc/vsrcload.c:51-65`). Not analyzed further [U].
 - B sources (`DEV/asrc/asrcload.c:41-60`): value times `f = 1 + tc1*dT + tc2*dT^2`, with `dT = T - 300.15 K`, a fixed reference and not `tnom` (T = instance `temp`, else circuit temperature plus `dtemp`). With `reciproctc=1` the factor is `1/f`. Then times `m` (`1/m` with `reciprocm=1`), and times `srcFact` in `MODETRANOP`.
 - B source expressions, edge cases (`PAR/ptfuncs.c`, `PAR/ifeval.c`, `PAR/inpptree.c`), [B] unless marked:
   - A division adds `gmin*1e-20` to the magnitude of the denominator.
@@ -1206,7 +1206,7 @@ A warning is printed and the run continues:
 - `fstart < 0` becomes 1 Hz. `fstart = 0` is accepted for `lin` and is an error for `dec` and `oct`.
 - `fstop < fstart` becomes `1000*fstart`: `.ac dec 10 1000 1` sweeps 1 kHz to 1 MHz [B].
 
-### 8.2 Linearisation
+### 8.2 Linearization
 
 1. Operating point through `CKTop` in `MODEDCOP`, all methods of section 3. Skipped with option `noopac` if the circuit is linear.
 2. One load in `INITSMSIG` at the stored `state0` voltages. Devices store their conductances and capacitances. No solve.
@@ -1252,7 +1252,7 @@ Sumac: compute `f_k = fstart*(fstop/fstart)^(k/n)` directly and set the last poi
 
 ### 8.4 Solver use
 
-The pivot order is chosen at the first frequency only and then kept for the whole sweep, unless a pivot becomes exactly zero (`NI/niaciter.c:127-156`). A sweep that starts at a very low frequency therefore orders the matrix with nearly no capacitive terms. No residual check. A second AC analysis in the same job keeps the order of the first: the request for the first ordering is set when the matrix is initialised (`NI/nireinit.c:49`), not at the start of each AC analysis.
+The pivot order is chosen at the first frequency only and then kept for the whole sweep, unless a pivot becomes exactly zero (`NI/niaciter.c:127-156`). A sweep that starts at a very low frequency therefore orders the matrix with nearly no capacitive terms. No residual check. A second AC analysis in the same job keeps the order of the first: the request for the first ordering is set when the matrix is initialized (`NI/nireinit.c:49`), not at the start of each AC analysis.
 
 After the sweep `rhsOld` holds the real part of the last AC solution. An analysis that runs later in the same job starts from it (1.5).
 
@@ -1373,9 +1373,9 @@ The result depends on `reltol`. For the SKY130 diode cards (`BV=11.7`, `IBV=1.06
 
 **Recombination** (ISR given): for `V >= -3*vte`: `Irec*(exp(V/(NR*vt)) - 1)*((1 - V/VJ)^2 + 0.005)^(M/2)`, added to `Ib`. Below: the value at `-3*vte`, constant.
 
-**Tunnelling**: `-Itun*(exp(-V/(NTUN*vt)) - 1)`, sidewall likewise, in all regions, without exponent limit.
+**Tunneling**: `-Itun*(exp(-V/(NTUN*vt)) - 1)`, sidewall likewise, in all regions, without exponent limit.
 
-**High injection**: `Ib > 1e-18` and IKF given and `V >= -3*vte`: `Ib/(1 + sqrt(Ib/IKF))`. Reverse with IKR likewise, for `Ib < -1e-18`. `Ib` here includes recombination and tunnelling. Sidewall with IKP in every region where its current is above 1e-18 A (`dioload.c:485-509`). This is not the usual `sqrt(IKF/(IKF+I))` form. IKF and IKR scale with AREA*m, IKP with PJ*m (`diosetup.c`).
+**High injection**: `Ib > 1e-18` and IKF given and `V >= -3*vte`: `Ib/(1 + sqrt(Ib/IKF))`. Reverse with IKR likewise, for `Ib < -1e-18`. `Ib` here includes recombination and tunneling. Sidewall with IKP in every region where its current is above 1e-18 A (`dioload.c:485-509`). This is not the usual `sqrt(IKF/(IKF+I))` form. IKF and IKR scale with AREA*m, IKP with PJ*m (`diosetup.c`).
 
 **Total**: `I = Ib + Isw_total + gmin*V`.
 
@@ -1387,7 +1387,7 @@ V >= FCV: q = CJ*F1 + (CJ/F2)*(F3*(V-FCV) + M/(2*VJ)*(V^2-FCV^2)),  C = (CJ/F2)*
 F1 = VJ*(1-(1-FC)^(1-M))/(1-M),  F2 = (1-FC)^(1+M),  F3 = 1 - FC*(1+M)
 ```
 
-Sidewall the same with VJSW, MJSW, FCS. Diffusion: `TT*I`, where `I` is the **total** DC current with `gmin*V`, sidewall and tunnelling included. Overlap: `(Cmetal + Cpoly)*V`, level 3 only, with `Cmetal = m*epsSiO2/XOM*(WM*scale + XM)*(LM*scale + XM)` and `Cpoly` the same with XOI, WP, LP, XP (`diosetup.c:355-360`). A given XOM or XOI is converted from Angstrom to metre, the default 1e4 is **not** (`diompar.c:277-284`, `diosetup.c:293-298`). Without XOM and XOI the overlap is therefore practically 0.
+Sidewall the same with VJSW, MJSW, FCS. Diffusion: `TT*I`, where `I` is the **total** DC current with `gmin*V`, sidewall and tunneling included. Overlap: `(Cmetal + Cpoly)*V`, level 3 only, with `Cmetal = m*epsSiO2/XOM*(WM*scale + XM)*(LM*scale + XM)` and `Cpoly` the same with XOI, WP, LP, XP (`diosetup.c:355-360`). A given XOM or XOI is converted from Angstrom to meter, the default 1e4 is **not** (`diompar.c:277-284`, `diosetup.c:293-298`). Without XOM and XOI the overlap is therefore practically 0.
 
 Two variants, read from the source only (UNVERIFIED by execution):
 
@@ -1422,11 +1422,11 @@ The constants 1.1150877 (band gap at 300.15 K) and 4e-4 are fixed. `M` in these 
 | With RSW the sidewall state stores capacitance instead of charge | `dioload.c:596-597` | Wrong sidewall current in transient |
 | `ic=` is overwritten by the difference of the node `.ic` values, because the "given" flag is never set | `diogetic.c:28-32`, `dioparam.c:62-63` | With `uic` and only `ic=`, the diode starts at 0 V [B] |
 | `m` squared for level 3 with `w`, `l` | `diosetup.c:335-366` | see above [B] |
-| Self-heating derivatives for `tlev=2` have a wrong denominator, tunnelling ones lack KEG | `diotemp.c:132-133`, `:152`, `:160`, `:168`, `:179` | Newton only |
+| Self-heating derivatives for `tlev=2` have a wrong denominator, tunneling ones lack KEG | `diotemp.c:132-133`, `:152`, `:160`, `:168`, `:179` | Newton only |
 
 ### 9.6 BJT (Gummel-Poon), DC and charge
 
-`DEV/bjt/bjtload.c:425-750`. `ibe`, `ibc` are normalised to the transport current. Verified against the binary with all quantities within 7.3e-14 relative, T = 27, 100, -40 C, 6 bias points, AREA = 1 [B].
+`DEV/bjt/bjtload.c:425-750`. `ibe`, `ibc` are normalized to the transport current. Verified against the binary with all quantities within 7.3e-14 relative, T = 27, 100, -40 C, 6 bias points, AREA = 1 [B].
 
 ```text
 Region rule for every junction with factor n: V >= -3*n*vt: I*(exp(V/(n*vt)) - 1), else the cubic form of 9.5
@@ -1537,10 +1537,10 @@ Each entry: what the code does, what it costs, what Sumac should do. All conclus
 ### 10.1 Accuracy
 
 1. **Local error control is weak and partly blind** (6.8). Missing factorial, `trtol=7`, a charge floor of 7e-17 C per step, no test of node voltages, no test of `qbx`. Measured at default options with a large `tmax`: 0.63 V error on a 1 V step into an LC circuit, 0.39 V error of a 1 V, 1 GHz sine on a 1 fF node, and 12.5% period error of a SKY130 ring oscillator [B] (6.9).
-   Sumac: use the exact error constants (BE `h^2/2*q''`, trap `h^3/12*q'''`, variable step forms), estimate the error on node voltages by a predictor-corrector difference or on charge per node, normalise by node capacitance times a voltage tolerance, and do not depend on `tmax`. Keep `tmax` as an option only.
+   Sumac: use the exact error constants (BE `h^2/2*q''`, trap `h^3/12*q'''`, variable step forms), estimate the error on node voltages by a predictor-corrector difference or on charge per node, normalize by node capacitance times a voltage tolerance, and do not depend on `tmax`. Keep `tmax` as an option only.
 2. **The reported solution is one Newton iterate old** (2.6). Sumac: report the newest solution and evaluate charges there.
 3. **No current balance test** (2.4). The voltage difference test passes on slowly converging iterations and on high-impedance nodes. Sumac: test the residual per node against `reltol*sum|i| + abstol` in addition to the update test, and reject non-finite values.
-4. **Charge conservation in switched-capacitor circuits**: the stored charge belongs to the old iterate while the node equation was balanced with the linearised charge of the new one. To first order the mismatch per step on a node is `(C + h*G)*(v_new - v_old)`, bounded only by the Newton tolerance, that is about 1e-3 of the charge at default options. Quadratic convergence usually makes it much smaller, but nothing guarantees it. Sumac: residual form with charges evaluated at the accepted solution; test the residual in coulombs on capacitive nodes.
+4. **Charge conservation in switched-capacitor circuits**: the stored charge belongs to the old iterate while the node equation was balanced with the linearized charge of the new one. To first order the mismatch per step on a node is `(C + h*G)*(v_new - v_old)`, bounded only by the Newton tolerance, that is about 1e-3 of the charge at default options. Quadratic convergence usually makes it much smaller, but nothing guarantees it. Sumac: residual form with charges evaluated at the accepted solution; test the residual in coulombs on capacitive nodes.
 5. **Trapezoidal ringing**: one backward Euler step after a source corner is the only damping. A switch, diode turn-off or MOSFET commutation inside a step gives no order reduction. Sumac: detect events, or offer TR-BDF2 or gear 2 as the default for switching circuits.
 6. **Switching instants are not located** (9.8). In a converter with a 10 ns step each switching edge can be wrong by up to 10 ns. The current-controlled switch has no step control at all. Sumac: treat threshold crossings of S, W, comparators and digital inputs as events and find them by interpolation.
 7. **Waveforms without breakpoints**: SIN with delay, EXP, SFFM, AM (7.8). Sumac: breakpoints at every delay, plus a step limit of a fraction of the period for periodic sources.
@@ -1551,8 +1551,8 @@ Each entry: what the code does, what it costs, what Sumac should do. All conclus
 
 ### 10.2 Time
 
-1. **Two full iterations per point at least** (2.5). For a linear circuit exactly half of the work is unnecessary. For mildly nonlinear steps the second factorisation only confirms the first. Sumac: after the first solve evaluate the residual at the new solution. If it passes, accept. This replaces a factorisation and solve by one function evaluation, and that evaluation gives the charges needed for the history.
-2. **The Jacobian is always rebuilt and refactored**, also when nothing changed: idle digital parts, linear networks, constant step size. Sumac: keep the factorisation while `h` and the conductances change little (modified Newton); separate the linear part of the matrix and copy it; activate device groups by voltage change.
+1. **Two full iterations per point at least** (2.5). For a linear circuit exactly half of the work is unnecessary. For mildly nonlinear steps the second factorization only confirms the first. Sumac: after the first solve evaluate the residual at the new solution. If it passes, accept. This replaces a factorization and solve by one function evaluation, and that evaluation gives the charges needed for the history.
+2. **The Jacobian is always rebuilt and refactored**, also when nothing changed: idle digital parts, linear networks, constant step size. Sumac: keep the factorization while `h` and the conductances change little (modified Newton); separate the linear part of the matrix and copy it; activate device groups by voltage change.
 3. **Bypass is off** by default, and when on it is excluded in the predictor iteration (4.6). At most half of the evaluations can be saved. Sumac: decide by comparing the predicted voltages with those of the last evaluation.
 4. **Default `tmax = tstep`** forces a dense grid. Deck T1 of section 11: 1008 points and 0.65 mV maximum error with the default; 86 points, 31 rejected attempts and 11 mV error with `tmax = tstop` [B]. The default hides the weak error control at 12 times the cost. Users pick `tstep` for plotting. Sumac: separate output grid and internal steps; output by interpolation of the integration polynomial.
 5. **Step growth of at most 2, restart at one tenth after each breakpoint** (6.4). A converter with 4 corners per period spends most of its points on these restarts. Sumac: scale the restart step with the actual solution derivative after the event.
@@ -1743,18 +1743,18 @@ How to compare Sumac with ngspice on real circuits:
 1. Reference run with `reltol=1e-6 abstol=1e-15 vntol=1e-9 chgtol=1e-18 trtol=1` and a small `tmax`; both engines must converge to the same waveform.
 2. Compare on the union of both time grids with linear interpolation, and exclude a window of one step around source corners.
 3. Judge delays, settled values, ripple, charge per cycle and duty cycle instead of point-by-point differences in fast edges.
-4. Avoid in reference decks: PULSE with fewer than seven values, `EXP` with TD1 = 0, SFFM/AM delays, `.options gshunt`, diodes `level=3` with both `w`, `l` and `m`, BJTs with `area` not 1 in saturation, AC with S or W switches, `.ic` on source nodes, a switch control voltage exactly at VT with VH = 0, `off` devices, several transient analyses in one job, `optran` with a ramp, `pow`, `pwr` or `^` with a negative base (this includes the SKY130 resistors `res_high_po_0p35` to `_2p85`, 0.4), `ddt()`, behavioural C or Q with `tc1` or `tc2`.
+4. Avoid in reference decks: PULSE with fewer than seven values, `EXP` with TD1 = 0, SFFM/AM delays, `.options gshunt`, diodes `level=3` with both `w`, `l` and `m`, BJTs with `area` not 1 in saturation, AC with S or W switches, `.ic` on source nodes, a switch control voltage exactly at VT with VH = 0, `off` devices, several transient analyses in one job, `optran` with a ramp, `pow`, `pwr` or `^` with a negative base (this includes the SKY130 resistors `res_high_po_0p35` to `_2p85`, 0.4), `ddt()`, behavioral C or Q with `tc1` or `tc2`.
 5. Fix the start file: run with `-n`, or with one known `.spiceinit`, and set `ng_nomodcheck`. The open_pdks file changes the solver, the power rules, the DC sweep method and the BSIM4 parameter check (1.5). Do not use `hs` or `hsa` for DC sweeps of circuits with hysteresis or latches.
 
 ## 12. Not verified
 
 - Results tagged [B] come from 46_1 unless they name version 47. The device convergence tests, which count only from version 47 on, were therefore never exercised. Their effect on `off` devices (2.4) and on the iteration and step counts of the SKY130 circuits (6.9, 11) is UNVERIFIED.
-- Behavioural R, C, L, Q and B source functions were run at a few points only (7.9, 9.1 to 9.3).
+- Behavioral R, C, L, Q and B source functions were run at a few points only (7.9, 9.1 to 9.3).
 - Switch W: only the default hysteresis and one ramp were run.
-- BSIM4v5 behaviour (limiting, bypass, charge states) was read from the source. The ring oscillator of 6.9 was run, but it tests only the step control and the total result. No single limiting or charge rule of 4.5 to 4.8 was isolated in a run. BSIM4v6, used by the SKY130 `pfet_20v0`, was compared only in its limiter calls.
+- BSIM4v5 behavior (limiting, bypass, charge states) was read from the source. The ring oscillator of 6.9 was run, but it tests only the step control and the total result. No single limiting or charge rule of 4.5 to 4.8 was isolated in a run. BSIM4v6, used by the SKY130 `pfet_20v0`, was compared only in its limiter calls.
 - `new_gmin` (3.4), the Kull model, excess phase, the RSW diode branch, diode soft recovery and self-heating: source reading only.
 - AC results of the element equations were not compared numerically, only the frequency grids and the switch state.
-- Shared library build (`libngspice`): the step rejection path with `sharedsync` and external sources was not analysed. It matters if the harness drives ngspice through the library.
+- Shared library build (`libngspice`): the step rejection path with `sharedsync` and external sources was not analyzed. It matters if the harness drives ngspice through the library.
 - XSPICE event-driven simulation: event queue, temporary breakpoints, hybrid models. Only the parts that act on every transient are described.
 - Transmission lines, JFET, MESFET, MOS1-9, BSIM3, HiSIM, VBIC, noise, pole-zero, distortion and sensitivity analyses.
 - Windows builds define `PREDICTOR` in their fixed configuration header (`visualc/src/include/ngspice/config.h:494`). They could give other step sequences. Not tested.

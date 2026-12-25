@@ -823,8 +823,12 @@ pub(crate) fn members(t: &Topology, block: usize) -> std::slice::ChunksExact<'_,
 
 /// `out = jc dx` for each instance.
 fn move_charges<const W: usize>(t: &Topology, blocks: Range<usize>, jc: &[f64], dx: &[f64], out: &mut [f64]) {
-    let mut local = vec![[0.0; W]; t.n_local];
     out.fill(0.0);
+    if t.jacobian.is_empty() {
+        // A behavioural source without inputs.
+        return;
+    }
+    let mut local = vec![[0.0; W]; t.n_local];
     let (jc, out) = (jc.as_chunks::<W>().0, out.as_chunks_mut::<W>().0);
     let each = jc.chunks_exact(t.jacobian.len()).zip(out.chunks_exact_mut(t.n_local));
     for (b, (jc, out)) in blocks.zip(each) {

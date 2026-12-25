@@ -11,7 +11,7 @@ use sumac_circuit::{Analysis, Circuit, Sweep, SweepScale, SweepTarget};
 use sumac_device::{System, Unknown, UnknownKind};
 use sumac_engine::{Cancel, Simulator};
 use std::collections::hash_map::Entry;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
 /// What one analysis did.
@@ -165,15 +165,7 @@ impl Design {
     pub fn run_controlled(&self, sink: &mut dyn Sink, control: &mut Control<'_>) -> Result<Run, Error> {
         let started = Instant::now();
         let circuit = self.circuit()?;
-        if circuit.analyses.is_empty() {
-            return Err(Error::argument("no analysis was asked for"));
-        }
-        let first = Simulator::new(circuit.clone(), &builders())?;
-        // A mistake in what to save should stop the run before any long analysis.
-        Record::new(&first)?;
-        if circuit.analyses.iter().any(|a| matches!(a, Analysis::Tran { .. })) {
-            check_transient(&circuit)?;
-        }
+        let first = prepared(&circuit)?;
         let mut run = Run {
             stats: Stats {
                 elaborate_s: started.elapsed().as_secs_f64(),
@@ -316,10 +308,10 @@ impl Design {
                 if !(start >= 0.0 && start < stop) {
                     return Err(Error::argument(format!("transient analysis cannot record from {start} to {stop}")));
                 }
-                let max_step = max_step.or_else(|| Some(step.min((stop - start) / 50.0)));
-                sim.start_transient(&TranSpec { step, stop, max_step, uic })?;
+                let max_step = max_step.unwrap_or_else(|| step.min((stop - start) / 50.0));
+                sim.start_transient(&TranSpec { step, stop, max_step: Some(max_step), uic })?;
                 out.begin(&info(PlotKind::Transient, Some(Signal::new("time", Unit::Second))))?;
-                transient(sim, &record, start, stop, out, &mut |reached, steps| {
+                transient(sim, &record, (start, stop, max_step), out, &mut |reached, steps| {
                     control.report(Progress { analysis: index, reached, end: stop, steps })
                 })
             }
@@ -435,11 +427,92 @@ impl Design {
     }
 }
 
+/// The simulator of the first analysis, if the run can begin. If it cannot, the error comes
+/// with what had been noticed until then.
+fn prepared(circuit: &Circuit) -> Result<Simulator, Error> {
+    let mut warnings = circuit.warnings.clone();
+    let mut prepare = || {
+        if circuit.analyses.is_empty() {
+            return Err(Error::argument("no analysis was asked for"));
+        }
+        let first = Simulator::new(circuit.clone(), &builders())?;
+        warnings.extend_from_slice(&first.system().warnings);
+        // A mistake in what to save should stop the run before any long analysis.
+        Record::new(&first)?;
+        if circuit.analyses.iter().any(|a| matches!(a, Analysis::Tran { .. })) {
+            check_transient(circuit)?;
+        }
+        Ok(first)
+    };
+    prepare().map_err(|e| e.after(&warnings))
+}
+
+/// A transient analysis is looked at now and then: will it ever end? From one look to the next
+/// it makes so many points, ...
+const WINDOW: u64 = 200_000;
+/// ... or records so many numbers, 40 MB, whichever comes first.
+const NUMBERS: u64 = 5_000_000;
+/// A look goes back over so many of these windows: 5 million points, or 1 GB. A clock that runs
+/// for its first 10,000 periods in a run of a second, or an oscillator that is awake for 10 us,
+/// looks as if it had no end for as long as it lasts.
+const WINDOWS: usize = 25;
+/// It will not end if a step covers, in the mean, less than this part of the longest one, ...
+/// A diode without capacitance that rings against the winding of a converter makes steps of
+/// 10 ps, in a run whose steps may be 10 us long: 1e-6. With 50 ns it is 2e-4.
+const SLOW: f64 = 1e-3;
+/// ... if the rest of the run would take more points than this ...
+const MANY: f64 = 1e8;
+/// ... and more numbers than this, 8 GB, ...
+const LARGE: f64 = 1e9;
+/// ... unless the longest step asks for as many steps as this. That is the way to run it all
+/// the same, and no pace of the circuit can undo it.
+const ASKED: f64 = 1e7;
+
+/// Whether a transient analysis would not end at the pace of its last `points`, which have
+/// covered the time `covered` until `now`. From `start` on, each point has `columns` numbers.
+///
+/// No condition is enough by itself. Many points may be what was asked for: who limits the
+/// steps to 1 ns in a run of a second wants a billion of them. Steps far below the longest one
+/// are nothing unusual, at an edge or in a short burst. And an oscillator of 2.5 GHz that is
+/// watched for a millisecond makes 200 million points, which is 5 GB with two signals and no
+/// reason to stop. Counts and simulated time decide, never a clock: a busy machine stops a run
+/// where an idle one does.
+fn runaway(covered: f64, points: u64, now: f64, (start, stop, max_step): (f64, f64, f64), columns: u64) -> bool {
+    let pace = covered / points as f64;
+    let (rest, recorded) = (stop - now, stop - now.max(start));
+    // What is not recorded takes time, but no room. It counts like a point with a single signal.
+    let numbers = (recorded * columns as f64 + (rest - recorded) * 2.0) / pace;
+    pace < SLOW * max_step && rest / pace > MANY && numbers > LARGE && stop / max_step < ASKED
+}
+
+/// The error of a run that would not end: its last `points` have covered only the time `covered`.
+fn endless(sim: &Simulator, points: u64, covered: f64, (start, stop): (f64, f64), columns: u64) -> Error {
+    let (now, pace) = (sim.time(), covered / points as f64);
+    let gigabytes = (stop - now.max(start)) / pace * columns as f64 * 8e-9;
+    let size = if gigabytes >= 1.0 { format!(", {gigabytes:.0} GB") } else { String::new() };
+    let fast = sim.hardest_to_follow().map_or(String::new(), |u| {
+        format!("; something there moves far faster than the rest of the circuit, hardest to follow: {u}")
+    });
+    // The longest step makes 20 million points at least, which are 160 MB for each signal.
+    let fewer = if columns * WINDOW > NUMBERS { "keep fewer signals (.save) and " } else { "" };
+    Error::new(
+        ErrorKind::Solve,
+        format!(
+            "too many points at t = {now:e} s: the last {:.0e} cover only {covered:.1e} s, and at this pace the rest \
+             would take about {:.0e} more{size}{fast}. To run it all the same, {fewer}give .tran a longest step (its \
+             fourth number) of at most {:.0e}",
+            points as f64,
+            (stop - now) / pace,
+            // Half of what would do, because it is rounded.
+            stop / ASKED / 2.0
+        ),
+    )
+}
+
 fn transient(
     sim: &mut Simulator,
     wanted: &Record,
-    start: f64,
-    stop: f64,
+    (start, stop, max_step): (f64, f64, f64),
     out: &mut dyn Sink,
     progress: &mut dyn FnMut(f64, u64),
 ) -> Result<(), Error> {
@@ -453,6 +526,9 @@ fn transient(
     if start == 0.0 {
         record(sim, out)?;
     }
+    let columns = wanted.signals.len() as u64 + 1;
+    // Points and time at the last looks, as far back as the next one goes, and the numbers since.
+    let (mut points, mut looks, mut numbers) = (0, VecDeque::from([(0, sim.time())]), 0);
     while sim.time() < stop {
         // Land exactly on the first time to be recorded.
         let limit = if sim.time() < start { start } else { stop };
@@ -465,8 +541,22 @@ fn transient(
         sim.commit(false);
         if sim.time() >= start {
             record(sim, out)?;
+            numbers += columns;
         }
         progress(sim.time(), sim.stats().accepted);
+        points += 1;
+        if points - looks[looks.len() - 1].0 == WINDOW || numbers >= NUMBERS {
+            if looks.len() == WINDOWS {
+                let (before, since) = looks[0];
+                let (last, covered) = (points - before, sim.time() - since);
+                if runaway(covered, last, sim.time(), (start, stop, max_step), columns) {
+                    return Err(endless(sim, last, covered, (start, stop), columns));
+                }
+                looks.pop_front();
+            }
+            looks.push_back((points, sim.time()));
+            numbers = 0;
+        }
     }
     Ok(())
 }
@@ -554,4 +644,34 @@ fn matrix_nonzeros(sys: &System) -> usize {
     entries.sort_unstable();
     entries.dedup();
     entries.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_without_end_is_told_from_a_long_one() {
+        // 200,000 points with four signals in the middle of a run that is recorded from its start.
+        let look = |covered, stop: f64, max_step| runaway(covered, WINDOW, 0.5 * stop, (0.0, stop, max_step), 5);
+        // Something rings, in steps of 10 ps, in a run of 6.6 ms with one print step or another.
+        for max_step in [1.3e-4, 1e-5, 2e-8] {
+            assert!(look(2e-6, 6.6e-3, max_step));
+        }
+        // Whoever asks for ten million steps gets them, whatever the pace is.
+        for pace in [1e-11, 1e-15, 1e-19] {
+            assert!(!look(2e5 * pace, 6.6e-3, 6.5e-10));
+        }
+        // The ringing, if it is over soon: 190 million points, fewer than 8 GB. With 1,000 numbers
+        // for each of them it is 90 million that are too few to stop.
+        assert!(!look(2e-6, 3.8e-3, 1.3e-4) && look(2e-6, 4.2e-3, 1.3e-4));
+        let wide = |start, stop: f64| runaway(2e-6, WINDOW, 0.5 * stop, (start, stop, 1.3e-4), 1000);
+        assert!(!wide(0.0, 1.8e-3) && wide(0.0, 2.2e-3));
+        // If only the last microsecond is recorded, it takes more than 400 million.
+        assert!(!wide(7.9e-3, 7.901e-3) && wide(1.1e-2, 1.1001e-2));
+        // One jump after another, each a millionth of the longest step long. Asked for were 5 million.
+        assert!(look(2e5 * 1e-16, 5e-4, 1e-10));
+        // An oscillator of 2.4 GHz, watched for 10 ms with a print step of 10 ns.
+        assert!(!look(2.8e-6, 1e-2, 1e-8));
+    }
 }

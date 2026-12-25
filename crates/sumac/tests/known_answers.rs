@@ -106,3 +106,28 @@ fn a_source_that_fades_away_costs_no_steps() {
     // The same as without looking: 14 points per period while it lasts.
     most("exp(-time/10n)*sin(6.283185307e9*time)", 1e-9, 2200);
 }
+
+/// A behavioural source whose expression names nothing has no derivatives at all. It does
+/// the same as a source with that value, in every analysis.
+#[test]
+fn a_behavioural_source_without_inputs_is_a_constant() {
+    let analyses = ".op\n.dc v1 0 1 0.5\n.ac dec 2 1k 10k\n.tran 10n 5u";
+    let results = |source: &str| {
+        let deck = format!("constant\nv1 2 0 1 ac 1\nr2 2 1 1k\nc1 1 0 1n\nr1 1 0 1k\nr3 3 1 1k\n{source}\n{analyses}\n.end\n");
+        let run = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert!(run.error().is_none() && run.plots.len() == 4, "{source}: {:?}", run.error());
+        run.plots.iter().map(|p| p.signal("v(1)").unwrap().to_vec()).collect::<Vec<_>>()
+    };
+    for (law, same) in [
+        ("b1 1 0 i = 0", "i1 1 0 0"),
+        ("b1 1 0 i = 1m", "i1 1 0 1m"),
+        ("b1 3 0 v = 0.5", "v3 3 0 0.5"),
+        ("c2 1 0 q = 1p", "i1 1 0 0"),
+    ] {
+        let (law, same) = (results(law), results(same));
+        for (a, b) in law.iter().zip(&same) {
+            assert_eq!(a.len(), b.len());
+            a.iter().zip(b).for_each(|(a, b)| assert!((a - b).abs() < 1e-6, "{a} V, not {b} V"));
+        }
+    }
+}

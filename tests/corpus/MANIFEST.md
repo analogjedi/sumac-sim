@@ -3,13 +3,13 @@
 The designs are not in this repository. Each one was cloned with
 `git clone --depth 1` on 2026-12-23 into its own directory, named in the first
 column, under the designs folder that `run.py --root` expects
-(`ROOT/deps/sky130-designs/`). The licence is the one in the repository's own
-licence file at that commit. Nothing downloaded was run.
+(`ROOT/deps/sky130-designs/`). The license is the one in the repository's own
+license file at that commit. Nothing downloaded was run.
 
 One further repository was cloned and tried, then deleted with its results
-because it has no licence file.
+because it has no license file.
 
-| directory | URL | commit | licence | used for |
+| directory | URL | commit | license | used for |
 |---|---|---|---|---|
 | 2AMLogic_sky130-bandgap | https://github.com/2AMLogic/sky130-bandgap.git | 6fc351e06d8605945df178cab67fda1895fca0fb | Apache-2.0 | testbench |
 | 2AMLogic_sky130-charge-pump | https://github.com/2AMLogic/sky130-charge-pump.git | 43b3c4a0469293a69673fb4127ec263bcce569be | Apache-2.0 | not used |

@@ -213,6 +213,14 @@ class Program(unittest.TestCase):
         self.assertIn("PASS   mark         full loop 1e-3 steps: 1000, mark 1000, limit 1250\n", said)
         self.assertTrue(said.endswith("2 of 2 checks pass: 1 of 1 known answers, 1 of 1 marks\n"), said)
 
+    def test_a_form_that_does_not_exist_is_refused(self):
+        """Left out in silence, it would be a pass that nobody has earned."""
+        for forms in ("B", "a,c", ""):
+            with self.assertRaises(SystemExit) as end, contextlib.redirect_stderr(io.StringIO()) as said:
+                self.main("--forms", forms)
+            self.assertEqual(end.exception.code, 2)
+            self.assertIn("none of the forms", said.getvalue())
+
     def test_a_worse_mark_ends_the_run_with_a_status(self):
         self.recorded()
         self.steps = 1300

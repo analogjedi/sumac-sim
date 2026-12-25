@@ -38,7 +38,7 @@ Evidence tags used throughout:
 
 Versions and dates are from crates.io / GitHub APIs on 2026-12-22 [V].
 
-| Option | Latest release | Licence | f64: CUDA / HIP / Metal / Vulkan | Maturity (own words or evidence) |
+| Option | Latest release | License | f64: CUDA / HIP / Metal / Vulkan | Maturity (own words or evidence) |
 |---|---|---|---|---|
 | CubeCL (tracel-ai) | 0.11.4, 2026-11-09; 0.12.0-pre.4, 2026-12-21 | MIT OR Apache-2.0 | yes / yes / no / yes if `shader_float64` | README: "currently in alpha" |
 | rust-gpu | `spirv-std` 0.11.0, 2026-10-13 | MIT OR Apache-2.0 | n/a / n/a / no (only via SPIR-V translation) / arithmetic yes, no f64 exp/log in GLSL.std.450 | README: "not yet production-ready"; nightly toolchain |
@@ -59,7 +59,7 @@ Runtime bindings for the own-IR route: `cudarc` 0.19.10 (2026-09-24, MIT OR Apac
 - Fast math: a per-scope `FastMath` set exists (NotNaN, NotInf, AllowContraction, AllowReassociation, ReducedPrecision, ...) [V] `cubecl-ir/src/properties.rs`.
 - Metal: 0.11.4 goes through wgpu's MSL passthrough, which sets no math mode, hence Apple's fast default [V] `wgpu-hal-31.0.1/src/metal/device.rs:1489-1494`. The native `cubecl-metal` runtime (pre-release only, first published 2026-10-28) sets `MathMode::Safe` + precise functions [V] `cubecl-metal-0.12.0-pre.4/src/compute/artifact.rs:181-188`, and registers no F64 type [V] `cubecl-cpp-0.12.0-pre.4/src/metal/properties.rs:29-48`.
 - Math functions are the backend's own, so accuracy and results differ per vendor.
-- Expressiveness: Rust subset with `if`/loops/structs/traits; comptime specialisation fits model flags. No kernel-level AD was found [B].
+- Expressiveness: Rust subset with `if`/loops/structs/traits; comptime specialization fits model flags. No kernel-level AD was found [B].
 - Compile: JIT at first run through the vendor compiler; not measured.
 - Debugging: a CPU runtime runs kernels under `cargo test` [R, README]; generated source can be inspected.
 
@@ -115,9 +115,9 @@ HIP's figures come from narrow test ranges [V https://rocm.docs.amd.com/projects
 
 ### 3.3 Sparse LU
 
-- GLU3.0, https://arxiv.org/pdf/1908.00204: GTX TITAN X, **single precision**, numerical factorisation only, circuit matrices of 1.9k to 1.6M rows. Geometric mean 6.7x over GLU2.0 and **2.81x over NICSLU** (a parallel CPU solver); per-matrix 0.98x-10.5x against NICSLU [V, Table I]. CPU-side preprocessing time is not in those factor numbers.
+- GLU3.0, https://arxiv.org/pdf/1908.00204: GTX TITAN X, **single precision**, numerical factorization only, circuit matrices of 1.9k to 1.6M rows. Geometric mean 6.7x over GLU2.0 and **2.81x over NICSLU** (a parallel CPU solver); per-matrix 0.98x-10.5x against NICSLU [V, Table I]. CPU-side preprocessing time is not in those factor numbers.
 - Lee, Bang, Yi, arXiv 2612.34057 (2026-12-21), power-flow matrices, batched with one sparsity pattern: cuDSS reaches about 4.9% of the DRAM-bandwidth bound at batch 1024; their solver is 13.38x (factor) and 9.13x (solve) faster than cuDSS at batch 256 in FP32. **With the whole Newton pipeline in FP32 no run at batch 256 converged within 30 updates; FP64 residual with FP32 Jacobian and solve converged** [V]. Not circuit matrices.
-- cuDSS 1.0 (NVIDIA, late 2026): vendor claims 5.9x factorisation and 151x triangular solve geometric mean versus Intel MKL on a B200 [R]. Proprietary [B].
+- cuDSS 1.0 (NVIDIA, late 2026): vendor claims 5.9x factorization and 151x triangular solve geometric mean versus Intel MKL on a B200 [R]. Proprietary [B].
 
 ### 3.4 Commercial claims [R, vendor-published]
 
@@ -151,7 +151,7 @@ Community measurements: empty kernel launch ~2-3 us on A100/RTX 5090, 3-7 us cit
 
 ### 4.3 Unified memory
 
-`hasUnifiedMemory` is true [V]. `storageModeShared` buffers are visible to CPU and GPU without copies; wrapping existing host memory (`newBufferWithBytesNoCopy`) needs page-aligned pointer and length [B; page size 16384 V]. So "transfer" on Apple is synchronisation cost only (4.1). On discrete GPUs, 10k instances x 4 branch voltages x 8 B = 320 kB per iteration up and several MB of stamps down unless assembly stays on the device [E]; therefore on discrete GPUs **assembly and preferably the solve must be on the device**, or transfer dominates.
+`hasUnifiedMemory` is true [V]. `storageModeShared` buffers are visible to CPU and GPU without copies; wrapping existing host memory (`newBufferWithBytesNoCopy`) needs page-aligned pointer and length [B; page size 16384 V]. So "transfer" on Apple is synchronization cost only (4.1). On discrete GPUs, 10k instances x 4 branch voltages x 8 B = 320 kB per iteration up and several MB of stamps down unless assembly stays on the device [E]; therefore on discrete GPUs **assembly and preferably the solve must be on the device**, or transfer dominates.
 
 ### 4.4 CPU cost of BSIM4, measured
 
@@ -179,15 +179,15 @@ With c = 0.44 us, P = 12 performance cores, eta = 0.75 (assumed): c/(P eta) = 49
 
 In f64 by emulation: reported emulated-f64 throughput on Apple GPUs is 1/32 to 1/68 of f32 [R, philipturner/metal-float64 (unfinished) and metal-benchmarks]; double-single is cheaper, at least ~10x the f32 flop count plus software `exp`/`log`. Taking a 20x factor, t_inst ~ 100-160 ns > 49 ns: **no break-even at any size** [E]. Even a 10x factor (50-80 ns) only ties. This is why decision 2.
 
-On CUDA, L is ~15 us [R] and f64 is native, so break-even is plausibly hundreds to a few thousand MOSFETs [E]. But FP64 throughput on consumer Nvidia cards is 1/32-1/64 of FP32 [R/B], with data-centre parts far better [B]; do not extrapolate from A100 papers to a desktop RTX. AMD consumer FP64 ratios: not checked.
+On CUDA, L is ~15 us [R] and f64 is native, so break-even is plausibly hundreds to a few thousand MOSFETs [E]. But FP64 throughput on consumer Nvidia cards is 1/32-1/64 of FP32 [R/B], with data-center parts far better [B]; do not extrapolate from A100 papers to a desktop RTX. AMD consumer FP64 ratios: not checked.
 
 Parallelism first available on CPU that competes with the GPU: corners and Monte Carlo are one independent run per core, with no lockstep penalty.
 
 ## 5. Linear solves
 
-- Keep the sparse solver on the CPU. For our sizes (10^2 to 10^4 unknowns for most blocks; larger post-layout) no evidence shows a GPU winning a **single** f64 factorisation.
+- Keep the sparse solver on the CPU. For our sizes (10^2 to 10^4 unknowns for most blocks; larger post-layout) no evidence shows a GPU winning a **single** f64 factorization.
 - Note for matrix sizing: SKY130 `nfet_01v8` cards set `rbodymod = 1` (all 1323 occurrences under `cells/nfet_01v8`) [V], and BSIM4 then creates three internal nodes per device (`dbody`, `body`, `sbody`) [V `b4set.c:2543-2575`] unless overridden per instance. Unknown counts grow accordingly.
-- The GPU candidate later is **batched refactorisation**: one symbolic analysis, B numeric value sets. Keep these separable now:
+- The GPU candidate later is **batched refactorization**: one symbolic analysis, B numeric value sets. Keep these separable now:
   - `analyze(pattern) -> Symbolic` (CPU, once): ordering, fill pattern, level schedule.
   - `refactor(values[nnz][B]) -> status[B]` and `solve(rhs[n][B])`: fixed pivot order, no allocation, no pattern change.
   - Residual check in f64; on failure re-pivot **on the CPU** and rebuild `Symbolic`.
@@ -212,7 +212,7 @@ C program, `-ffp-contract=off`, comparing f32 to f64 [V]. n*Vt = 1.3 * 25.852 mV
 | `Vds = vd - vs` from f32 node voltages, vs = 1.8 V | rel. error 7e-5 at 1 mV, 1% at 10 uV, 100% at 0.1 uV. f64: 6e-10 at 0.1 uV |
 | `dQ = Q(V+dV) - Q(V)`, C = 10 fF, V = 1.8 V | f32 rel. error 5e-4 at dV=10 uV, 1.6% at 1 uV, 69% at 0.1 uV |
 | charge quantum / timestep | ulp(18 fC) in f32 = 1.7e-21 C; at h = 1 ps that is **1.7 nA** of current noise, ~1700x `abstol` = 1 pA. f64: 3e-18 A |
-| `Vdseff = Vdsat - 0.5*(T1 + sqrt(T1^2 + 4 d Vdsat))`, naive | f32 rel. error 10% at Vds=0.1 uV. ngspice already uses a rationalised form for `T1 < 0` [V `b4ld.c:1731-1741`]; keep it |
+| `Vdseff = Vdsat - 0.5*(T1 + sqrt(T1^2 + 4 d Vdsat))`, naive | f32 rel. error 10% at Vds=0.1 uV. ngspice already uses a rationalized form for `T1 < 0` [V `b4ld.c:1731-1741`]; keep it |
 | range | `FLT_MAX` 3.4e38, so BSIM4 `MAX_EXPL = 2.688e43` becomes **inf**; `MIN_EXPL = 3.7e-44` is subnormal and Metal may flush it; `Charge_q^2` = 2.6e-38 is near `FLT_MIN` |
 
 Charge conservation: terminal charges are conserved when they are built so that the source charge is **defined** as the negated sum of the others and the same stored q is used for both ends of a timestep. That is exact in any precision. The f32 problem is the noise in `q_n - q_{n-1}`, which drives LTE-based step control to shrink h, which amplifies the noise by 1/h [B reasoning].
@@ -238,7 +238,7 @@ About 48 significant bits (short of f64's 53) with f32's exponent range: the ove
 ### 6.4 Policy
 
 - State, node voltages, branch voltage differences, charges, residual and matrix values: **f64**.
-- A possible later optimisation: f32 **Jacobian** (and factorisation) with f64 residual and charges. Newton still converges to the root of the f64 residual; only the rate changes. It needs separate residual and Jacobian code paths, so keep Jacobian outputs separately typed in the IR. Do not build it before a measurement asks for it.
+- A possible later optimization: f32 **Jacobian** (and factorization) with f64 residual and charges. Newton still converges to the root of the f64 residual; only the rate changes. It needs separate residual and Jacobian code paths, so keep Jacobian outputs separately typed in the IR. Do not build it before a measurement asks for it.
 - Never pure f32 for transient.
 
 ## 7. Architecture rules
@@ -326,7 +326,7 @@ for k in 0..nnz:
 - Ground rows and columns are dropped when building the lists. Multiplicity `m` is applied inside evaluation so that assembly is a pure signed sum.
 - Residual, charge and capacitance use their own lists of the same form.
 - Supply and ground-return nets have thousands of contributors. Define the sum as: sequential sums over segments of exactly S = 64 entries, then a sequential sum of the partials in order. Use this definition on CPU as well, so splitting across GPU threads later gives identical bits.
-- Parallelise by destination ranges. Each `A[k]` has one writer.
+- Parallelize by destination ranges. Each `A[k]` has one writer.
 - Linear constant stamps (R, fixed C, source rows) go into a precomputed base array added first: `A[k] = base_g[k] + ag0*base_c[k] + acc`.
 
 For the BSIM4 count of distinct outputs per instance: not derived here (`BSIM4LoadRhsMat` has 206 lines referencing matrix pointers, including branches that SKY130 does not take [V]); the IR pipeline will report it.
@@ -335,14 +335,14 @@ For the BSIM4 count of distinct outputs per instance: not derived here (`BSIM4Lo
 
 | Rule | CPU cost | Notes |
 |---|---|---|
-| R1 AoSoA | None to positive when vectorised; index arithmetic hurts naive scalar code | required for NEON/AVX anyway |
+| R1 AoSoA | None to positive when vectorized; index arithmetic hurts naive scalar code | required for NEON/AVX anyway |
 | R2 branch voltages | one small gather pass; positive for accuracy | |
 | R3 indices, no callbacks | positive | |
 | R4 explicit state | extra state copy per iteration, negligible [E]; losing per-instance bypass heuristics can cost a lot on latent circuits | add bypass as an active list |
 | R5 separate G, C, q | **yes**: extra stores (n_g + n_c rather than the merged matrix) and a combine in assembly | DC mode variant omits q and C |
-| R6 own math | usually positive (vectorisable, unlike libm calls) but it is work to write and test to ~1 ulp | port from a permissively licensed source, check licence |
+| R6 own math | usually positive (vectorisable, unlike libm calls) but it is work to write and test to ~1 ulp | port from a permissively licensed source, check license |
 | R7 no implicit contraction | **yes**, lost FMA opportunities, perhaps 5-20% of arithmetic throughput [B]. Recover by writing `Fma` in IR where it is safe | measure |
-| R8 gather assembly | **probably yes on one thread**: stamps are written then re-read through an index list instead of added in place. Estimate under 10% of BSIM4 load [E, unmeasured]. Positive for multicore: no colouring or atomics | measure early. In-place stamping is **not** bit-identical to 7.4 (instance sorting changes the order; long rows are segmented), so keep one path and use a direct-stamping prototype only as the benchmark baseline |
+| R8 gather assembly | **probably yes on one thread**: stamps are written then re-read through an index list instead of added in place. Estimate under 10% of BSIM4 load [E, unmeasured]. Positive for multicore: no coloring or atomics | measure early. In-place stamping is **not** bit-identical to 7.4 (instance sorting changes the order; long rows are segmented), so keep one path and use a direct-stamping prototype only as the benchmark baseline |
 | R9 chunking | negligible | |
 | R10 select/blend | **yes**: both arms evaluated when lanes diverge | the largest risk for BSIM4; measure lane-agreement rate |
 | R11 arenas | none; slight memory padding | |
@@ -356,12 +356,12 @@ Rules worth a benchmark before being frozen: R1 (W), R7, R8, R10.
 2. **Next:** W-lane printer; benchmark R1, R8, R10 against a direct-stamping scalar baseline.
 3. **GPU entry gate:** a profile of real target circuits where device load is the dominant cost *and* instance count x batch exceeds ~5k on all CPU cores. If users' circuits do not look like that, stop here.
 4. **First GPU step:** CUDA printer, device eval **and** assembly on device, results bit-compared with CPU (R6/R7 make this a fair test).
-5. **Then:** GPU-resident Newton loop and batched refactorisation for Monte Carlo; HIP printer.
+5. **Then:** GPU-resident Newton loop and batched refactorization for Monte Carlo; HIP printer.
 6. **Apple:** re-evaluate only if Metal gains native f64 or a measured mixed-precision scheme beats the CPU.
 
 ## 9. Not determined
 
-- FMA/fast-math control and f64 math behaviour of cuda-oxide and Rust-CUDA; whether rust-gpu exposes `NoContraction`.
+- FMA/fast-math control and f64 math behavior of cuda-oxide and Rust-CUDA; whether rust-gpu exposes `NoContraction`.
 - Runtime compile times for NVRTC/hipRTC on a BSIM4-sized kernel.
 - Any GPU measurement with a real BSIM4 kernel. The Apple numbers above use a synthetic proxy on a loaded machine.
 - Apple latency on an idle machine, and with `MTLIndirectCommandBuffer` or a long-running GPU-resident loop (including any watchdog limit).

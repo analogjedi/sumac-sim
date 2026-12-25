@@ -11,7 +11,7 @@ license server for permission. One rule outranks all the others:
 
 > **Right, or an honest stop. Never a wrong waveform with exit code 0.**
 
-That is the rule, not yet the record: of 1,706 test cases built to make it lie, 375 still come back wrong with exit
+That is the rule, not yet the record: of 1,706 test cases built to make it lie, 374 still come back wrong with exit
 code 0. [The record](#the-record) says what that means for you.
 
 To try it you need Rust 1.89 or later and a C compiler, which Rust links with. The rest is three lines:
@@ -25,7 +25,7 @@ target/release/sumac run examples/rc.cir --raw rc.raw
 The head of that netlist says which numbers should come out, and `python3 examples/look.py rc.raw out` draws them. A
 bandgap, a ring oscillator and a buck converter are [next to it](examples).
 
-> **Status: early (0.0.1).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.0.2).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -87,17 +87,16 @@ what Sumac makes of them:
 
 | Outcome | Cases |
 |---|---|
-| Right | 1,302 |
-| Stops, and says why | 28 |
-| Wrong, with exit code 0 | 375 |
-| Still running when we lost patience | 1 |
+| Right | 1,303 |
+| Stops, and says why | 29 |
+| Wrong, with exit code 0 | 374 |
 
-They were picked because they hurt, so the share says nothing about your circuit. The kind does. Most of the 375 get a
+They were picked because they hurt, so the share says nothing about your circuit. The kind does. Most of the 374 get a
 current or a charge wrong: a plain diode voltage doubler has its output right to about a tenth of a millivolt and takes
-5 % too much charge from its supply. A tighter `--reltol` cures that one, and makes it worse where the diodes are very
-sharp. So do not trust an efficiency yet. The manual has [a meter](docs/manual.md#measure-charge-in-the-netlist) that
-gets the charge right, and says [where else to be careful](docs/manual.md#where-to-be-careful). Mending this is the
-current work.
+5 % too much charge from its supply. A tighter `--reltol` cures that one. Where the diodes are very sharp or the clock
+has no edges it does not, and can make it worse. So do not trust an efficiency yet. The manual has
+[a meter](docs/manual.md#measure-charge-in-the-netlist) that gets the charge right, and says
+[where else to be careful](docs/manual.md#where-to-be-careful). Mending this is the current work.
 
 [`tests/families/expected.txt`](tests/families/expected.txt) lists every case by name, with ngspice's verdict beside
 ours, and `families.py` next to it runs them again. (Seven of the 66 families want ngspice or the SkyWater kit, and are

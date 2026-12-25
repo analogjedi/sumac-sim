@@ -222,6 +222,22 @@ fn the_title_line_is_not_a_card() {
     assert_eq!(c.devices.len(), 1);
 }
 
+/// The cause of an error is often a card that was left out before: here a model that stands
+/// in the first line.
+#[test]
+fn an_error_comes_with_what_was_noticed_before_it() {
+    let failure = |text: &str| common::parse(text).and_then(|d| d.elaborate(&Variant::default())).unwrap_err();
+    let e = failure(".model dd d\nd1 a 0 dd\n");
+    assert_eq!(e.to_string(), "test.cir:2: unknown model 'dd'");
+    assert_eq!(e.warnings, ["test.cir:1: the first line is the title and was not read as a card: '.model dd d'"]);
+    // Noticed while the text is read, and while the circuit is made from it.
+    let e = failure("t\n.meas tran x max v(a)\n.subckt s a\nr1 a 0 1\n");
+    assert_eq!(e.warnings, ["test.cir:2: '.meas' is not supported: ignored"]);
+    let e = failure("t\n.meas tran x max v(a)\nr1 a 0 r=1k r=2k\nr2 a 0 4k7\n");
+    assert_eq!(e.warnings.len(), 2, "{:?}", e.warnings);
+    assert!(e.warnings[1].contains("'r' is given more than once"), "{:?}", e.warnings);
+}
+
 #[test]
 fn words_after_a_complete_card_are_not_dropped() {
     check(&[

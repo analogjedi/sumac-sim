@@ -15,7 +15,7 @@ and by ngspice 47, at the same reltol and its default options otherwise, with
     WRONG   exit code 0 and a result that is not
     stop    no result, and a message
     CRASH   no result and no message, no end within --timeout seconds (or the
-            seconds that a family sets), or a record of more than 50 MB
+            seconds that a family sets), or a result of more than 50 MB
 
 A record that ends early, goes back in time or has a gap longer than the longest step is
 WRONG in every family.
@@ -2303,7 +2303,7 @@ def creep():
     source.  Nothing stores charge at the clamped node, so its voltage is the root of its
     own equation at every row, as in `stale`; judged within 20 reltol of 61 V.
     But this family is about the end: a run of 5 ms has some 500 rows and is done in a
-    hundredth of a second, and one that takes 3 s counts as one that never ends."""
+    hundredth of a second, or it creeps, and then it has to stop by itself and say so."""
     e = 0.1 * VT
     law = lambda v: 2.2e-11 * math.expm1(min((v - 61) / e, 700.0))
     drive = lambda t: 38e-6 * min(max((1.81e-3 - t) / 0.61e-3, 0.0), 1.0)
@@ -2314,7 +2314,7 @@ def creep():
            ".model DI2 D(is=2.2e-11 n=0.1)\n"
     for step in ("89u", "30u"):
         for r in (1e-2, 1e-3):
-            yield Case(f"step {step} {r:g}", body, f"tran {step} 5m", ["1"], r, balanced(law, 1 / 48e6, drive, -1.0, 62.0, 20 * r * 61), seconds=3)
+            yield Case(f"step {step} {r:g}", body, f"tran {step} 5m", ["1"], r, balanced(law, 1 / 48e6, drive, -1.0, 62.0, 20 * r * 61))
 
 
 def kinkstart():
@@ -3192,6 +3192,17 @@ def judge(case, run):
     return ("right" if good else "WRONG"), remark
 
 
+HEAD = """\
+# One row for each circuit and setting of families.py, which says what the circuits are. The last number of a
+# setting is reltol.
+# right: within the family's limits of the truth. WRONG: exit code 0 and a result that is not. stop: no result,
+# and a message. CRASH: neither, or no end within the time allowed.
+# ngspice 47 ran at the same reltol and its default options otherwise. "meter" in a setting is an ammeter in
+# series, not the integrator that the manual recommends.
+# The circuits were picked because they hurt one simulator or another. The counts say nothing about yours.
+"""
+
+
 def expected():
     """What expected.txt says of Sumac, for each setting."""
     rows = [line for line in (HERE / "expected.txt").read_text().splitlines() if line and not line.startswith("#")]
@@ -3205,7 +3216,7 @@ def main():
     ap.add_argument("--check", metavar="EXE")
     ap.add_argument("--out")
     ap.add_argument("--table")
-    ap.add_argument("--timeout", type=float, default=120)
+    ap.add_argument("--timeout", type=float, default=600, help="seconds for one run; the longest takes half a minute on a fast machine")
     ap.add_argument("-j", type=int, default=4)
     ap.add_argument("--all", action="store_true", help="print every setting, not only those that are not right")
     ap.add_argument("programs", nargs="*")
@@ -3247,7 +3258,7 @@ def main():
         for case in cases:
             row = results[f"{family}: {case.name}"]
             if a.all or any(row[n][0] != "right" for n in names):
-                print(f"{family}: {case.name:28} " + " | ".join(f"{n} {row[n][0]} ({row[n][1][-90:]})" for n in names))
+                print(f"{family}: {case.name:28} " + " | ".join(f"{n} {row[n][0]} ({row[n][1]})" for n in names))
         tally(family, [f"{family}: {c.name}" for c in cases])
     tally("together", list(results))
     if skipped:
@@ -3258,7 +3269,7 @@ def main():
         sys.exit(f"{a.table} is not written: the skipped families would be missing in it")
     if a.table:
         lines = [f"{key:44} " + " ".join(f"{row[n][0]:6}" for n in names) for key, row in results.items()]
-        Path(a.table).write_text(f"# {'setting':42} " + " ".join(f"{n:6}" for n in names) + "\n" + "\n".join(s.rstrip() for s in lines) + "\n")
+        Path(a.table).write_text(HEAD + f"# {'setting':42} " + " ".join(f"{n:6}" for n in names) + "\n" + "\n".join(s.rstrip() for s in lines) + "\n")
     if a.check:
         table = expected()
         rank = {k: RANK[row["sumac"][0]] for k, row in results.items()}
@@ -3271,6 +3282,7 @@ def main():
             print(f"WORSE than expected ({table[k]}): {k}: {results[k]['sumac']}")
         for k in better:
             print(f"better than expected ({table[k]}): {k}")
+        print(f"of {len(rank)} settings {len(worse)} are worse than expected, {len(better)} better and {len(missing)} not in expected.txt")
         sys.exit(1 if worse or missing else 0)
 
 

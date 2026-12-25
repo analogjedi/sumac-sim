@@ -31,8 +31,9 @@ The rules are in [docs/architecture.md](docs/architecture.md#rules-for-contribut
 - Copy no code whose license does not allow it, and none under the GPL. Learn the behavior, cite the paper, write your
   own. What does come from elsewhere gets an entry in [THIRD-PARTY.md](THIRD-PARTY.md).
 - The crates depend on nothing outside this repository. Ask before you change that.
-- New source files get the license notice from `tools/licence-headers`.
+- New source files get the license notice from `tools/licence-headers`. `git add` them first: it sees what git tracks.
 - This tree is not formatted with rustfmt. Switch off "format on save", or your patch will be about everything.
+  `cargo clippy` runs through and has opinions that we have not followed. It is not part of the check.
 
 ## The check
 

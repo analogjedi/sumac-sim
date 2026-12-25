@@ -79,8 +79,9 @@ pub struct CircuitBody {
     load: LoadOptions,
     /// Something was loaded or added, so nothing else may be loaded.
     used: bool,
-    /// Warnings of the last elaboration.
-    warnings: Vec<CString>,
+    /// Warnings of the last run, or what had been noticed when a netlist could not be read
+    /// or used.
+    pub(crate) warnings: Vec<CString>,
     pub(crate) watch: Watch,
 }
 
@@ -169,9 +170,17 @@ fn load(c: &mut CircuitBody, read: impl FnOnce(&LoadOptions) -> Result<Design, E
     if c.used {
         return Err(Error::new(ErrorKind::State, "this circuit already has contents: create another"));
     }
-    c.design.replace_circuit(read(&c.load)?);
+    c.warnings.clear();
+    let design = read(&c.load).map_err(|e| noticed(&mut c.warnings, e))?;
+    c.design.replace_circuit(design);
     c.used = true;
     Ok(())
+}
+
+/// Keep what had been noticed before an error, for the program to ask for.
+pub(crate) fn noticed(warnings: &mut Vec<CString>, e: Error) -> Error {
+    *warnings = e.warnings.iter().map(|w| text(w.as_str())).collect();
+    e
 }
 
 #[no_mangle]
@@ -635,7 +644,7 @@ pub unsafe extern "C" fn sumac_circuit_warning_count(circuit: *mut SumacCircuit,
     })
 }
 
-/// The string lives until the next run.
+/// The string lives until the next call that sets them.
 #[no_mangle]
 pub unsafe extern "C" fn sumac_circuit_warning(
     circuit: *mut SumacCircuit,
@@ -718,7 +727,7 @@ pub unsafe extern "C" fn sumac_circuit_run(
             (None, false) => c.design.run_controlled(&mut memory, &mut control),
             (None, true) => c.design.run_controlled(&mut Discard, &mut control),
         };
-        let mut run = run?;
+        let mut run = run.map_err(|e| noticed(&mut c.warnings, e))?;
         // A file that cannot be completed must not cost the results in memory.
         let written = writer.map_or(Ok(()), RawWriter::finish);
         c.warnings = run.warnings.iter().map(|w| text(w.as_str())).collect();

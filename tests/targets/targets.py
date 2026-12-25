@@ -1078,6 +1078,8 @@ def main():
     ap.add_argument("exe")
     ap.add_argument("env", nargs="*")
     a = ap.parse_args()
+    for form in set(a.forms.split(",")) - {"a", "b"}:
+        ap.error(f"--forms: '{form}' is none of the forms a and b")
     os.environ.update(e.split("=", 1) for e in a.env)
     work = Path(a.work).resolve()
     work.mkdir(parents=True, exist_ok=True)

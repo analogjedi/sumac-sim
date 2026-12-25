@@ -69,9 +69,12 @@ engine at its own tolerances.
 - † marks a row whose ngspice result contains operating points that ngspice
   could not solve and replaced without an error (see `ldo-rl-casc` below).
 - The times are single runs on the loaded machine, ngspice with one thread
-  and Sumac with its default of up to eight. They are not a benchmark.
+  and Sumac with its default of up to eight. They are not a benchmark:
+  in most rows ngspice's time is little more than what it needs to read the
+  library of the kit, about 15 s for the full one and 4.6 s for the combined
+  one.
 
-Three limits of this judgement are known. A time shift of 1 percent of the run
+Three limits of this judgment are known. A time shift of 1 percent of the run
 is longer than half a period of an oscillator that runs more than 50 periods,
 so such a row cannot fail on its phase or frequency: `am-pll-vco` is that
 case, and its period was measured separately. A row of class "agrees" says
@@ -221,7 +224,7 @@ class. The table above is the earlier run.
 
 Ordered by severity: an answer that is wrong without an error comes first.
 Each has a deck in `repro/`, run in ngspice 47 and in Sumac. The file and
-function named are where the behaviour came from on 2026-12-23.
+function named are where the behavior came from on 2026-12-23.
 
 1. **Wrong source currents at the last time point** (`kcl_last_point.cir`,
    `last_point_triangle.cir`). Closed. Was silent. A source corner one rounding step
@@ -291,7 +294,7 @@ function named are where the behaviour came from on 2026-12-23.
    `run_transient` in `crates/sumac-engine/src/lib.rs`. Xyce writes the same
    sample; ngspice writes none before its first step.
 7. **Floating nodes** (`floating_gate.cir`). Sumac stops where ngspice
-   returns an arbitrary voltage. This looks like the better behaviour; it is
+   returns an arbitrary voltage. This looks like the better behavior; it is
    listed because a user moving from ngspice will meet it.
 
 ## Differences that were explained

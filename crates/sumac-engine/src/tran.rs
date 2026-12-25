@@ -161,6 +161,10 @@ const CLOSE: f64 = 0.02;
 const EARLY: f64 = 1e-2;
 /// See `Stepper::floor`: this part of the largest voltage in the circuit.
 const STARTING: f64 = 1e-2;
+/// An error of this part of the limit has no say in the length of the next step. Where the
+/// error control sets the pace the largest is a tenth of the limit and more, rarely less than
+/// a thousandth. Where Newton's method does, a creeping clamp left 1e-5.
+const NOTHING: f64 = 1e-3;
 /// Inner point of the two-stage methods: both stages then share one matrix.
 const GAMMA: f64 = 2.0 - std::f64::consts::SQRT_2;
 
@@ -989,7 +993,7 @@ impl Stepper {
             if core.stats.jumps == 1 {
                 let (node, t) = (describe(&core.eq.sys, u), p.time);
                 core.warnings.push(format!(
-                    "{node} jumps at t = {t:e} s: nothing that stores charge slows it down there (further jumps are counted, not reported)"
+                    "{node} jumps at t = {t:e} s: no capacitance there is large enough to slow it down (further jumps are counted, not reported)"
                 ));
             }
         }
@@ -1910,6 +1914,19 @@ impl Stepper {
             self.leap = 0.0;
         }
         Ok(Attempt::Done { error: greater(volts, amps) })
+    }
+
+    /// The unknown with the largest error in the last step, for its size: the error control
+    /// keeps the steps short because of it. `None` if that error is next to nothing. Then
+    /// something else keeps them short, and only rounding would pick the name.
+    pub fn hardest(&self, eq: &Equations, opt: &Options) -> Option<Unknown> {
+        let error = |u: usize| {
+            let error = greater(self.estimate[u].abs(), MISSED * (self.x1[u] - self.predicted[u]).abs());
+            let size = greater(self.size[u], self.x1[u].abs());
+            error * self.counts[u] / (opt.reltol * size + eq.least[u]) / opt.trtol
+        };
+        let worst = (1..eq.len()).max_by(|&a, &b| error(a).total_cmp(&error(b)))?;
+        (error(worst) > NOTHING).then_some(worst as Unknown)
     }
 
     /// Devices go on changing their states at one moment.

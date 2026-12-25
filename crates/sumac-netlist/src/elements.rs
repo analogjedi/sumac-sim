@@ -917,8 +917,14 @@ impl<'d> Builder<'_, 'd> {
     }
 
     fn mosfet(&mut self, card: &mut Card<'d>) -> Res<'d, Form<'d>> {
+        const KINDS: &[ModelKind] = &[ModelKind::Nmos, ModelKind::Pmos];
+        // A power transistor is written with three nodes. Its type is what is missing here.
+        if let Some(name) = card.words.get(4).filter(|w| card.words.len() == 5 && self.scope.is_model(self.ctx, w)) {
+            self.model(name, KINDS)?;
+            return fault(name, format!("'{}' needs a drain, a gate, a source, a bulk and a model", card.words[0]));
+        }
         let mut out = Simple::new(Kind::Mosfet, self.nodes(card, 4)?);
-        out.model = Some(self.model_word(card, 5, &[ModelKind::Nmos, ModelKind::Pmos])?);
+        out.model = Some(self.model_word(card, 5, KINDS)?);
         if card.take_flag("off") {
             out.params.push(Value { name: "off", rule: Rule::AsIs, formula: Formula::number("off", 1.0) });
         }

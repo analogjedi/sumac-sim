@@ -96,7 +96,11 @@ pub(crate) fn elaborate(index: &Index, dialect: &Dialect, variant: &Variant) -> 
             circuit.warnings.extend(e.scope.warnings.borrow().list());
             Ok(circuit)
         }
-        Err(f) => Err(index.error(*f)),
+        Err(f) => {
+            let mut error = index.error(*f);
+            error.warnings.extend(e.scope.warnings.borrow().list());
+            Err(error)
+        }
     }
 }
 

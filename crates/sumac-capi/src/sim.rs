@@ -4,7 +4,7 @@
 
 //! Stepping a simulation by hand.
 
-use crate::circuit::SumacCircuit;
+use crate::circuit::{noticed, SumacCircuit};
 use crate::deck::Asked;
 use crate::handle::*;
 use sumac::{Simulation, TranSpec};
@@ -28,7 +28,7 @@ pub unsafe extern "C" fn sumac_sim_create(circuit: *mut SumacCircuit, sim: *mut 
     }
     call(circuit, |c| {
         let slot = out(sim, "sim")?;
-        let sim = c.design.simulation()?;
+        let sim = c.design.simulation().map_err(|e| noticed(&mut c.warnings, e))?;
         let names = sim.signals().iter().map(|s| text(s.name.as_str())).collect();
         let asked = Asked::new(&sim);
         *slot = Handle::make(SimBody { sim, names, asked });

@@ -96,7 +96,7 @@ Operators present: `+ - * / **` (once) `> <` `?:` (5), `,` in calls. `^` was not
 | Function | PDK union | ODK/ng tt | ODK/comb tt | ngspice numparam semantics [R xpressn.c] |
 |---|---|---|---|---|
 | sqrt | 15,468 | 3,436 | 324 | |
-| v() | 60 | 106 | 65 | behavioural (node voltage), section 7 |
+| v() | 60 | 106 | 65 | behavioral (node voltage), section 7 |
 | agauss(nom,abs,sig) | 0 | 3,418 | 340 | `nom + abs/sig*N(0,1)`; returns nom if abs<=0 or sig<=0 |
 | gauss(nom,rel,sig) | 0 | 0 | 19 | `nom + nom*rel/sig*N(0,1)` |
 | abs, min, max | 38, 25, 6 | 51, 33, 8 | 13, 11, 7 | |
@@ -141,7 +141,7 @@ Reference kinds from subckt bodies: global 14,822; local 11,647; formal 77; `tem
 User netlists are not so polite; implement the ngspice rules below.
 
 ### 3.2 ngspice resolution rules
-| Situation | Behaviour | Evidence |
+| Situation | Behavior | Evidence |
 |---|---|---|
 | Same global assigned twice | last wins | [R] inpcom.c:5466 `inp_sort_params`; [X] |
 | Forward reference between params in one scope | resolved by dependency sort; cycle (depth > 1000) is an error | [R] same; [X] |
@@ -186,11 +186,11 @@ msky130_fd_pr__nfet_01v8 d g s b sky130_fd_pr__nfet_01v8__model l = {l} w = {w} 
 - Neither `mult` nor `m` is passed to the M device.
 - The model card follows the M line: model references must be resolved after the whole scope is read.
 - 74 M lines carry `l w ad as pd ps nrd nrs sa sb sd nf`; 5 lack `sa..nf`.
-- HV (`g5v0d16v0`) subckts wrap a second subckt (`xmain1 ... __base`) plus behavioural drain resistor and two diodes; defaults include `delvto mf m sa sb sd mult`.
+- HV (`g5v0d16v0`) subckts wrap a second subckt (`xmain1 ... __base`) plus behavioral drain resistor and two diodes; defaults include `delvto mf m sa sb sd mult`.
 - 51 binned groups and 919 MOS cards in repo tt; `nfet_01v8` 180, `pfet_01v8_hvt` 198, `pfet_01v8` 108, `nfet_01v8_lvt` 88. File header comments about bin counts are stale (says 63 for `nfet_01v8`).
 - **Model names are scoped to the subckt.** The same base name (`sky130_fd_pr__rf_*__model`) is used by 2-5 different RF subckts, each with its own cards and indices [S]. Look bins up inside the instantiating subckt's scope first; 51 groups means 51 (subckt, base) pairs, only 30 distinct base names.
 - HV wrappers pass `sb=sb_cadfixedvalue_nvhv` (1.585) or `sb_cadfixedvalue_pvhv` (1.19) to the inner FET, not 0 [S].
-- No two bins of a group overlap in their interiors; neighbours **share edges** (635 touching pairs for `nfet_01v8`). Many bins are slivers about 10 nm wide or less (RF, ESD, NVT).
+- No two bins of a group overlap in their interiors; neighbors **share edges** (635 touching pairs for `nfet_01v8`). Many bins are slivers about 10 nm wide or less (RF, ESD, NVT).
 
 ### 4.2 Instance dependence of model cards [S, numeric evaluation at two different (l,w,mult,nf) points]
 | Library section | MOS cards | Numerically constant | Instance dependent |
@@ -223,7 +223,7 @@ match: in_range(L, lmin, lmax) && in_range(W, wmin, wmax)
 in_range(v,a,b) = |v-a| < 1e-9 || |v-b| < 1e-9 || (a < v && v < b)      // lines 239-250
 ```
 - Limits are **inclusive with 1e-9 absolute tolerance (1 nm)** in this function.
-- Model-card limits are not multiplied by `scale` (they are in metres).
+- Model-card limits are not multiplied by `scale` (they are in meters).
 - First match in the model list wins. `INPmakeMod` prepends (inpmkmod.c:28-62), so **the last-defined matching card wins**. Duplicate names are ignored.
 - **Exactly 1 nm beyond an edge the choice hangs on the last bit.** The size on the M line passes through `INPevaluate`, which multiplies the digits by a power of ten (`NG/spicelib/parser/inpeval.c`), so `1.001` arrives as 1.0010000000000001 and `1.001e-6 - 1e-6 < 1e-9` is false, while with the nearest double of 1.001 it is true. ngspice 47 run on `pfet_01v8_hvt` with sizes handed down through a subcircuit's parameters, so that nothing is pruned: with l = 1.001, w = 3.001 or w = 5.001 it takes the card of the bin the size lies in, with l = 0.501 that of the bin below. Sumac converts numbers exactly and takes the card below in all four. At w = 0.75008, l = 1.001 its drain current is then 5.7e-5 smaller at Vds = Vgs = -1.8 V and 1.1e-4 smaller at Vgs = -0.5 V. Sizes on the 5 nm grid of the process never sit 1 nm from an edge.
 
@@ -239,7 +239,7 @@ if w > 0 and l > 0: delete from the subckt copy every .model that has all of " l
 ```
 The surviving cards then go through `INPgetModBin` above, using the **M line's** w, l, nf. Consequences [X]:
 - `x1 ... dev w=3 l=0.15` where the subckt defaults `nf=2`: pruning keeps only the W=3 bin, the M line then asks for W=1.5, and the load fails with `could not find a valid modelname`.
-- `w={4}` on the X line skips pruning, so the inclusive 1e-9 rule applies (with W/nf, because wnflag=1) and all bins are materialised. `w=4` literal prunes half-open. **The same geometry can load or fail depending on how it is written.**
+- `w={4}` on the X line skips pruning, so the inclusive 1e-9 rule applies (with W/nf, because wnflag=1) and all bins are materialized. `w=4` literal prunes half-open. **The same geometry can load or fail depending on how it is written.**
 - Internal X lines of the form `w={w}` / `w=w` (HV `g5v0d16v0` base devices) are never pruned. Internal RF X lines with literal `w = 1.65` are.
 - The comparison is **single precision**. `1e-6f*0.65f < 6.5e-7f`, so in hsa a `w=0.65 l=0.15` `nfet_01v8` does *not* go to the bin whose `wmin` is 0.65: it gets `model.98` (`wmin=0.64 wmax=0.65`). Repo tt edge values (um) where the float product falls below the limit: W 0.1405 0.295 0.52 0.65 0.82 1.675 1.685 5.055 7.095 16.505 17.505 20.355 21.505 26.505 40.315; L 0.655 0.895 [S]. With no bin below, the device is rejected: `special_nfet_pass_lvt w=0.295 l=0.15` loads in default and fails in hsa. For `w=0.65` the current difference was below 1e-5 relative (cards agree at the shared edge).
 
@@ -269,7 +269,7 @@ So: bin width key is total W in default mode and W/nf in hsa (W and nf as writte
 | Device | Scaled by `scale` | Scaled by `scale^2` | Not scaled | Evidence |
 |---|---|---|---|---|
 | M (BSIM4v5, the device used for `version=4.5`) | w, l, ps, pd, **sa, sb, sd, sc** | as, ad | nrd, nrs, nf, m, sca, scb, scc, **model lmin..wmax** | [R] bsim4v5/b4v5par.c:35-113; [X] `sa=2` read back as 2e-6 |
-| M (BSIM4v6, the device used for `version=4.6`) | w, l, ps, pd | as, ad | **sa, sb, sd, sc**, nrd, nrs, nf, m | [R] bsim4v6/b4v6par.c:37-114; ngspice 47 run with `scale=1u`, w=2, l=0.5, nf=2, `ku0=-4.5e-8 kvth0=1.1e-8 saref=sbref=1.81e-6`, Vds = 1.8 V, Vgs = 1.2 V: 152.419 uA with `sa=0.3 sb=0.4 sd=0.2`, 140.717 uA with `sa=0.3e-6 sb=0.4e-6 sd=0.2e-6`, which is also what all sizes in metres without `scale` give |
+| M (BSIM4v6, the device used for `version=4.6`) | w, l, ps, pd | as, ad | **sa, sb, sd, sc**, nrd, nrs, nf, m | [R] bsim4v6/b4v6par.c:37-114; ngspice 47 run with `scale=1u`, w=2, l=0.5, nf=2, `ku0=-4.5e-8 kvth0=1.1e-8 saref=sbref=1.81e-6`, Vds = 1.8 V, Vgs = 1.2 V: 152.419 uA with `sa=0.3 sb=0.4 sd=0.2`, 140.717 uA with `sa=0.3e-6 sb=0.4e-6 sd=0.2e-6`, which is also what all sizes in meters without `scale` give |
 | M (BSIM3v32) | w, l, ps, pd | as, ad | nrd, nrs, m. **Has no sa/sb/sd**: passing `sa=` is `unknown parameter (sa)` | [R] bsim3v32/b3v32par.c; [X] |
 | R | w, l | | r value, tc | [R] res/resparam.c:26-63 |
 | C | w, l | | c value | [R] cap/capparam.c:27-54 |
@@ -342,14 +342,14 @@ ODK/ng adds `npn` (3). The `pfet_g5v0d16v0` cards (`__model_base.0/.1`, in the r
 
 BSIM mode flags in the repo union (value: card count, others are the majority value): version 4.5 (4,105), 3.2 (6); binunit=2; capmod=2 (BSIM3 cards 3); mobmod=0 on **every BSIM4 card** (the 6 `mobmod=1` are the BSIM3 cards, in `special_pfet_pass`, `special_nfet_pass`, `special_nfet_pass_flash`, `special_nfet_latch`); rdsmod=0 (69 BSIM4 cards are 1); rgatemod=0 (62 are 3); igcmod=igbmod=geomod=acnqsmod=trnqsmod=tempmod=0; diomod=rbodymod=permod=fnoimod=tnoimod=1; **tnom=30** (MOS; `reshead` uses tnom=25). So Sumac's first BSIM4 needs: rgatemod 3, rdsmod 1. Its BSIM3 needs mobmod 1.
 
-`binunit=2` (any value other than 1) means `Inv_L = 1/Leff`, `Inv_W = 1/Weff`, `Inv_LW = 1/(Leff*Weff)` in metres; `binunit=1`, the default, uses `1e-6/Leff`, `1e-6/Weff`, `1e-12/(Leff*Weff)` [R bsim4v5/b4v5temp.c:450-460, b4v5set.c:82].
+`binunit=2` (any value other than 1) means `Inv_L = 1/Leff`, `Inv_W = 1/Weff`, `Inv_LW = 1/(Leff*Weff)` in meters; `binunit=1`, the default, uses `1e-6/Leff`, `1e-6/Weff`, `1e-12/(Leff*Weff)` [R bsim4v5/b4v5temp.c:450-460, b4v5set.c:82].
 
 `isnoisy`, `sw_et` are not obviously ngspice parameters; ngspice loaded the cards [X]. Accept unknown model parameters with a warning.
 
-`dw` on an R model is an alias for `narrow` [R res/res.c:47-48]: `R = rsh*(L-2*short)/(W-2*narrow)` [R res/restemp.c ~68]. All of L, W, short, narrow are in metres. Verified: `res_generic_nd w=1 l=10` has `dw = -nfom_dw/2 = -0.0085u` (`nfom_dw = 0.017u`), so R = 120*10u/(1u-2*(-0.0085u)) = 1179.94 ohm, i.e. current 851.126 uA at the test bias [X].
+`dw` on an R model is an alias for `narrow` [R res/res.c:47-48]: `R = rsh*(L-2*short)/(W-2*narrow)` [R res/restemp.c ~68]. All of L, W, short, narrow are in meters. Verified: `res_generic_nd w=1 l=10` has `dw = -nfom_dw/2 = -0.0085u` (`nfom_dw = 0.017u`), so R = 120*10u/(1u-2*(-0.0085u)) = 1179.94 ohm, i.e. current 851.126 uA at the test bias [X].
 
 ### 7.3 Voltage, temperature dependence
-- `v()` in values: `res_xhigh_po` body resistor `r = {... v(t1,t2) ... v(r0,sub) ...}`; `res_high_po_0p35` `r = {... abs(v(r0,r1)) ...}`; `cap_var_lvt` charge `q='... v() ...'`. These must become behavioural devices with analytic derivatives.
+- `v()` in values: `res_xhigh_po` body resistor `r = {... v(t1,t2) ... v(r0,sub) ...}`; `res_high_po_0p35` `r = {... abs(v(r0,r1)) ...}`; `cap_var_lvt` charge `q='... v() ...'`. These must become behavioral devices with analytic derivatives.
 - `temper`: 23 lines in the repo (RF cells, varactor `rg_tcmult`, `res_high_po_0p35`), 31 in ODK/ng. It must be bound at analysis temperature, so it cannot be constant folded across a temperature sweep.
 - `tc1 tc2` on instances and `tc1r tc2r` on models: yes. `dtemp`, `time`, `hertz`: not found.
 
@@ -364,7 +364,7 @@ Current spot values for regression (repo tt with broken include commented, ngspi
 ## 8. What the user or wrapper must define
 
 ### 8.1 PDK repo
-Nothing. It loads as is apart from the two broken lines (2.7). Statistical behaviour:
+Nothing. It loads as is apart from the two broken lines (2.7). Statistical behavior:
 - Mismatch: `*_slope_spectre` default 0.0 per device; `mismatch.corner.spice` gives the `*_slope` values. There is no random function in the repo library, so enabling requires the user to override each `_spectre` global, e.g. with `agauss(0,1,1)` [B].
 - There is no `mc` section and no `mc_mm_switch` / `mc_pr_switch`.
 
@@ -388,11 +388,11 @@ ODK/ng has 51 sections: `tt sf ff ss fs ll hh hl lh`, `{sf,ff,ss,fs}_{ll,hh,hl,l
 - `ng_nomodcheck` changes results of one device at sizes inside its bins and on their edges, `nfet_20v0_reverse_iso`, whose card has negative `prwg` and `rdswmin` [X]. Sumac follows `paramchk` of the card, whose default repairs them, and warns. A size up to 1 nm beyond an edge (4.3) can get the card of the bin next to it; 15 cards of `pfet_01v8_hvt` and 7 of `pfet_01v8` then have `a2` up to 1.006, which the check sets to 1. See `tests/kit/kit.md`.
 - `option klu` makes ngspice 47 stop at `pfet_g5v0d16v0` without `ad`: a diode inside then has no area, so the node behind its series resistance is isolated ("singular matrix") [X]. Sumac leaves out a diode without area and perimeter. With `pd` and no `ad` the diodes of the 16 V transistors have a perimeter behind that open circuit: ngspice with its default solver finds no current in them, and Sumac leaves them out with a warning. `pfet_g5v0d16v0` (w = 27.545, l = 0.66, `pd=10.58`) with its drain 0.75 V above the body: 228.667 uA into the body in both; with the perimeter connected it would be 1.5197 mA.
 
-## 9. Cost and model materialisation in ngspice
+## 9. Cost and model materialization in ngspice
 
 `modtranslate` renames every `.model` in each expanded subckt copy to `instpath:name` [R NG/frontend/subckt.c:1741; devmodtranslate :1814]. Brace expressions on those cards are evaluated per copy.
 
-| Mode | Cards materialised per FET instance |
+| Mode | Cards materialized per FET instance |
 |---|---|
 | default | **all bins**: 180 for `nfet_01v8`, 88 for `nfet_01v8_lvt` [X: `listing e` shows `x1:sky130_fd_pr__nfet_01v8__model.N`]. `rem_unused_mos_models` is compiled only under `REM_UNUSED` [R inp.c ~2680] |
 | hs/spe, literal w and l on the X line | the matching bin only (1) [R subckt.c:623-706; X] |
@@ -440,9 +440,9 @@ Xyce-format files were not examined.
 13. `W=100u` sits exactly on the global `wmax`: a half-open test rejects a legal device.
 14. Geometry compare needs a tolerance: `1.0*1e-6` is not bit-equal to `1.0e-06`.
 15. `.option scale` must be known before bin selection, wherever it appears in the file tree.
-16. Model `lmin..wmax` are in metres and are not scaled.
+16. Model `lmin..wmax` are in meters and are not scaled.
 17. `area`/`pj` on diodes are not scaled; `ad as pd ps` on MOS are.
-18. `v()` inside R/C values changes the element into a behavioural one; decide after parameter substitution.
+18. `v()` inside R/C values changes the element into a behavioral one; decide after parameter substitution.
 19. `temper` cannot be folded at parse time.
 20. `log` is natural log. `pwr` differs between the two ngspice evaluators.
 21. `a*-b`: implement correctly; do not copy ngspice.
@@ -465,7 +465,7 @@ Xyce-format files were not examined.
 | Binned model selection with `scale`, `nf`, `wnflag`, tolerance | every FET |
 | BSIM4 4.5 (incl. rdsmod 1, rgatemod 3, stress, noise), BSIM3 3.2 (incl. mobmod 1) | devices |
 | Diode level 3, Gummel-Poon BJT (NPN and PNP, 4 terminal), R and C models with geometry and tc | devices |
-| Behavioural R(v), C q(v), `temper` | HV, precision resistors, varactor |
+| Behavioral R(v), C q(v), `temper` | HV, precision resistors, varactor |
 | Hierarchical `m`, `mult` as plain param | sizing |
 | Compatibility switch for bin width: W/nf (hsa, default for SKY130) vs total W | results differ by percent |
 | Card sharing and lazy evaluation | load time and memory |
@@ -482,11 +482,11 @@ Xyce-format files were not examined.
 (`;` and `//` are cheap enough to do on day one.)
 
 ## 13. Not determined
-- Behaviour of ngspice **47** at runtime (ran 46).
+- Behavior of ngspice **47** at runtime (ran 46).
 - Whether hsa loads the repo (non open_pdks) library identically in all corners; only selected tt decks were run.
 - Whether any `_mm` or `mc` section runs correctly; none was simulated.
 - Whether ngspice 47 built on another architecture rounds the single-precision bin comparison (4.3) the same way (observed on arm64 only).
-- Measured once and not again: ODK/ng and ODK/comb counts and instance-dependence (4.2), the 9-section global-name checks (3.1), `agauss` re-draw behaviour (3.2, 8.2), `mult` and PDK-wrapper `m` currents (6), the 4.4 real-PDK currents, the 7.3 spot values, timing and memory (9), element counts (7.1).
+- Measured once and not again: ODK/ng and ODK/comb counts and instance-dependence (4.2), the 9-section global-name checks (3.1), `agauss` re-draw behavior (3.2, 8.2), `mult` and PDK-wrapper `m` currents (6), the 4.4 real-PDK currents, the 7.3 spot values, timing and memory (9), element counts (7.1).
 - BSIM4 parameter handling differences between ngspice and Spectre/HSPICE (device-model spec territory).
 - Whether Spectre/HSPICE bin on W/nf for this PDK ([B]: yes, that is what hsa imitates).
 - Scaling of load time and memory at large instance counts.

@@ -47,7 +47,7 @@ Icarus (`host/tests/adapters.rs`), with these exceptions:
 
 * **X and Z.** Verilator has neither. `build.py` refuses a source that assigns Z
   (`--allow-z` if it stays inside) and an output that nobody drives. An X, or an
-  uninitialised register, silently is 0 there and X with Icarus: initialise
+  uninitialized register, silently is 0 there and X with Icarus: initialize
   everything.
 * **`always @*`** does not run for values that inputs have had since time 0 with
   Icarus; Verilator evaluates it anyway. Use `always_comb`.
@@ -89,7 +89,7 @@ shows how. **It is untested**: SystemC is not installed here, and the header and
 `examples/pll_sc.cpp` have only been compiled against the declarations in
 `systemc/standin/`.
 
-## Licences
+## Licenses
 
 Everything here is under the Mozilla Public License 2.0, like the rest of Sumac:
 see `LICENSE` and `COPYRIGHT` at the root of the repository, and `THIRD-PARTY.md`

@@ -5,7 +5,7 @@ it is and why it exists; [architecture.md](architecture.md) says how it works in
 
 If you read one section, read [Known limits and defects](#known-limits-and-defects). The rule of this engine is "Right,
 or an honest stop. Never a wrong waveform with exit code 0." The present record is: of 1,706 cases built to break it,
-375 come back wrong with exit code 0. Most of those are currents and charges, and that section says which ones, by how
+374 come back wrong with exit code 0. Most of those are currents and charges, and that section says which ones, by how
 much, and what you can do about it.
 
 Paste the command blocks in order into one shell, at the root of a clone. That is how we tested them, in zsh on macOS
@@ -203,11 +203,11 @@ run.
 | D | levels 1 and 3 |
 | Q | Gummel-Poon (level 1). VBIC and the others are refused |
 | M | BSIM4 and BSIM3, see below. Levels 1, 2, 3, VDMOS and all others are refused, and so is a model without a level |
-| J, Z, T, O, U, Y, A, N | refused: JFET, MESFET, transmission lines, XSPICE code models, compiled Verilog-A |
+| J, Z, T, O, P, U, Y, A, N | refused: JFET, MESFET, transmission lines, XSPICE code models, compiled Verilog-A |
 
-**BSIM4** is level 14 or 54 with a `version` of 4.5 or 4.6 in the card, and **`tnoimod=1`**: the default of the model,
-`tnoimod=0`, is refused, even for analyses without noise. The cards of the SkyWater kit satisfy this. The other switches
-of the model, each at its default unless a value is given here:
+**BSIM4** is level 14 or 54 with a `version` of 4.5 or 4.6 in the card (any 4.6.x stands for 4.6.5, as in ngspice), and
+**`tnoimod=1`**: the default of the model, `tnoimod=0`, is refused, even for analyses without noise. The cards of the
+SkyWater kit satisfy this. The other switches of the model, each at its default unless a value is given here:
 
 | Switch | Accepted |
 |---|---|
@@ -233,25 +233,29 @@ You do not have to know any of this to run a transient. You will want to when yo
 - **`.tran TSTEP TSTOP [TSTART [TMAX]] [uic]`**. The simulator chooses its own time steps and records every one of them.
   Nothing is put on a grid: TSTEP only limits the steps, which are never longer than TSTEP or a fiftieth of the run,
   whichever is less. TMAX, if you give it, takes the place of that limit.
+- **A run that would not end stops by itself.** Every 200,000 points the simulator looks back at the last 5 million. If
+  a step there covered, on average, less than a thousandth of the longest step allowed, and if at this pace the rest of
+  the run would take more than 100 million points and more than 8 GB, the run stops with
+  [`too many points`](#stops-although-there-is-an-answer) and keeps what it has. With more than 24 signals it looks back
+  at the last 1 GB instead. If you ask for ten million steps or more, with TSTEP or TMAX, you get them.
 - **`--reltol`**, or `.options reltol=`, is the relative tolerance, 1e-3 unless you say otherwise. It bounds the error
   of a step, not that of the result. 1e-4 to 1e-6 are of use when you want to know whether an answer holds. 1e-2 is no
   "fast mode": many of the defects below grow with it.
 - **`.options method=`**: `trap`, the trapezoidal rule, is the default. `gear` stands for backward differences of second
   order, `trbdf2` for a two-stage method. Neither rings, and neither is a cure for the defects below.
-- **Threads.** The default is the number of processors that the system grants, at most eight. The result has the same
-  bits for any number. For circuits as small as the examples `--threads 1` is faster, because there is not enough to
-  share.
+- **Threads.** By default Sumac takes as many as the circuit can keep busy: one for circuits as small as the examples,
+  and never more than eight or than the system grants. The result has the same bits for any number. More than the
+  default makes a small circuit slower, because there is not enough to share.
 
 ## Known limits and defects
 
 This is the section to read before you believe a waveform. It holds for the version that this manual belongs to.
 
 The record: [`tests/families/expected.txt`](../tests/families/expected.txt) lists 1,706 cases from 66 families of small
-circuits. 1,302 come out right, 28 stop with a message, 375 give a wrong result with exit code 0, and one had not ended
-when its time was up. (One of the 375, `bridgeonset: 22nF 0.01`, comes out right with the present engine, and `--check`
-says so.) As a rule, right means within 20 times `reltol`, which is 2 % at the default tolerance, of a
-closed form, of the circuit's own equation or of ngspice at tight tolerances. The circuits were collected because one
-simulator or another failed on them, so the share says nothing about yours. The kinds do.
+circuits. 1,303 come out right, 29 stop with a message and 374 give a wrong result with exit code 0. As a rule, right
+means within 20 times `reltol`, which is 2 % at the default tolerance, of a closed form, of the circuit's own equation
+or of ngspice at tight tolerances. The circuits were collected because one simulator or another failed on them, so the
+share says nothing about yours. The kinds do.
 
 Of the wrong ones six in ten come without any message. The others warn of something, as a rule that a node jumps, but no
 warning says that the result is wrong.
@@ -259,9 +263,9 @@ warning says that the result is wrong.
 ### Would you notice?
 
 Run the deck a second time, with a tenth of the tolerance (`--reltol 1e-4`) and a tenth of the longest step (TMAX, the
-fourth number of `.tran`), and lay the two plots on top of one another. That is a good habit and no proof. On the wrong
-cases of our own list, 374 in that run, the second plot moves away from the first by more than 20 times `reltol` in 265.
-In the other 109 the two agree, and both are wrong. A second run at a hundredth and a fiftieth shows only 8 more.
+fourth number of `.tran`), and lay the two plots on top of one another. That is a good habit and no proof. On the 374
+wrong cases of our own list the second plot moves away from the first by more than 20 times `reltol` in 265. In the
+other 109 the two agree, and both are wrong. A second run at a hundredth and a fiftieth shows only 8 more.
 
 Nor are settings a cure. Of the same 374 cases, this many come out right with
 
@@ -289,13 +293,16 @@ apart, for which there is nothing yet. So it pays to know which kind of trouble 
 | **The moment at which a switch acts** | a control voltage that creeps, say at 100 V/s | 5 us late, the time in which the control moves by half a millivolt. By then a fast node behind it can be off by half its swing | `--reltol 1e-5`, or a fiftieth of the longest step |
 | **A glitch, an overlap, a dead time**: what lies between two events | one ramp operates two switches shortly after one another | too short by the time in which the control moves by 0.1 to 1 mV, which is 0.1 to 1 ns at 1 V/us. Two events closer than that count as one, and the charge or the volt-seconds between them are lost | `--reltol 1e-5` makes the time a hundred times shorter, faster control edges as well |
 | **The small current of a coil that a switch cuts off** | nothing at the switch node stores charge | the current does not end at zero but swings to the other side, up to 1.2 times what it was, and the voltage at the node is off by the whole supply | 10 pF at the switch node, or `--reltol 1e-5` |
-| **The height of an undamped ring** | an LC tank after ten periods | 5 % off, and 13 % where a second kick should stop the ring | `--reltol 1e-5`, or a fiftieth of the longest step |
+| **The period of an undamped ring**, and what follows from it | an LC tank, an LC oscillator | 0.3 to 0.5 % too long. The crests are right, but ten periods later a row is off by 22 % of the amplitude, and a second kick finds the ring at the wrong moment: 5 % too high, or 13 % left where it should stop | `--reltol 1e-4` leaves 0.1 %, 1e-5 0.02 %, a longest step of a hundredth of the period 0.03 % |
 | **When a latch decides** | cross-coupled inverters released a millivolt or less from balance | up to 2.4 % early | a tenth of the longest step. No tolerance is sure to help |
 | **The charge that a source brings at time 0** | a pulse that jumps at exactly 0 s onto a capacitor with a start value | the capacitor starts at 0.53 V instead of 1 V and stays 0.47 V off | let the pulse start 1 ns later |
 
-Two more need a sentence each. The current of a junction capacitance that hangs straight across a source is 5 % off at
-every tolerance while the source ramps. And one clamp of the list creeps towards the end of its current in ever smaller
-steps: that run does not end, which is the one case without a result.
+Three more need a sentence or two. The current of a junction capacitance that hangs straight across a source is 5 % off
+at every tolerance while the source ramps. One clamp of the list creeps towards the end of its current in ever smaller
+steps, until the run stops with [`too many points`](#stops-although-there-is-an-answer). And a comparator without
+hysteresis in a loop chatters, as an ideal one must: a sigma-delta modulator without a clock wrote 1,700 to 17,000 rows
+for each microsecond. Ctrl-C ends that. 10 mV of hysteresis made the rows eighty times fewer. An RC of 100 ns behind the
+comparator helps too, one of 1 ns makes it worse.
 
 ### Measure charge in the netlist
 
@@ -342,8 +349,8 @@ jump, diodes with an emission coefficient of 0.01. The capacitance that a node h
 10 pF at the switch node all 8 of the coils do. Where a slow sine takes a zener diode in and out of breakdown, 10 pF
 helps in only 4 of 13; a hundredth of the tolerance mends all of these.
 
-The warning `v(sw) jumps at t = ...: nothing that stores charge slows it down there` points at such nodes. It appears
-once in a run, for the first jump; `--stats` counts them all.
+The warning `v(sw) jumps at t = ...: no capacitance there is large enough to slow it down` points at such nodes. It
+appears once in a run, for the first jump; `--stats` counts them all.
 
 ### Leave the fourth number of `.tran` alone
 
@@ -364,18 +371,47 @@ An honest stop is not always a necessary one. These we know:
   race has a winner in any real circuit. Here a small capacitor has to pick it.
 - **`time step too small at t = 0e0 s; hardest to follow: i(l2)`**, for two tightly coupled coils that start with `uic`,
   a current in one and exactly 0 in the other. Write `ic=1u` for the second one.
+- **`time step too small at t = ...`**, for the flyback converter that everybody draws first: an ideal switch, a
+  coupling of 1 and a diode without capacitance. Write what the real parts have, a coupling of 0.999 and `cjo=100p` in
+  the diode's model. It takes both. We ran converters from 5, 48 and 325 V with print steps of 5 to 50 ns. With
+  couplings of 0.9 to 0.999 and a `cjo` of 1 pF to 1 nF all 192 runs came to their end. Without `cjo` 34 of 48 stopped,
+  at the moment the switch opens: 4, 7, 11 and 12 of 12 for couplings of 0.9, 0.95, 0.99 and 0.999. With a coupling of
+  exactly 1 all 60 runs stopped, with `cjo` and without, at the moment the switch closes. If you cannot change the
+  diode, 10 pF from its side of the winding to ground does the same. A capacitor or a snubber at the switch does not,
+  and neither does a tighter tolerance or another method.
+- **`too many points at t = ...`**, for a run that crawls: at the pace of its last 5 million points the rest would take
+  more than 100 million. Two causes are common. One is again a diode without `cjo` at the winding of a transformer, this
+  time a diode with a transit time (`tt`). In the circuit that showed us, the two rang with a period of 37 ps, in a run
+  of 6.6 ms. Give the diode its `cjo`, it has one in reality: with 1 pF the same run is done after 134,000 points. Of
+  the converters above 11 of 48 stopped like this with `tt=5n`, all of them with a print step of 5 ns, and none with
+  `tt=5n cjo=1p`. Nine of the eleven would have come to their end, after 6 to 81 million points. The other cause is a
+  clamp at a node that stores no charge, where the steps shrink and shrink. There the message does not say what is
+  `hardest to follow`. 10 pF from that node to ground cured 44 of 45 such runs, and 100 pF the last one. The raw file
+  keeps the points so far, and its end shows what moves so fast.
+
+  If nothing is wrong, give `.tran` the longest step that the message names, and save only what you need: that step
+  makes at least 20 million points, 160 MB for each signal. The simulator cannot know that a burst will end: an
+  oscillator of 2 GHz that was awake for the first 50 us of a quiet run of 10 ms stopped after 5 of its 9 million
+  points. Nor can it know that you do want to watch a ring of 1.5 GHz for a millisecond. But count first: that run has
+  240 million points, 10 GB for four signals. With two signals it is not stopped.
+- **`the circuit finds no rest ... and oscillates without any time passing`**, for a boost converter whose output
+  capacitor has its series resistance on the side of ground. Nothing oscillates there: the search is lost in rounding.
+  Of 72 such converters 15 stopped at the default tolerance, all with 220 uF at the output, 50 at `--reltol 1e-4` and 70
+  at 1e-5. Put the resistance between the output and the capacitor, or 1 nF from the node between the two to ground:
+  then none did.
 - **`operating point did not converge`** can mean that the circuit has none that would hold. Check the sign of the
   feedback first: a bandgap reference with the inputs of its amplifier swapped ends this way in 19 of 40 variations, and
   with the right polarity in none or one of 40.
 
-Of the 28 stops in the list, 20 are right, as those circuits have no answer: rings of inverters without any capacitance,
+Of the 29 stops in the list, 20 are right, as those circuits have no answer: rings of inverters without any capacitance,
 and comparators that contradict themselves.
 
 ### Takes parts that cannot exist
 
 - A coupling beyond 1 is refused, but three windings are not checked together. Couplings of 0.9, 0.9 and 0.5 between
-  them belong to no transformer. Such a deck runs, its currents grow without limit, and exit code 0 is all it says. For
-  three windings `1 + 2 k12 k23 k13 - k12^2 - k23^2 - k13^2` must not be negative.
+  them belong to no transformer. Such a deck runs, its currents grow without limit (we saw 1e146 A after 20 us), and
+  exit code 0 is all it says. Only if they leave the range of numbers before the end does it stop. For three windings
+  `1 + 2 k12 k23 k13 - k12^2 - k23^2 - k13^2` must not be negative.
 - Negative inductances and capacitances are taken as they are.
 
 ### What is not there
@@ -414,7 +450,8 @@ arrays of a finished result may be read by any number of threads. The library ma
 
 **Errors arrive in two stages.** `sumac_circuit_load_file` / `_string` read the text and report what cannot be read.
 What the circuit cannot contain (an unsupported device or model, for instance) is reported by the first call that uses
-it: `sumac_circuit_run` or `sumac_sim_create`. Check both.
+it: `sumac_circuit_run` or `sumac_sim_create`. Check both. If one fails, `sumac_circuit_warning` has what had been
+noticed about the netlist until then, and the cause is often there: a card that was skipped, or taken for the title.
 
 **Stopping and watching.** `sumac_circuit_set_cancel` attaches a flag to a circuit; `sumac_cancel_request` stops the
 run from any thread or a signal handler, and the result holds what was computed until then. `sumac_sim_set_cancel` does
@@ -579,7 +616,8 @@ CARGO_TARGET_DIR="$T" python3 -B python/examples/closed_loop.py
 ```
 
 `sweep.py` runs a circuit for a series of values, and `closed_loop.py` steps a transient with a controller written in
-Python.
+Python. An exception has in `warnings` what had been noticed about the netlist before it, and Python 3.11 and later
+print that below the message.
 
 ## Swift and Apple packaging
 
@@ -729,23 +767,24 @@ On an Apple M3 Max, with everything installed, this ends in
 
 ```text
 summary
-  release build        pass        0 s
-  workspace tests      pass       51 s  755 passed, 0 failed, 6 ignored
-  Python tests         pass        3 s  28 run
-  judge's own tests    pass       13 s  113 run
+  release build        pass       37 s
+  workspace tests      pass      392 s  763 passed, 0 failed, 6 ignored
+  Python tests         pass        3 s  30 run
+  judge's own tests    pass       10 s  113 run
   corpus tools' tests  pass        0 s  30 run
-  tools' own tests     pass       17 s  69 run
-  targets' own tests   pass        0 s  50 run
-  adapter tests        pass       62 s  27 passed, 0 failed, 0 ignored
+  tools' own tests     pass       10 s  69 run
+  targets' own tests   pass        0 s  51 run
+  adapter tests        pass       57 s  27 passed, 0 failed, 0 ignored
   known answers        pass        1 s  3 of 3 checks pass
-  benchmark check      pass       94 s  32 of 32 checks pass
-  target circuits      pass      192 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  kit devices          pass     1313 s  1256 checks, 0 bad
+  benchmark check      pass       68 s  32 of 32 checks pass
+  target circuits      pass      147 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  kit devices          pass     1315 s  1256 checks, 0 bad
 OK: 0 failed, 0 skipped, 12 parts
 ```
 
-The machine was busy with other work and the first part had been built before, so take the times for their proportions.
-The last part waited for 194 runs of ngspice. Their results are kept in `$T/check`, and the next time it took 22 s.
+The machine was busy with other work, so take the times for their proportions. The workspace tests spent five of their
+six and a half minutes on building. The last part waited for 231 runs of ngspice. Their results are kept in `$T/check`,
+and the next time it takes less than a minute.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
@@ -919,7 +958,7 @@ BSIM3, bipolar transistors and diodes, or the frequencies of a sweep: these call
 differs between systems. Treat a marginally failing numeric test on a new platform as something to look at, not to
 loosen.
 
-**Threads.** A processor limit of a container counts: with `--cpus 4` on 16 processors Sumac uses 4.
+**Threads.** A processor limit of a container counts: with `--cpus 4` on 16 processors Sumac uses at most 4.
 
 **Windows** was never tried, and `sumac-cosim` uses `std::os::unix` and will not build there.
 

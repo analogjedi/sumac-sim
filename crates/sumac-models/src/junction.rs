@@ -104,9 +104,19 @@ impl<L: Lane> Depletion<L> {
                 L::cond(
                     v.v.is_lt(self.limit),
                     || {
-                        let a = L::splat(1.0) - v.v / self.potential;
+                        let x = v.v / self.potential;
+                        let a = L::splat(1.0) - x;
                         let relative = a.powf(-self.m);
-                        let q = self.potential * (L::splat(1.0) - a * relative) / (L::splat(1.0) - self.m);
+                        // Close to 0 V hardly a digit of the difference is left, and 200 pF turn
+                        // what is lost into picoamperes in a step of 1e-14 s: a series there.
+                        let q = L::cond(
+                            x.abs().is_lt(L::splat(1e-3)),
+                            || {
+                                let next = |n: f64, rest: L| L::splat(1.0) + x * (self.m + (n - 2.0)) * (1.0 / n) * rest;
+                                v.v * next(2.0, next(3.0, next(4.0, next(5.0, L::splat(1.0)))))
+                            },
+                            || self.potential * (L::splat(1.0) - a * relative) / (L::splat(1.0) - self.m),
+                        );
                         v.chain(self.c * q, self.c * relative)
                     },
                     || {
@@ -167,4 +177,29 @@ pub(crate) fn limit<L: Lane>(v: L, old: L, vte: L, critical: L) -> L {
 pub(crate) fn noise<L: Lane>(branch: usize, i: L, flicker: L, exponent: L) -> BranchNoise<L> {
     let flicker = flicker * i.abs().powf(exponent);
     BranchNoise { branch, white: i.abs() * (2.0 * Q), flicker, exponent: L::splat(1.0), label: "id" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Depletion;
+    use sumac_num::Dual;
+
+    /// Next to 0 V the charge is the capacitance times the voltage, to the last digits. The
+    /// first step of a run with `uic` divides it by 1e-14 s.
+    #[test]
+    fn a_charge_next_to_nothing_keeps_its_digits() {
+        let (c, potential, m) = (200e-12, 0.8, 0.5);
+        let layer = Depletion::<f64>::new(c, potential, m, 0.5).unwrap();
+        let at = |v: f64| layer.charge(Dual::<f64, 1>::input(v, 0));
+        for v in [1.5e-12, -1.5e-12, 1e-9, -1e-9] {
+            let want = c * v * (1.0 + 0.5 * m * v / potential);
+            assert!((at(v).v / want - 1.0).abs() < 1e-15, "{v} V: {:e} C instead of {want:e} C", at(v).v);
+        }
+        // Where the series ends, nothing jumps.
+        for edge in [1e-3 * potential, -1e-3 * potential] {
+            let (inside, outside) = (at(edge * (1.0 - 1e-9)), at(edge * (1.0 + 1e-9)));
+            let grown = 2e-9 * edge * outside.d[0];
+            assert!((outside.v - inside.v - grown).abs() < 1e-12 * outside.v.abs());
+        }
+    }
 }

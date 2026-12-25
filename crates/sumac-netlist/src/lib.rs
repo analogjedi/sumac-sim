@@ -127,6 +127,9 @@ pub struct Error {
     /// Counted from 1; 0 when the problem has no particular line.
     pub line: usize,
     pub message: String,
+    /// What had been noticed until then. The cause is often there: a first line that was
+    /// taken for the title, a card that was skipped.
+    pub warnings: Vec<String>,
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -149,6 +152,7 @@ impl Deck {
             file: path.to_path_buf(),
             line: 0,
             message: format!("cannot read the file: {e}"),
+            warnings: Vec::new(),
         })?;
         Self::new(text, path, dialect)
     }
@@ -160,13 +164,13 @@ impl Deck {
     fn new(text: Vec<u8>, path: &Path, dialect: &Dialect) -> Result<Deck, Error> {
         Ok(Deck { index: deck::Reader::read(text, path, dialect)?, dialect: dialect.clone() })
     }
-    /// Expand the circuit and evaluate everything it uses.
     /// Every file that was read, the netlist first. A name given to
     /// [`Deck::parse`] is listed too.
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         self.index.files.iter().map(|f| f.path.as_path())
     }
 
+    /// Expand the circuit and evaluate everything it uses.
     pub fn elaborate(&self, variant: &Variant) -> Result<Circuit, Error> {
         elaborate::elaborate(&self.index, &self.dialect, variant)
     }

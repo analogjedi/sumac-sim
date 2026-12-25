@@ -86,6 +86,8 @@ def combined_library():
        the same either way.
     """
     source = PDK / "combined"
+    if not source.is_dir():
+        raise SimError(f"no combined SKY130 library at {source}; SUMAC_REFEREE_ROOT names the folder that holds deps")
     out = WORK / "comblib"
     out.mkdir(parents=True, exist_ok=True)
 

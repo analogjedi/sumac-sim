@@ -2,7 +2,7 @@
 
 Written by `kit.py`, which has the details of the circuits; change `kit.head.md`
 or the program, not `kit.md`. Every device is built in several sizes and
-variants, transistors in the centres of the size bins of their model cards. All its terminals
+variants, transistors in the centers of the size bins of their model cards. All its terminals
 hang on voltage sources, whose currents are compared at an operating point and
 along DC sweeps through all regions of operation. The numbers are the largest
 relative difference of any terminal current, gate and body included, over all
@@ -63,7 +63,7 @@ ngspice with its check on. Sumac prints a warning for each parameter it replaces
 
 Off the grid of the process there is a second case. ngspice takes a size up to
 1 nm beyond the edge of a bin for that bin, unless plain numbers on the line that
-calls the subcircuit let it drop the other cards beforehand. Half a nanometre
+calls the subcircuit let it drop the other cards beforehand. Half a nanometer
 beyond their edges, 15 cards of `pfet_01v8_hvt` and 7 of `pfet_01v8` have an `a2`
 between 1 and 1.006. `pfet_01v8_hvt` with w = 1.68064, l = 0.501 handed down
 through the parameters of a subcircuit carries, at Vds = Vgs = -1.8 V, 64.4279 uA

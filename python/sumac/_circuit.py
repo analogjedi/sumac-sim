@@ -8,7 +8,7 @@ import math
 import os
 
 from ._control import Progress, run_interruptible
-from ._errors import SumacError, InternalError
+from ._errors import BY_STATUS, SumacError, InternalError, StateError
 from ._handle import Handle, doubles, encode
 from ._lib import PROGRESS, lib
 from ._result import Result
@@ -39,7 +39,9 @@ class Circuit:
         pointer = ctypes.c_void_p()
         status = lib.sumac_circuit_create(pointer)
         if status:
-            raise SumacError(f"cannot create a circuit (status {status})")
+            # Without a circuit the library says what is wrong with the processor.
+            why = lib.sumac_circuit_error(None).decode("utf-8", "replace")
+            raise BY_STATUS.get(status, SumacError)(why)
         self._handle = Handle(pointer, "circuit")
         #: Warnings of the last run.
         self.warnings = []
@@ -48,6 +50,16 @@ class Circuit:
 
     def _call(self, function, *args):
         self._handle.call(function, *args)
+
+    def _read(self, function, *args):
+        """A call that reads the netlist: its error comes with the warnings."""
+        try:
+            self._call(function, *args)
+        except SumacError as error:
+            # A circuit that is broken or in use does not answer this either.
+            if not isinstance(error, (InternalError, StateError)):
+                error._noticed(self._warnings())
+            raise
 
     # ---- settings
 
@@ -268,6 +280,8 @@ class Circuit:
         # After an internal error the circuit answers nothing but that it is broken.
         if not isinstance(error, InternalError):
             self.warnings = self._warnings()
+            if error is not None:
+                error._noticed(self.warnings)
         error = interrupt or error
         if error is not None:
             error.result = result
@@ -287,7 +301,7 @@ class Circuit:
     def simulation(self):
         """A simulation to step by hand."""
         pointer = ctypes.c_void_p()
-        self._call(lib.sumac_sim_create, pointer)
+        self._read(lib.sumac_sim_create, pointer)
         return Simulation(pointer)
 
 
@@ -315,7 +329,7 @@ def _reader(bin_width, include_dirs):
 def load(path, temp=None, params=None, seed=None, bin_width="per-finger", include_dirs=(), **options):
     """Read a netlist file. Extra keywords are solver settings (reltol=1e-4)."""
     circuit = _reader(bin_width, include_dirs)
-    circuit._call(lib.sumac_circuit_load_file, encode(os.fspath(path)))
+    circuit._read(lib.sumac_circuit_load_file, encode(os.fspath(path)))
     _configure(circuit, temp, params, seed, options)
     return circuit
 
@@ -323,6 +337,6 @@ def load(path, temp=None, params=None, seed=None, bin_width="per-finger", includ
 def loads(netlist, name="netlist", temp=None, params=None, seed=None, bin_width="per-finger", include_dirs=(), **options):
     """Read a netlist from a string."""
     circuit = _reader(bin_width, include_dirs)
-    circuit._call(lib.sumac_circuit_load_string, encode(netlist), encode(name))
+    circuit._read(lib.sumac_circuit_load_string, encode(netlist), encode(name))
     _configure(circuit, temp, params, seed, options)
     return circuit
