@@ -25,7 +25,21 @@ target/release/sumac run examples/rc.cir --raw rc.raw
 The head of that netlist says which numbers should come out, and `python3 examples/look.py rc.raw out` draws them. A
 bandgap, a ring oscillator and a buck converter are [next to it](examples).
 
-> **Status: early (0.0.2).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+**Or let your agent do it.** Paste this into Claude Code, Codex, Antigravity or whoever else lives in your terminal:
+
+```text
+Set up the Sumac circuit simulator on this machine, test it and benchmark it for me.
+Clone https://github.com/analogjedi/sumac-sim into this folder, read its AGENTS.md, and follow the section
+"If you were asked to install Sumac, try it or measure it". Before you run anything that needs sudo or changes
+my system, show me the command and wait for my yes. At the end, explain the report to me.
+```
+
+It builds Sumac, checks four circuits against known answers, races ngspice on SkyWater transistors and runs
+[the check](docs/manual.md#the-check), which takes half an hour and no hands. (The wrong answers that we know of are not
+in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays on
+your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
+
+> **Status: early (0.0.3).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -152,7 +166,7 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 |---|---|
 | macOS on Apple silicon | Where it is developed. The full check passes. |
 | Linux, arm64 | The check passes in a container. |
-| Linux, x86-64 | The check passes under QEMU, without the co-simulation tests. A real processor is next. Needs AVX2 and FMA. |
+| Linux, x86-64 | On GitHub's Ubuntu 24.04 machines, without the transistor kit, the tests of the workspace passed with 0.0.2 and those of the co-simulation failed, which 0.0.3 mends. With the kit the check passes under QEMU, without Verilator and Icarus. Needs AVX2 and FMA. |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 

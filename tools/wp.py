@@ -99,7 +99,7 @@ def main():
             for rep in range(a.repeats):
                 for name, exe, env in variants:          # interleaved on purpose
                     key = (name, reltol, mult)
-                    row = rows.setdefault(key, {"times": [], "error": None, "worst": None, "fail": None})
+                    row = rows.setdefault(key, {"times": [], "walls": [], "error": None, "worst": None, "fail": None})
                     if row["fail"]:
                         continue
                     if exe is None:
@@ -113,9 +113,10 @@ def main():
                         c = referee.compare(case, r, ref)
                         st = r.stats
                         row["times"].append(st.get("analysis_s", float("nan")))
+                        row["walls"].append(st.get("wall_s", float("nan")))
                         row.update(error=c["error"], worst=c["worst"], steps=st.get("accepted"),
                                    rejected=st.get("rejected"), evals=st.get("evaluations"),
-                                   unknowns=st.get("unknowns"), wall=st.get("wall_s"))
+                                   unknowns=st.get("unknowns"))
                     except Exception as e:
                         row["fail"] = " ".join(str(e).split())[:300]
                     finally:
@@ -137,7 +138,7 @@ def main():
             out.setdefault(name, []).append({"reltol": reltol, "step": mult, "error": row["error"], "worst": row["worst"],
                                               "time_s": t, "times": row["times"], "steps": row.get("steps"),
                                               "rejected": row.get("rejected"), "evaluations": row.get("evals"),
-                                              "unknowns": row.get("unknowns")})
+                                              "unknowns": row.get("unknowns"), "wall_s": statistics.median(row["walls"])})
         report["cases"][cname] = out
         if all(row["fail"] for row in rows.values()):
             unmeasured.append(cname)

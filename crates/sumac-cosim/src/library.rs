@@ -8,13 +8,14 @@
 use crate::engine::{Change, CosimEngine, Dir, EngineError, EngineInfo, Kind, Logic, Outcome, Port, Probes, Value};
 use crate::error::Error;
 use crate::time::Tick;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::rc::Rc;
+use std::sync::{Mutex, PoisonError};
 
 /// The types and constants of `include/sumac_cosim.h`, which explains them.
 /// Engines written in Rust and built as shared libraries need these; the loader
@@ -512,6 +513,23 @@ impl Drop for Library {
     }
 }
 
+/// Asks a library for its table, one library after another: that of a Python model starts the
+/// interpreter now, and Python ends the process if two threads do so at once. It has no lock for
+/// that, and the libraries share none. A model that opens another one while it is asked must not
+/// wait for itself.
+///
+/// # Safety
+/// This runs code of the library.
+unsafe fn ask(entry: ffi::Entry) -> *const ffi::EngineVtbl {
+    static TURN: Mutex<()> = Mutex::new(());
+    thread_local!(static ASKING: Cell<bool> = const { Cell::new(false) });
+    let nested = ASKING.replace(true);
+    let _turn = (!nested).then(|| TURN.lock().unwrap_or_else(PoisonError::into_inner));
+    let table = entry(ffi::ABI_VERSION);
+    ASKING.set(nested);
+    table
+}
+
 impl Table {
     /// # Safety
     /// Loading a library runs its code.
@@ -526,7 +544,7 @@ impl Table {
             return Err(format!("this is not a co-simulation library: {}", why()));
         }
         let entry: ffi::Entry = std::mem::transmute(entry);
-        let table = entry(ffi::ABI_VERSION);
+        let table = ask(entry);
         if table.is_null() {
             return Err(format!("it does not support version {} of the interface", ffi::ABI_VERSION));
         }

@@ -2,6 +2,46 @@
 
 Sumac is a circuit simulator kernel in Rust: thirteen crates, a C interface, a Python package and a command.
 
+## If you were asked to install Sumac, try it or measure it
+
+One command does it all, and it names what is missing:
+
+```sh
+python3 tools/first-run --all
+```
+
+It builds Sumac, holds four circuits to known answers, downloads the open SkyWater 130 models, builds ngspice 47 to
+race against, and runs the whole check. It installs nothing on the system and keeps to `target/`.
+
+- **Exit status 2** means that it did not begin, and it says why. Mostly something has to be installed first, and then
+  it prints the commands. Show the person you work for every command that needs `sudo` or changes their system, wait for
+  a yes, and start it again afterwards. `sudo` mostly wants a password, which you cannot type: then let them run that
+  command in a terminal of their own. Never ask for the password.
+- **On Ubuntu and Debian** this brings all but Rust, so that you ask only once:
+  `sudo apt-get update && sudo apt-get install -y build-essential curl zstd python3-dev`. The last one is for our tests
+  of models in Python, which are skipped without it. If Rust is missing or too old, `first-run` prints the command for
+  it.
+- **It takes longer than most shell tools wait**: about half an hour with `--all`, most of it our own tests, and a few
+  minutes without. Run it in the background and read what it prints: it says what comes, and how long each part took. If
+  your shell ends it, start it again. It keeps what is there already.
+- **It needs the network** for the clone, for Rust and for two downloads, whose digests it checks. If your sandbox has
+  none, ask for it. It needs no other rights.
+- **At the end read `target/first-run/REPORT.md`** and tell them, in this order: whether Sumac works here; what
+  failed, what was not run and what was skipped; what is known to be wrong on every machine ("The record" in `README.md`:
+  trust no efficiency and no supply current yet); how fast it is; what they can do next. The first table of the race says
+  how long each simulator takes to get within 2 % of the truth, and who is faster. Keep to its words, also where that is
+  ngspice, and give no time without the error beside it. If the report says that the machine was busy, say that first,
+  and offer to race again when it is quiet: `python3 tools/first-run --ngspice`.
+- **If something failed**, that is worth more to us than a pass. Keep `target/first-run`, change no test, no tolerance
+  and no expected number, and offer to write it up as an issue. A person reads it before it is sent.
+- **Then ask for a netlist of theirs**: `target/release/sumac run THEIRS.cir --raw out.raw`, and
+  `python3 examples/look.py out.raw` shows the result. "Coming from ngspice" in `docs/manual.md` says what is
+  different here. If Sumac stops, its message says what it does not know. Analyses inside `.control` are skipped: write
+  them as `.op`, `.ac` or `.tran`. The SkyWater models are now in
+  `target/first-run/root/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice/sky130.lib.spice`.
+
+The rest of this file is for those who want to change the code.
+
 ## Build and check
 
 ```sh

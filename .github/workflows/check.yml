@@ -1,6 +1,8 @@
-# The whole check on GitHub's machines, without the SkyWater 130 kit and without
-# ngspice: what you get from a fresh clone. tools/check names what it skips for
-# lack of them, and a skipped part does not fail the run, so read the table.
+# What a user gets who does what the README says: tools/first-run --all, on GitHub's
+# machines. It builds, holds the examples to their numbers, downloads the SkyWater 130
+# models, builds ngspice 47, races it and runs the whole check. The report is on the
+# page of the run, also after a failure. A skipped part does not fail the run, so read
+# the report.
 # Started by hand only, for now: "Run workflow" on the Actions page.
 name: check
 
@@ -18,7 +20,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       RUSTUP_TOOLCHAIN: "1.100"
     steps:
@@ -27,11 +29,27 @@ jobs:
           persist-credentials: false
       - name: Rust
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
-      - name: Versions
+      - name: Packages
+        # What tools/first-run asks for on a bare Ubuntu, and the headers of Python for its
+        # adapter tests. The image of macOS has a compiler and zstd, so nothing is installed.
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential zstd python3-dev
+      - name: First run
+        run: python3 -B tools/first-run --all
+      - name: Logs of what failed
+        if: failure()
         run: |
-          uname -sm
-          rustc --version
-          python3 --version
-          cc --version
-      - name: Check
-        run: python3 -B tools/check
+          # The report names them.
+          for log in $(grep -o 'target/[^ ,:]*\.log' target/first-run/REPORT.md | sort -u); do
+            echo "::group::$log"
+            cat "$log"
+            echo "::endgroup::"
+          done
+      - name: Report
+        if: always()
+        run: |
+          if [ -f target/first-run/REPORT.md ]; then
+            cat target/first-run/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "There is no report: tools/first-run did not get that far." >> "$GITHUB_STEP_SUMMARY"
+          fi

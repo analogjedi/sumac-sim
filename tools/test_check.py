@@ -23,7 +23,7 @@ from pathlib import Path
 CHECK = Path(__file__).resolve().parent / "check"
 KIT = "deps/open_pdks-sky130A/sky130A/libs.tech/ngspice/sky130.lib.spice"
 
-# FAKE_EARLY, FAKE_FAIL and FAKE_NONE say what the stand-ins do.
+# FAKE_EARLY, FAKE_FAIL, FAKE_NONE and FAKE_DIE say what the stand-ins do.
 SUMAC = """\
 #!{python}
 import os, sys
@@ -51,6 +51,12 @@ if not build:
     bad = name in os.environ.get("FAKE_FAIL", "")
     if bad:
         print("test tran::rings ... FAILED")
+    if name in os.environ.get("FAKE_DIE", ""):
+        print("Fatal Python error: it was started twice")
+        print("  process didn't exit successfully: `adapters` (exit status: 1)")
+        print("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured")
+        print("the next program" + 40 * "\\n")
+        sys.exit(1)
     passed = 0 if name in os.environ.get("FAKE_NONE", "") else 10
     print(f"test result: {{'FAILED' if bad else 'ok'}}. {{passed}} passed; {{int(bad)}} failed; 2 ignored; 0 measured")
 sys.exit(name in os.environ.get("FAKE_FAIL", ""))
@@ -99,7 +105,7 @@ class Check(unittest.TestCase):
         path.write_text(text)
         return path
 
-    def check(self, *options, early="", fail="", none="", kit=True, runner=""):
+    def check(self, *options, early="", fail="", none="", die="", kit=True, runner=""):
         """(exit status, {part: (verdict, detail)}, last line, all of the output)."""
         if kit:
             file = self.root / KIT
@@ -109,7 +115,7 @@ class Check(unittest.TestCase):
         env.update(CARGO=str(self.cargo), CARGO_TARGET_DIR=str(self.root / "target"), SUMAC_REFEREE_ROOT=str(self.root),
                    # Any program that exists will do for the compilers.
                    CC=sys.executable, CXX=sys.executable, FAKE_EARLY=early, FAKE_FAIL=fail, FAKE_NONE=none,
-                   SUMAC_RUNNER=runner)
+                   FAKE_DIE=die, SUMAC_RUNNER=runner)
         done = subprocess.run([sys.executable, "-B", str(self.repo / "tools/check"), *options], env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
         lines = done.stdout.splitlines()
@@ -181,6 +187,14 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
         self.assertEqual(table["workspace tests"], ("FAIL", "10 passed, 1 failed, 2 ignored"))
         self.assertIn("-- failed in tests:\n   tran::rings\n", output)
         self.assertEqual(last, "FAILED: 6 failed, 0 skipped, 11 parts")
+
+    def test_a_test_program_that_dies_says_why(self):
+        # It names no test, and the programs after it push it out of the end of the log.
+        status, table, last, output = self.check(die="adapters")
+        self.assertEqual(status, 1)
+        self.assertEqual(table["adapter tests"][0], "FAIL")
+        self.assertIn("-- failed in adapters:\n   Fatal Python error: it was started twice\n   process didn't exit", output)
+        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 11 parts")
 
     def test_a_failure_and_early_returns(self):
         _, _, last, _ = self.check(fail="truth", early="workspace")

@@ -1,0 +1,21 @@
+name: How it runs on my machine
+description: The report of tools/first-run, whether it passed or not. We have few machines, and you have another one.
+title: "Machine: "
+labels: ["machine"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. `python3 tools/first-run --all` builds Sumac, checks it, races it against ngspice and writes `target/first-run/REPORT.md`. The report names your processor and your system, but no user, no computer and no folder. Read it before you send it anyway.
+  - type: textarea
+    id: report
+    attributes:
+      label: target/first-run/REPORT.md
+      description: All of it, please, also where it failed.
+    validations:
+      required: true
+  - type: textarea
+    id: remarks
+    attributes:
+      label: Anything unusual about the machine
+      description: A virtual machine, a container, other work running at the same time, a different compiler.

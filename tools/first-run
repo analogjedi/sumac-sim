@@ -1,0 +1,731 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Set Sumac up on this machine, try it and measure it: one command, one report.
+
+    python3 tools/first-run            build it, run the examples, time it on transistors
+    python3 tools/first-run --all      also build ngspice 47 to race against, and run the whole check
+    python3 tools/first-run --quick    only build it and run the examples
+
+The first takes a few minutes, --all about half an hour and 2 GB of disk. It installs nothing and
+needs no special rights. What is missing it names, with the command that brings it, and ends with
+exit status 2: install that and start it again. A second run keeps what the first one downloaded
+and built, also if that one was interrupted.
+
+Everything it makes is in target (or CARGO_TARGET_DIR), its own things in target/first-run, and may
+be deleted. Only ngspice cannot be built in a folder with a blank in its name, and then goes to the
+system's folder for temporary files. It downloads the models of the open SkyWater 130 nm kit
+(21 MB), unless they are where tools/check looks for them, and with --all or --ngspice the source of
+ngspice 47 (13 MB), unless there is one. Both must have the SHA-256 that is written down in this file.
+
+The report is target/first-run/REPORT.md. It names the processor and the system, and leaves out the
+user, the computer and where the folders are. It goes nowhere unless you send it: read it before.
+The report of an earlier run stays beside it, with its date in the name.
+
+Exit status: 0 all that ran is right, 1 something failed, 2 something is missing, more than 128
+interrupted.
+"""
+import argparse
+import contextlib
+import datetime
+import getpass
+import hashlib
+import http.client
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import traceback
+import urllib.request
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+REPO = Path(__file__).resolve().parent.parent
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target").resolve()
+WORK = TARGET / "first-run"
+EXE = TARGET / "release/sumac"
+# A folder like the one that SUMAC_REFEREE_ROOT names: the kit in deps/, ngspice in install/.
+ROOT = WORK / "root"
+KIT, LIBRARY = "deps/open_pdks-sky130A", "sky130A/libs.tech/ngspice/sky130.lib.spice"
+NGSPICE = "install/ngspice/bin/ngspice"
+
+# The kit that our references were made with: open_pdks 1.0.547, as the FOSSi Foundation built it.
+KIT_FROM = ("https://github.com/fossi-foundation/ciel-releases/releases/download/"
+            "sky130-ff08c23db8359afce3f134c454e7930586d0641c/")
+KIT_FILES = {"common.tar.zst": "7f7e8dcbb7b98ab15a5f9ed0acd3bd3f933f1925171724a9af25b18a1cd6f457",
+             "sky130_fd_pr.tar.zst": "a6bdab2e6ff8f8eeb818898b2b4841d9d53fa3dfef6dd2548380ae32f344eb4f"}
+# A release moves to the second place when the next one appears.
+NGSPICE_FROM = ["https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/",
+                "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/old-releases/47/"]
+NGSPICE_FILE = {"ngspice-47.tar.gz": "894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f"}
+
+# Small circuits three times, the large one once: enough to see a trend, over in minutes.
+RACES = [("strongarm,dickson,sc_integrator,ring31", "1e-3,1e-4", 3), ("adder_1000", "1e-3", 1)]
+# The race asks who gets within 2 % of the truth first. Not 1 %: two of ngspice's runs of the ring oscillator
+# are 0.99 % and 1.02 % off, and the last digit would decide who wins. Up to 10 % apart is a tie: one program
+# differs by that much from run to run. Sumac was never more than 1 % off in these runs, so one that is, is
+# a finding.
+NEAR, TIE, EVER = 0.02, 1.1, 0.01
+
+
+class Missing(Exception):
+    """Something has to be installed first: a list of (what, the command that brings it)."""
+
+
+class Failed(Exception):
+    """One line that says what is wrong, what a log says about it, and the table that there is all the same."""
+
+    def __init__(self, line, more="", table=()):
+        super().__init__(line)
+        self.line, self.more, self.table = private(line), private(more), list(table)
+
+
+def say(text):
+    print(text, flush=True)
+
+
+def jobs_for(memory, threads):
+    """How many build jobs the memory (in GB) holds: linking our tests takes up to 0.9 GB for each one, and the
+    person at this machine wants to go on working."""
+    return min(threads, max(1, int(memory / 1.5)))
+
+
+def memory():
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+
+
+def lasted(seconds):
+    return f"{seconds:.0f} s" if seconds < 100 else f"{seconds / 60:.0f} min"
+
+
+def no_folders(text):
+    """Without the names of the folders in which this repository and the user's files are."""
+    for folder, name in ((TARGET, "target"), (REPO, "."), (REPO.parent, ".."), (os.path.expanduser("~"), "~")):
+        # root is nobody's name, and one of our own folders has it.
+        if len(str(folder)) > 1 and str(folder) != "/root":
+            text = re.sub(re.escape(str(folder)) + r"(?![\w-])", name, text)
+    return text
+
+
+def private(text):
+    """The same without the names of this machine and of its user: for all that other programs say."""
+    text = no_folders(text)
+    try:
+        login = getpass.getuser()
+    except (KeyError, OSError):
+        login = ""
+    host = platform.node()
+    for name, instead in ((host, "HOST"), (host.split(".")[0], "HOST"), (login, "USER"),
+                          (os.path.basename(os.path.expanduser("~")), "USER")):
+        if name and name not in ("root", "~"):
+            text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", instead, text)
+    return text
+
+
+def output(*command):
+    """What a program says, or nothing if there is none."""
+    try:
+        return subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                              cwd=str(REPO), encoding="utf-8", errors="replace").stdout.strip()
+    except OSError:
+        return ""
+
+
+def logged(name, command, cwd=REPO, **env):
+    """Runs a command with its output in a log. Gives the output, or says how the log ends."""
+    log = WORK / f"{name}.log"
+    with open(log, "wb") as out:
+        code = subprocess.run([str(c) for c in command], cwd=str(cwd), env=dict(os.environ, **env), stdout=out,
+                              stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+    text = log.read_text(encoding="utf-8", errors="replace")
+    if code != 0:
+        raise Failed(f"{Path(command[0]).name} ended with exit status {code}, see target/first-run/{name}.log",
+                     "\n".join([f"The end of target/first-run/{name}.log:", *text.splitlines()[-25:]]))
+    return text
+
+
+def stop(number, _):
+    """Whoever ends us ends all that we have started, and what that has started: a make that goes on alone is in
+    the way of the next one."""
+    told = re.findall(r"^\s*(\d+)\s+(\d+)\s*$", output("ps", "-A", "-o", "pid=", "-o", "ppid="), re.M)
+    family = [str(os.getpid())]
+    for one in family:  # It grows until there are no more children.
+        family += [pid for pid, parent in told if parent == one]
+    for pid in family[1:]:
+        with contextlib.suppress(OSError):
+            os.kill(int(pid), signal.SIGTERM)
+    with contextlib.suppress(OSError):  # The terminal may be gone.
+        say("\nInterrupted. Start it again: it keeps what is there.")
+    sys.exit(128 + number)
+
+
+# ---- this machine
+
+
+def processor():
+    if sys.platform == "darwin":
+        return output("sysctl", "-n", "machdep.cpu.brand_string")
+    try:
+        told = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        told = ""
+    names = re.findall(r"^Model name:\s*(.+)$", output("env", "LC_ALL=C", "lscpu"), re.M)
+    names += re.findall(r"^model name\s*:\s*(.+)$", told, re.M)
+    return next((name for name in names if name != "-"), "unknown model")
+
+
+def system():
+    if sys.platform == "darwin":
+        return f"macOS {output('sw_vers', '-productVersion')}"
+    try:
+        name = re.search(r'^PRETTY_NAME="?([^"\n]*)', Path("/etc/os-release").read_text(encoding="utf-8"), re.M).group(1)
+    except (OSError, AttributeError):
+        name = platform.system()
+    return f"{name}, kernel {platform.release()}"
+
+
+def machine():
+    first = lambda text: private(text.splitlines()[0]) if text else "none"
+    return [("Processor", f"{processor()}, {platform.machine()}, {os.cpu_count()} threads"),
+            ("Memory", f"{memory():.0f} GB"),
+            ("System", system()),
+            ("Rust", first(output("rustc", "--version"))),
+            ("C compiler", first(output("cc", "--version"))),
+            ("Python", platform.python_version()),
+            ("Load at the start", f"{os.getloadavg()[0]:.1f}")]
+
+
+def made_from():
+    """The commit. An unpacked archive has none, and a repository around it is not ours."""
+    def git(*command):
+        try:
+            done = subprocess.run(["git", "-C", str(REPO), *command], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                  stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        return done.stdout.strip() if done.returncode == 0 else ""
+
+    commit = git("log", "-1", "--format=%h, %cs") if (REPO / ".git").exists() else ""
+    if not commit:
+        return "files without a commit"
+    return f"commit {commit}" + (", with changes" if git("status", "--porcelain", "--untracked-files=no") else "")
+
+
+def rust():
+    """The version that cargo would use here, (0, 0) if there is none."""
+    found = shutil.which("cargo") and re.search(r"^rustc (\d+)\.(\d+)", output("rustc", "--version"), re.M)
+    return tuple(map(int, found.groups())) if found else (0, 0)
+
+
+def zstd_in_python():
+    try:
+        from compression import zstd  # Python 3.14 has it, if it was built with it.
+        return zstd
+    except ImportError:
+        return None
+
+
+def look_for_tools(want_kit, want_ngspice):
+    """Raises Missing with everything that has to be installed, not only the first."""
+    if sys.platform not in ("linux", "darwin"):
+        raise Missing([(f"macOS or Linux: Sumac does not build on {platform.system()}", "")])
+    if sys.version_info < (3, 9):
+        raise Missing([(f"Python 3.9 or later (this is {platform.python_version()}); start this file with that one", "")])
+    if sys.platform == "linux" and platform.machine() == "x86_64":
+        flags = Path("/proc/cpuinfo").read_text().split()
+        lacks = [f for f in ("avx2", "fma") if f not in flags]
+        if lacks:
+            raise Missing([(f"a processor with {' and '.join(lacks)}: Sumac does not run on this one", "")])
+
+    needs = re.search(r'rust-version = "(\d+)\.(\d+)', (REPO / "Cargo.toml").read_text(encoding="utf-8"))
+    needs = tuple(map(int, needs.groups()))
+    if rust() < needs:
+        # A shell that was open before Rust was installed does not know where it is, and an older one of the
+        # system may stand in front of it.
+        own = os.path.join(os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo"), "bin")
+        os.environ["PATH"] = os.pathsep.join(filter(None, [own, os.environ.get("PATH")]))
+    has = rust()
+    new_rustup = has < needs and not shutil.which("rustup")
+
+    # What is missing, and the package of Debian and Ubuntu that has it.
+    missing = {}
+    for program, what in (("cc", "a C compiler"), ("c++", "a C++ compiler"), ("make", "make")):
+        if shutil.which(program) is None and (program == "cc" or want_ngspice):
+            missing[what] = "build-essential"
+    if want_kit and not (outside(f"{KIT}/{LIBRARY}") or (ROOT / KIT / LIBRARY).exists()
+                         or zstd_in_python() or shutil.which("zstd")):
+        missing["zstd (to unpack the kit)"] = "zstd"
+    if new_rustup and not shutil.which("curl"):
+        missing["curl (to download Rust)"] = "curl"
+
+    found = []
+    if missing:
+        packages = list(dict.fromkeys(missing.values()))
+        if shutil.which("apt-get"):
+            sudo = "" if os.geteuid() == 0 else "sudo "
+            how = f"{sudo}apt-get update && {sudo}apt-get install -y {' '.join(packages)}"
+        elif sys.platform == "darwin":
+            how = " and ".join({"zstd": "brew install zstd"}.get(p, "xcode-select --install") for p in packages)
+        else:
+            how = "with the package manager of this system"
+        found.append((", ".join(missing), how))
+    if has < needs:
+        found.append((f"Rust {needs[0]}.{needs[1]} or later" + (f" (this is {has[0]}.{has[1]})" if any(has) else ""),
+                      "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+                      if new_rustup else "rustup update stable && rustup default stable"))
+    if found:
+        raise Missing(found)
+
+
+# ---- the parts
+
+
+def build(options):
+    logged("build", ["cargo", "build", "--release", *(["--jobs", str(options.jobs)] if options.jobs else [])])
+    said = output(str(EXE), "--version")
+    if not re.match(r"sumac \d", said):
+        raise Failed("it was built, but does not start", said)
+    return said, []
+
+
+def examples(options):
+    """The four netlists, and the number that the comment in each promises."""
+    sys.path.insert(0, str(REPO / "tests/referee"))
+    sys.path.insert(0, str(REPO / "examples"))
+    import look
+    import rawfile
+
+    def signal(plots, axis, name):
+        """A signal of the plot whose first column is `axis`, which may be the one that is wanted."""
+        plot = next(p for p in plots if p.names[0] == axis)
+        return plot.axis if name == axis else plot.data[name]
+
+    wanted = [
+        ("rc.cir", "RC low-pass, v(out) after 5 us", "0.99326", "V", 1, lambda p: signal(p, "time", "out")[-1]),
+        ("rc.cir", "its noise, sqrt(kT/C)", "2.036", "uV", 1e6, lambda p: signal(p, "onoise_total", "onoise_total")[0]),
+        ("bandgap.cir", "bandgap reference, highest from -40 to 125 C", "1.2239", "V", 1, lambda p: max(p[0].data["ref"])),
+        ("bandgap.cir", "and lowest", "1.2220", "V", 1, lambda p: min(p[0].data["ref"])),
+        ("ring.cir", "ring oscillator, period", "399.4", "ps", 1e12,
+         lambda p: look.period(signal(p, "time", "time"), signal(p, "time", "a"))),
+        ("buck.cir", "buck converter 5 V to 1.8 V, efficiency", "96.75", "%", 100, lambda p: signal(p, "time", "eta")[-1]),
+    ]
+
+    rows, wrong, runs, trouble = [], 0, {}, []
+    for file, what, right, unit, scale, value in wanted:
+        if file not in runs:
+            raw = WORK / f"{file}.raw"
+            try:
+                logged(file, [EXE, "run", REPO / "examples" / file, "--raw", raw])
+                runs[file] = rawfile.read(str(raw))
+                raw.unlink()
+            except Failed as failed:
+                runs[file] = []
+                trouble += [f"{file}: {failed.line}", failed.more]
+        try:
+            is_ = f"{value(runs[file]) * scale:.{len(right.split('.')[1])}f} {unit}"
+        except (LookupError, StopIteration, TypeError, ValueError):
+            is_ = "no number"
+        wrong += is_ != f"{right} {unit}"
+        rows.append(f"| {file} | {what} | {right} {unit} | {is_}{'' if is_ == f'{right} {unit}' else ' WRONG'} |")
+    table = ["| Netlist | What | Should be | Is |", "|---|---|---|---|", *rows]
+    if wrong:
+        raise Failed(f"{wrong} of {len(rows)} numbers are not those in the netlists", "\n".join(trouble), table)
+    return f"{len(rows)} of {len(rows)} numbers are those in the netlists", table
+
+
+def outside(path):
+    """Something that tools/check would find without us: not what we have downloaded, named or linked from there."""
+    place = Path(os.environ.get("SUMAC_REFEREE_ROOT") or REPO.parent).resolve() / path
+    return place if place.exists() and WORK.resolve() not in (*place.parents, *place.resolve().parents) else None
+
+
+def known(file, digest):
+    return hashlib.sha256(file.read_bytes()).hexdigest() == digest
+
+
+def fetch(sites, files):
+    """Downloads files into WORK, unless they are there. One that has not the digest we know is deleted."""
+    for name, digest in files.items():
+        file, part, trouble = WORK / name, WORK / f"{name}.part", []
+        if file.exists() and not known(file, digest):
+            file.unlink()
+        for site in sites:
+            if file.exists():
+                break
+            say(f"   downloading {site}{name}")
+            try:
+                with urllib.request.urlopen(site + name, timeout=60) as source, open(part, "wb") as to:
+                    shutil.copyfileobj(source, to)
+            except (OSError, http.client.HTTPException) as error:
+                trouble.append(f"{site}{name}: {error}")
+                continue
+            if known(part, digest):
+                os.replace(part, file)
+            else:
+                part.unlink()
+                trouble.append(f"{site}{name}: not the file that we know, its SHA-256 differs, so it was deleted")
+        if not file.exists():
+            raise Failed(f"no {name}", "\n".join(trouble) + "\nIs there a network? If you have the file from elsewhere, "
+                         "put it into target/first-run and start this again: its SHA-256 is checked all the same.")
+
+
+def unpack(archive, folder):
+    """Nothing is written outside the folder: Python's filter sees to that where it has one."""
+    safe = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+    try:
+        if archive.suffix != ".zst":
+            with tarfile.open(archive) as tar:
+                tar.extractall(folder, **safe)
+        elif zstd_in_python():
+            with zstd_in_python().open(archive) as source, tarfile.open(fileobj=source, mode="r|") as tar:
+                tar.extractall(folder, **safe)
+        else:
+            with subprocess.Popen(["zstd", "-dcq", str(archive)], stdout=subprocess.PIPE) as source:
+                with tarfile.open(fileobj=source.stdout, mode="r|") as tar:
+                    tar.extractall(folder, **safe)
+    except (tarfile.TarError, EOFError) as error:
+        raise Failed(f"{archive.name} was not unpacked: {error}")
+
+
+def clear(place):
+    """Takes away what an earlier run has left, a link as well as a folder."""
+    if place.is_symlink():
+        place.unlink()
+    shutil.rmtree(place, ignore_errors=True)
+    place.parent.mkdir(parents=True, exist_ok=True)
+
+
+def link(place, to):
+    clear(place)
+    if place.exists():
+        place.unlink()
+    place.symlink_to(to)
+
+
+def kit(options):
+    own, theirs = ROOT / KIT, outside(f"{KIT}/{LIBRARY}")
+    if theirs:
+        link(own, theirs.parents[3])
+        return "SkyWater 130 nm, found on this machine", []
+    if (own / LIBRARY).exists():
+        return "SkyWater 130 nm, open_pdks 1.0.547, there from before", []
+    fetch([KIT_FROM], KIT_FILES)
+    half = WORK / "kit.part"
+    clear(half)
+    for name in KIT_FILES:
+        unpack(WORK / name, half)
+    if not (half / LIBRARY).exists():
+        raise Failed(f"the archives held no {LIBRARY}")
+    clear(own)
+    half.rename(own)
+    return "SkyWater 130 nm, open_pdks 1.0.547, downloaded", []
+
+
+def is_47(program):
+    return "ngspice-47" in output(str(program), "--version")
+
+
+def ngspice(options):
+    own = ROOT / NGSPICE
+    if own.exists() and is_47(own):
+        return "ngspice 47, there from before", []
+    for theirs in (outside(NGSPICE), shutil.which("ngspice")):
+        if theirs and is_47(theirs):
+            link(own, theirs)
+            return "ngspice 47, found on this machine", []
+    fetch(NGSPICE_FROM, NGSPICE_FILE)
+    # Its makefiles do not survive a blank in a path, or what else a shell takes for more than a letter.
+    place = WORK if re.fullmatch(r"[\w./+@%,=:~-]*", str(WORK)) else Path(tempfile.mkdtemp(prefix="first-run-"))
+    prefix = place / "ngspice"
+    for old in (prefix, *WORK.glob("ngspice-build-*")):
+        clear(old)
+    # A new folder each time: what still runs of an interrupted build has lost its own.
+    source = Path(tempfile.mkdtemp(prefix="ngspice-build-", dir=str(place)), "ngspice-47")
+    unpack(WORK / "ngspice-47.tar.gz", source.parent)
+    # As its manual builds it for batch use. On macOS Apple's compiler has no OpenMP; at one
+    # thread, which is what we measure, that makes less than 5 % of difference.
+    logged("ngspice-configure", ["./configure", f"--prefix={prefix}", "--disable-debug", "--with-x=no",
+                                 "--with-readline=no", *(["--disable-openmp"] if sys.platform == "darwin" else []), "CFLAGS=-O2"],
+           cwd=source, CC="cc", CXX="c++")  # Another one that the user prefers may have no OpenMP.
+    logged("ngspice-make", ["make", f"-j{options.jobs or os.cpu_count()}"], cwd=source)
+    logged("ngspice-install", ["make", "install"], cwd=source)
+    shutil.rmtree(source.parent)
+    if not is_47(prefix / "bin/ngspice"):
+        raise Failed("ngspice was built, but does not say that it is version 47")
+    # Last of all, so that an interrupted run leaves no half of an ngspice where we look for one.
+    link(own, prefix / "bin/ngspice")
+    return "ngspice 47, built from its source with -O2", []
+
+
+def percent(error):
+    return "none" if error is None else f"{100 * error:.{2 if error >= 1e-3 else 3}f} %"
+
+
+def took(seconds):
+    if seconds is None:
+        return "not reached"
+    value, unit = (seconds, "s") if seconds >= 1 else (1000 * seconds, "ms")
+    return f"{value:.{2 if value < 10 else 1 if value < 100 else 0}f} {unit}"
+
+
+def best(runs):
+    """The shortest time of the runs that got NEAR, and the smallest error of all."""
+    done = [r for r in runs if "failed" not in r]
+    return min((r["time_s"] for r in done if r["error"] <= NEAR), default=None), min((r["error"] for r in done), default=None)
+
+
+def faster(times):
+    """Who of the two is faster, and how many times: the same words whoever it is."""
+    there = sorted((t, name) for name, t in times.items() if t is not None)
+    if len(there) < 2:
+        return f"only {there[0][1]} got there" if there else "neither got there"
+    (short, first), (long, _) = there
+    return f"{first}, {long / short:.1f} times" if long > TIE * short else "even"
+
+
+def busy(load):
+    """More than half of the processors at work, and more than the race itself, which is one."""
+    return load > max(2, os.cpu_count() / 2)
+
+
+def race_tables(cases, titles, loads):
+    """What tools/wp.py measured ({circuit: {simulator: runs}}), first as a designer asks for it, then run by run.
+    Gives the lines, and what is wrong with Sumac in them."""
+    who = {"Sumac": "sumac"}
+    if any("ngspice" in runs for runs in cases.values()):
+        who["ngspice"] = "ngspice"
+    short, long, wrong, notes = [], [], [], []
+    for circuit, runs in cases.items():
+        title, settings = titles[circuit], {}
+        if not runs.get("sumac"):
+            wrong.append(f"{title}: not measured")
+        for name, key in who.items():
+            for run in runs.get(key, []):
+                settings.setdefault(run["reltol"], {})[name] = run
+                here = f"{title} at reltol {run['reltol']:g}"
+                if "failed" in run:
+                    (wrong if name == "Sumac" else notes).append(f"{here}: {private(run['failed'])}")
+                elif name == "Sumac" and run["error"] > EVER:
+                    wrong.append(f"{here}: off by {percent(run['error'])}, where at most {percent(EVER)} was ever seen")
+        found = {name: best(runs.get(key, [])) for name, key in who.items()}
+        times = {name: shortest for name, (shortest, _) in found.items()}
+        short.append([title, *map(took, times.values()), faster(times), *(percent(error) for _, error in found.values())])
+        for reltol, both in settings.items():
+            cells = [title, f"{reltol:g}"]
+            for name in who:
+                run = both.get(name, {"failed": ""})
+                cells += ["failed", "", ""] if "failed" in run else [percent(run["error"]), took(run["time_s"]), took(run["wall_s"])]
+            long.append(cells)
+
+    def table(*rows):
+        return ["| " + " | ".join(row) + " |" for row in (rows[0], ["---"] * len(rows[0]), *rows[1:])]
+
+    lines = []
+    if busy(max(loads)):
+        lines += [f"**This machine was busy with other work (load average up to {max(loads):.0f}, with {os.cpu_count()} "
+                  "threads): do not trust these times.**", ""]
+    if len(who) > 1:
+        lines += ["How long each one computes until its result is within 2 % of the truth, which of them is faster, and the "
+                  "smallest error that each reached in this race:", "",
+                  *table(["Circuit", "Sumac", "ngspice", "Faster", "Smallest error, Sumac", "Smallest error, ngspice"], *short), "",
+                  "The time is that of the fastest run below whose error is at most 2 %. Up to 10 % apart is called even. "
+                  "With other settings either of them may get closer to the truth.", "", "Every run:", ""]
+    lines += [*table(["Circuit", "reltol", *(f"{name}: {what}" for name in who for what in ("error", "computing", "whole run"))], *long),
+              "", "Error: the largest deviation from the truth, of a waveform or of a number taken from it. The truth is a run of "
+              "ngspice with tolerances so tight that tightening them once more moved nothing by more than 0.1 %, and Xyce agrees "
+              "with it. Computing: the simulator's own figure for the analysis, on one thread. Whole run: with starting, and with "
+              "reading the models of the kit. Both are the median of the runs with the same setting.", "",
+              f"Load average: {min(loads):.1f} to {max(loads):.1f}, with {os.cpu_count()} threads."]
+    return lines + [line for note in notes for line in ("", f"ngspice failed: {note}")], wrong
+
+
+def race(options):
+    """Time and true error on transistors, with tools/wp.py; against ngspice 47 if there is one."""
+    sys.path.insert(0, str(REPO / "tests/referee"))
+    import cases
+    rival = (ROOT / NGSPICE).exists()
+    # The load average looks back a minute or so and still sees our own building: that is not other work.
+    end = time.monotonic() + min(120, options.built)
+    if busy(os.getloadavg()[0]):
+        say(f"   waiting for our own building to fade from the load average, at most {lasted(min(120, options.built))}")
+    while busy(os.getloadavg()[0]) and time.monotonic() < end:
+        time.sleep(0.2)
+    told, loads, trouble = {}, [os.getloadavg()[0]], []
+    for k, (names, reltols, repeats) in enumerate(RACES, 1):
+        out = WORK / f"race-{k}.json"
+        if out.exists():
+            out.unlink()
+        told.update((name, {}) for name in names.split(","))
+        try:
+            logged(f"race-{k}", [sys.executable, "-B", "tools/wp.py", "--work", WORK / "race", "--root", ROOT, "--cases", names,
+                                 "--reltols", reltols, "--repeats", str(repeats), "--out", out,
+                                 *(["--ngspice"] if rival else []), f"sumac={EXE}"])
+        except Failed as failed:
+            trouble.append(failed.more)  # It says so as well if only one circuit could not be measured.
+        if out.exists():
+            said = json.loads(out.read_text(encoding="utf-8"))
+            told.update(said["cases"])
+            loads += [said["load_start"][0], said["load_end"][0]]
+    lines, wrong = race_tables(told, {c.name: c.about for c in cases.CASES}, loads)
+    if rival and platform.machine() == "x86_64":
+        lines += ["", "An ngspice that was built here is made for any x86-64 processor, as its makefiles do it. Sumac uses "
+                  "AVX2 and FMA."]
+    if not rival:
+        lines += ["", "ngspice did not take part, see above." if options.ngspice else
+                  "With `--ngspice` it builds ngspice 47 and lets it run the same circuits."]
+    if wrong or trouble:
+        raise Failed(f"{len(wrong)} of its results are wrong or not there" if wrong else "tools/wp.py failed",
+                     "\n".join(wrong + trouble), lines)
+    shutil.rmtree(WORK / "race", ignore_errors=True)
+    return f"{len(told)} circuits" + (" against ngspice 47" if rival else ""), lines
+
+
+def check(options):
+    """tools/check with the kit, and with ngspice if there is one."""
+    command = [sys.executable, "-B", "tools/check", *(["--jobs", str(options.jobs)] if options.jobs else [])]
+    log = WORK / "check.log"
+    try:
+        logged("check", command, SUMAC_REFEREE_ROOT=str(ROOT))
+        failed = None
+    except Failed as error:
+        failed = error
+    text = private(log.read_text(encoding="utf-8", errors="replace"))
+    if "\nsummary\n" not in text:
+        raise failed or Failed("it printed no table", text[-3000:])
+    table = text[text.index("\nsummary\n") + 1:].strip().splitlines()
+    lines, line = ["```text", *table, "```"], re.sub(r"^(OK|FAILED): ", "", table[-1])
+    lines += ["", "Not in here: every device of the kit against ngspice (`tools/check --kit`), and the cases that were built to "
+              "make Sumac lie (`tests/families/families.py`). Some of those are known to come out wrong with exit code 0. "
+              "\"The record\" in README.md says how many, and what that means for a circuit of yours."]
+    if failed:
+        # Each failed part: where its log is, the names of what failed in it, and how the log ends.
+        parts = re.findall(r"^== .*: running, log in (.*)\n((?:-- failed in .*\n(?:   .*\n)*)?)-- end of the log:\n", text, re.M)
+        raise Failed(line, "\n".join(f"{log}\n{names}" for log, names in parts) or failed.more, lines)
+    return line, lines
+
+
+# ---- the whole
+
+
+def report(command, facts, parts):
+    lines = ["# Sumac on this machine", "", f"Made by `{command}` on {datetime.date.today()}, from {made_from()}.", "",
+             "| | |", "|---|---|", *(f"| {name} | {value} |" for name, value in facts), "",
+             "| Part | Result | | Time |", "|---|---|---|---|"]
+    for name, verdict, line, _, _, seconds in parts:
+        lines.append(f"| {name} | {verdict} | {line.replace('|', '/')} | {lasted(seconds)} |")
+    for name, verdict, line, more, table, _ in parts:
+        if table or more:
+            lines += ["", f"## {name.capitalize()}"]
+        if more:
+            lines += ["", f"{line}:", "", "```text", more.strip(), "```"]
+        if table:
+            lines += ["", *table]
+    (WORK / "REPORT.md").write_text(no_folders("\n".join(lines)) + "\n", encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--quick", action="store_true", help="only build and run the examples")
+    ap.add_argument("--ngspice", action="store_true", help="build ngspice 47, unless there is one, and race against it")
+    ap.add_argument("--check", action="store_true", help="run the whole check of this repository, tools/check")
+    ap.add_argument("--all", action="store_true", help="--ngspice and --check")
+    ap.add_argument("--jobs", type=int, help="build jobs and test threads (default: one for each thread of the "
+                                                 "processor, fewer if the memory is short)")
+    options = ap.parse_args()
+    options.ngspice |= options.all
+    options.check |= options.all
+    options.built = 0
+
+    wanted = [("build", build, "a minute or two"), ("examples", examples, "seconds; four circuits with known answers")]
+    if not options.quick:
+        wanted.append(("transistor models", kit, "21 MB to download, if they are not here"))
+        if options.ngspice:
+            wanted.append(("ngspice", ngspice, "13 MB to download and a few minutes to build, if there is none"))
+        wanted.append(("race" if options.ngspice else "timing", race, "two minutes; five circuits, their time and their error"))
+    if options.check:
+        wanted.append(("whole check", check, "10 to 30 minutes; tools/check, log in target/first-run/check.log"))
+
+    sys.stdout.reconfigure(errors="replace")
+    try:
+        look_for_tools(not options.quick, options.ngspice)
+    except Missing as missing:
+        say("Missing on this machine. Install it, then start this again:")
+        for what, how in missing.args[0]:
+            say(f"  {what}" + (f"\n      {how}" if how else ""))
+        return 2
+    try:
+        WORK.mkdir(parents=True, exist_ok=True)
+        lock = open(WORK / "lock", "w")
+    except OSError as error:
+        say(f"{WORK} cannot be written to ({error.strerror}). Set CARGO_TARGET_DIR to a folder that can.")
+        return 2
+    import fcntl
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        say(f"Another tools/first-run is at work in {WORK}. Wait for it, or stop it.")
+        return 2
+    except OSError:
+        pass  # Not every network drive can lock.
+    # One place for all that is started from here, whatever folder it runs in.
+    os.environ["CARGO_TARGET_DIR"] = str(TARGET)
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:  # as under nohup
+            signal.signal(number, stop)
+
+    say("This takes " + ("about half an hour" if options.check else "about ten minutes" if options.ngspice else "a few minutes")
+        + ", and less the second time. What comes:")
+    for name, _, what in wanted:
+        say(f"  {name:19}{what}")
+    old = WORK / "REPORT.md"
+    if old.exists():  # A short run must not cost the report of a long one.
+        old.replace(WORK / time.strftime("REPORT-%Y%m%d-%H%M%S.md", time.localtime(old.stat().st_mtime)))
+    facts, parts = machine(), []
+    say("This machine:")
+    for name, value in facts:
+        say(f"  {name:19}{value}")
+    if options.jobs is None and jobs_for(memory(), os.cpu_count()) < os.cpu_count():
+        options.jobs = jobs_for(memory(), os.cpu_count())
+        say(f"It builds {options.jobs} things at a time, for more the memory may be short. --jobs N changes that.")
+    command = " ".join(["tools/first-run", *sys.argv[1:]])
+    for name, part, _ in wanted:
+        lacks = next((n for n, verdict, *_ in parts if verdict != "right"
+                      and (n == "build" or n == "transistor models" and part is race)), None)
+        if lacks:
+            say(f"== {name}\n   not run, because of the {lacks}")
+            parts.append((name, "not run", f"because of the {lacks}", "", [], 0))
+            continue
+        say(f"== {name}")
+        started = time.monotonic()
+        more, table = "", []
+        try:
+            line, table = part(options)
+            verdict = "right"
+        except Failed as failed:
+            verdict, line, more, table = "FAILED", failed.line, failed.more, failed.table
+        except Exception:  # A mistake in here must not cost the report of what did run.
+            verdict, line, more = "FAILED", "tools/first-run made a mistake", private(traceback.format_exc())
+        seconds = time.monotonic() - started
+        options.built += seconds if part in (build, ngspice) else 0
+        parts.append((name, verdict, line, more, table, seconds))
+        # Until they have run: nobody must take the report of a run that was ended for that of a whole one.
+        report(command, facts, parts + [(n, "not run", "this run has not got there", "", [], 0) for n, *_ in wanted[len(parts):]])
+        say(f"   {verdict}: {line}" + "".join(f"\n   | {each}" for each in more.splitlines()))
+        say(f"   {lasted(seconds)}")
+    report(command, facts, parts)
+    bad = [name for name, verdict, *_ in parts if verdict == "FAILED"]
+    say(f"{'FAILED: ' + ', '.join(bad) if bad else 'OK'}, after {lasted(sum(p[-1] for p in parts))}. "
+        f"The report is {WORK / 'REPORT.md'}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

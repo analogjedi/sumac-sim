@@ -22,8 +22,8 @@ and in bash on Debian. They need Rust, a C compiler and Python 3. Where one need
 
 ## Build
 
-Sumac builds on macOS (Apple silicon) and on Linux (arm64, and x86-64 with FMA and AVX2, which so far only an emulator
-has seen; see [Processors](#processors) and [Linux](#linux)). It needs Rust 1.89 or later and a C compiler, which Rust
+Sumac builds on macOS (Apple silicon) and on Linux (arm64, and x86-64 with FMA and AVX2; see
+[Processors](#processors) and [Linux](#linux)). It needs Rust 1.89 or later and a C compiler, which Rust
 links with. It uses no crates from outside, so nothing is downloaded.
 
 ```sh
@@ -38,6 +38,12 @@ mkdir -p "$W"
 `F` is the program and `W` a folder for what we are about to try. The rest of this manual uses both.
 
 ## The first five minutes
+
+**With one command:** `python3 tools/first-run` does what this section and the last one say, checks the numbers,
+downloads the models of the SkyWater 130 kit and times five of the circuits of our benchmark, in a few minutes. With
+`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it half an hour. It
+installs nothing, names what is missing, keeps to `target`, and ends with a report in `target/first-run`. The rest of
+this section goes by hand.
 
 Four netlists in [`examples/`](../examples) need no foundry kit. Each begins with a comment that says what to look for
 and which number comes out. `examples/look.py` shows a raw file without a viewer: as a table, as a picture in letters,
@@ -138,7 +144,8 @@ and leaves no raw file, not even an older one, whose results would look like its
 **With the SkyWater 130 kit.** The kit is not in this repository. We use the open_pdks build `sky130A`, release
 [ff08c23d](https://github.com/fossi-foundation/ciel-releases/releases/tag/sky130-ff08c23db8359afce3f134c454e7930586d0641c)
 of [ciel](https://github.com/fossi-foundation/ciel). `SKY130` below is the folder in it that holds `sky130.lib.spice`.
-File names in a netlist may contain `$NAME` and `${NAME}` from the environment. This block needs the kit:
+File names in a netlist may contain `$NAME` and `${NAME}` from the environment. This block needs the kit. If
+`tools/first-run` has downloaded it, say `export SUMAC_REFEREE_ROOT="$PWD/target/first-run/root"` first:
 
 ```sh
 export SKY130="${SUMAC_REFEREE_ROOT:-$PWD/..}/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice"
@@ -900,12 +907,13 @@ more.
 | `rust:1.89-bookworm` (Debian 12), arm64 | 1.89.0 | 3.11 | GCC 12.2 | 2.36 | passes |
 | `debian:sid-slim`, arm64, with Verilator 5.048, Icarus 13.0, ngspice 47 | 1.99.1 | 3.14 | GCC 16.2 | 2.44 | passes, nothing skipped |
 | `rust:1.89-slim-bullseye` (Debian 11), arm64 | 1.89.0 | 3.9 | GCC 10.2 | 2.31 | passed, without adapter tests; its packages are no longer offered |
-| `rust:1.100-slim-bookworm`, x86-64, tested through QEMU 7.2 | 1.100.1 | 3.11 | GCC 12.2 | 2.36 | passes, without adapter tests |
+| `rust:1.100-slim-bookworm`, x86-64, tested through QEMU 7.2 | 1.100.1 | 3.11 | GCC 12.2 | 2.36 | passes, without the adapter tests of Verilator and Icarus |
 
 So the lowest versions seen to work are those of the fourth line. The adapters want newer ones:
 
-* **Verilator 5.046** is the first with `--sched-zero-delay`; Debian 12 has 5.006, Debian 13 has 5.032.
-* **Icarus 13.0**: 12.0 (Debian 13) and 11.0 (Debian 12) do not report that an output goes from Z to 1, so `build.py`
+* **Verilator 5.046** is the first with `--sched-zero-delay`; Debian 12 has 5.006, Debian 13 has 5.032, Ubuntu 24.04 has
+  5.020.
+* **Icarus 13.0**: 12.0 (Debian 13, Ubuntu 24.04) and 11.0 (Debian 12) do not report that an output goes from Z to 1, so `build.py`
   refuses them. Neither may be let through for the models that do work: the waveform would be wrong without an error.
 * **Python** needs `libpython3.*.so` and `Python.h`, in Debian the package `python3-dev`.
 * **glibc 2.34** is needed for a simulator process to be shielded from files that the program around it has open. With
@@ -923,11 +931,13 @@ and the last one with
 tools/linux-check --platform linux/amd64 --image rust:1.100-slim-bookworm --install "git python3 python3-dev g++ make"
 ```
 
-**x86-64 has been tested under emulation only**, never on a processor of its own. On an arm64 machine the last command
-gives only the compilers to what Docker uses there, and all that is tested to QEMU, because Rosetta computes wrong
-numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so `tools/check` allows more time
-when it tests through an emulator. If you have a real one, you will know more than we do: [tell
-us](#reporting-a-finding).
+**On x86-64 processors of its own** it was run on GitHub's machines with Ubuntu 24.04, without the kit: all 763 tests of
+the workspace of version 0.0.2 pass there. The check as a whole failed, there and on their arm64 machines with Ubuntu,
+in the adapter tests: two threads started Python at the same moment, which 0.0.3 has mended. With the kit it has run
+under emulation only. On an arm64 machine the last command gives only the compilers to what Docker uses there, and all
+that is tested to QEMU, because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes
+39 minutes that way, so `tools/check` allows more time when it tests through an emulator. If you have a real one, you
+will know more than we do: [tell us](#reporting-a-finding).
 
 **Also tried**, on Debian unstable with everything installed: a clone that cannot be written to, in a folder with a
 blank in its name, with the build elsewhere (`CARGO_TARGET_DIR`); a user that `/etc/passwd` does not know; `TMPDIR` not
@@ -937,6 +947,15 @@ interface and of the Python package pass. On Debian 12 the check passes with one
 ngspice 47 built from its source `--kit` gives the same results as on macOS, from a kit on a file system that tells
 upper from lower case. With `TMPDIR` on a place that cannot be written to the check fails and says why: Rust's doc
 tests, one test of the command and `iverilog` need a temporary folder.
+
+**`tools/first-run`** was tried on bare arm64 containers of Ubuntu 22.04, 24.04 and 26.04, which have Python 3.10, 3.12
+and 3.14 but neither a compiler nor Rust. The commands that it prints were all they needed, and `--all` ends well on
+each of them; on macOS 26 `--ngspice` does. On 24.04 it was also tried without git and `lscpu`, from an unpacked archive
+in a folder with a blank in its name, with `CARGO_TARGET_DIR` relative and `LANG` set to `de_DE.UTF-8`, beside Ubuntu's
+own older Rust and ngspice, and by an agent that had nothing but the prompt in the README. Killed in the middle of a
+download, of unpacking or of building ngspice it goes on when it is started again, and without a network it still builds
+Sumac and runs the examples. On x86-64 it has run in a container of Debian 12 under QEMU, without `--ngspice` and
+`--check`.
 
 **The same bits?** On one machine, yes: 1, 4 and 8 threads and the default give the same results to the last bit, on
 macOS and on Linux. (The raw files differ in the line with the date.) Between machines, nearly:

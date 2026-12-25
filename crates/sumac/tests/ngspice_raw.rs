@@ -17,6 +17,9 @@ fn ngspice_agrees_on_names_and_values() {
     let Some(program) = tools::ngspice("ngspice_agrees_on_names_and_values") else { return };
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-raw", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
+    // Without one here ngspice takes the start file of the user's home. That of the SkyWater kit asks for KLU, which
+    // refuses .noise.
+    std::fs::write(folder.join(".spiceinit"), "").unwrap();
     let deck = "linear\nv1 in 0 dc 1 ac 1\ni1 0 x dc 1m\nr1 in out 1k\nc1 out 0 1n\nl1 out y 1u\n\
                 r2 y 0 1k\nrx x 0 1k\ne1 e 0 out 0 2\nre e 0 1k\n\
                 .op\n.dc v1 0 1 0.5\n.dc i1 0 1m 0.5m\n.dc temp 0 50 25\n.ac dec 2 1k 100k\n.noise v(out) v1 dec 200 1k 100meg\n.end\n";

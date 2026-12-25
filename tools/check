@@ -88,6 +88,9 @@ def failures(text):
             found.append((rust or python).group(1))
         elif re.match(r"(FAIL|HONEST) |error\[E\d+\]: |error: could not compile |not tested: |[a-z]{2} -?[\d.]+ C \S+: ", line):
             found.append(line[:200])
+        elif re.match(r"Fatal Python error: |\s+process didn't exit successfully: ", line):
+            # A test program that died names no test.
+            found.append(line.strip()[:200])
     # Output of the tests can come twice.
     return list(dict.fromkeys(found))
 
@@ -222,7 +225,8 @@ def main():
     else:
         library = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
         # Nothing a test writes belongs into the source tree: without git nobody could tell it from the sources.
-        env = {"SUMAC_LIBRARY": str(TARGET / "release" / library), "SUMAC_REFEREE_WORK": str(LOGS / "judge")}
+        env = {"SUMAC_LIBRARY": str(TARGET / "release" / library), "SUMAC_REFEREE_WORK": str(LOGS / "judge"),
+               "PYTHONDONTWRITEBYTECODE": "1"}
         for part, log, folder, tests in suites:
             started = time.monotonic()
             command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests]
