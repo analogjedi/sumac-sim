@@ -1,0 +1,22 @@
+last time point: source currents that break Kirchhoff's current law
+* The 20th rising edge of the clock is computed as 9.999999999999999e-6 s, one
+* rounding step before the end time 1e-5 s. Sumac once took a step of 2e-21 s
+* between the two and reported the currents of that step.
+* ngspice 47 ends with one point: i(vdd) = -1.10e-7 A, i(vclk) = 1.10e-7 A.
+* Sumac ended with two points; the last one had
+* i(vdd) = -5.12e-2 A and i(vclk) = 2.28e-2 A, with the same node voltages.
+* An engine before that stopped at 5.1e-7 s with "time step too small".
+Vclk clk 0 pulse(0 2.1 0 0 0 250n 500n)
+Vdd in 0 1.8
+D1 in b dm
+D2 b c dm
+D3 c d dm
+D4 d e dm
+D5 e out dm
+C1 b clk 1p
+C2 c 0 1p
+C5 out 0 1p
+R5 out 0 1meg
+.model dm d is=1e-15 cjo=1f
+.tran 10n 10u
+.end

@@ -1,0 +1,201 @@
+# Reference results from ngspice for the tests of sumac-bsim4.
+# Made by generate.py; do not edit by hand.
+#
+# The model cards come from the SkyWater SKY130 process design kit:
+#   Copyright 2020 The SkyWater PDK Authors
+#   Licensed under the Apache License, Version 2.0; you may obtain a copy of the
+#   License at https://www.apache.org/licenses/LICENSE-2.0
+# Changes: expressions were evaluated for the nominal process (section tt), so
+# that every parameter is a plain number.
+card defaults_n nmos
+  level 54.0 version 4.5 tnoimod 1.0
+columns 0 vth old(vds) old(vgs) old(vbs) old(vgms) old(vdbs) old(vsbs) old(vdes) old(vses) asked(vds) asked(vgs) asked(vbs) asked(vgms) asked(vdbs) asked(vsbs) asked(vdes) asked(vses) used(vds) used(vgs) used(vbs) used(vgms) used(vdbs) used(vsbs) used(vdes) used(vses)
+limiting defaults_n 27 0 32 0 l 1e-06 w 4e-06 nf 1.0
+card defaults_p pmos
+  level 54.0 version 4.5 tnoimod 1.0
+limiting defaults_p 27 0 30 800 l 1e-06 w 4e-06 nf 1.0
+card rds_outside_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rdwmin 10.0 rswmin 20.0 prwg 0.4 prwb 0.15 rsh 8.0 prt 20.0
+  ngate 1e+20 vfbsdoff 0.05 tvfbsdoff 0.001
+limiting rds_outside_n 27 0 42 1550 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card rds_outside_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rdwmin 10.0 rswmin 20.0 prwg 0.4 prwb 0.15 rsh 8.0 prt 20.0
+  ngate 1e+20 vfbsdoff 0.05 tvfbsdoff 0.001
+limiting rds_outside_p 27 0 44 2600 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card diffusion_squares_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rsh 12.0
+limiting diffusion_squares_n 27 0 33 3700 l 1e-06 w 4e-06 nf 1.0 nrd 2.0 nrs 0.0
+card body_network_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rbodymod 1.0 rbdb 20.0 rbpb 70.0
+  rbsb 30.0 rbps 40.0 rbpd 0.0001
+limiting body_network_n 27 0 38 4525 l 1e-06 w 4e-06 nf 1.0
+card gate_network_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rshg 5.0 ngcon 2.0
+  xgw 1e-07 xgl 2e-08 xrcrg1 9.0 xrcrg2 1.3
+limiting gate_network_n 27 0 34 5475 l 1e-06 w 4e-06 nf 2.0
+card gate_network_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rshg 5.0 ngcon 2.0
+  xgw 1e-07 xgl 2e-08 xrcrg1 9.0 xrcrg2 1.3
+limiting gate_network_p 27 0 34 6325 l 1e-06 w 4e-06 nf 2.0
+card everything_resistive_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rbodymod 1.0 rdsmod 1.0
+  rsh 5.0
+limiting everything_resistive_n 27 0 54 7175 l 1e-06 w 4e-06 nf 1.0 nrd 1.0 nrs 1.0
+card nfet_01v8__model.161 nmos
+  lmin 1.5e-07 lmax 1.8e-07 wmin 4.2e-07 wmax 5.2e-07 level 54.0 version 4.5
+  binunit 2.0 mobmod 0.0 capmod 2.0 igcmod 0.0 igbmod 0.0 geomod 0.0
+  diomod 1.0 rdsmod 0.0 rbodymod 1.0 rgatemod 0.0 permod 1.0 acnqsmod 0.0
+  trnqsmod 0.0 fnoimod 1.0 tnoimod 1.0 tempmod 0.0 toxe 4.148e-09 toxm 4.148e-09
+  dtox 0.0 epsrox 3.9 xj 1.5e-07 ngate 1e+23 ndep 1.7e+17 nsd 1e+20
+  rsh 1.0 rshg 0.1 wint 2.1859e-08 lint 1.1932e-08 vth0 1.44266605 lvth0 -1.228100366e-07
+  wvth0 -3.13503095e-07 pvth0 3.652871475e-14 k1 0.90707349 k2 -0.005135550875 lk2 -1.458596362e-08 wk2 -6.049227457e-08
+  pk2 6.808591163e-15 k3 2.0 k3b 0.54 w0 0.0 dvt0 0.0 dvt1 0.53
+  dvt2 -0.032 dvt0w -3.58 dvt1w 1670600.0 dvt2w 0.068 dsub -0.7653070645 ldsub 9.410246186e-08
+  wdsub 5.226696447e-07 pdsub -3.540906255e-14 minv 0.0 voffl 5.8197729e-09 lpe0 1.0325e-07 lpeb -7.082e-08
+  vbm -3.0 dvtp0 0.0 dvtp1 0.0 phin 0.0 cdsc 0.0 cdscb 0.0
+  cdscd 0.002052000005 lcdscd -6.359062582e-19 wcdscd -1.896999918e-18 pcdscd 2.3927995e-25 cit 0.0 voff -0.2075300007
+  lvoff 8.330447443e-17 wvoff 2.485092132e-16 pvoff -3.134598137e-23 nfactor 25.62288561 lnfactor -2.784724284e-06 wnfactor -1.126386412e-05
+  pnfactor 1.36360146e-12 eta0 -0.01136614502 leta0 1.774664763e-09 weta0 4.276876208e-09 peta0 -6.677744065e-16 etab -0.043998
+  u0 0.1518526513 lu0 -1.640557596e-08 wu0 -5.918769347e-08 pu0 7.923070781e-15 ua -1.79388353e-09 lua 8.618821411e-17
+  wua 2.903304318e-16 pua -4.081658001e-23 ub 8.336513898e-18 lub -9.440161977e-25 wub -3.672387679e-24 pub 5.526257949e-31
+  uc -4.845095256e-10 luc 7.917999472e-17 wuc 2.534405742e-16 puc -3.55263816e-23 ud 0.0 up 0.0
+  lp 1.0 eu 1.67 vtl 0.0 xn 3.0 vsat 295123.6289 lvsat -0.01568267986
+  wvsat -0.05697714417 pvsat 8.256077967e-09 a0 1.5 ags 1.25 a1 0.0 a2 0.42385546
+  b0 0.0 b1 0.0 keta -0.01261698858 lketa 2.206317671e-08 wketa 1.702702291e-08 pketa -1.423641446e-14
+  dwg 0.0 dwb 0.0 pclm -0.02686070209 lpclm 3.115085549e-08 wpclm 1.374092151e-07 ppclm -2.095516005e-14
+  pdiblc1 0.35697215 pdiblc2 0.0084061121 pdiblcb -0.10329577 drout 0.50332666 pscbe1 791419880.0 pscbe2 1e-12
+  pvag 0.0 delta 0.01 fprout 0.0 pdits 0.0 pditsl 0.0 pditsd 0.0
+  lambda 0.0 lc 5e-09 rdsw 65.968 rsw 0.0 rdw 0.0 rdswmin 0.0
+  rdwmin 0.0 rswmin 0.0 prwb 0.0 prwg 0.021507 wr 1.0 alpha0 -3.930083952e-07
+  lalpha0 5.335658687e-14 walpha0 2.014712848e-13 palpha0 -2.541278195e-20 alpha1 0.85 beta0 3.404518278 lbeta0 1.317551282e-06
+  wbeta0 5.00755147e-06 pbeta0 -6.316325119e-13 agidl 0.0 bgidl 2300000000.0 cgidl 0.5 egidl 0.8
+  toxref 4.148e-09 dlcig 0.0 aigbacc 1.0 bigbacc 0.0 cigbacc 0.0 nigbacc 0.0
+  aigbinv 0.35 bigbinv 0.03 cigbinv 0.006 eigbinv 1.1 nigbinv 0.0 aigc 0.43
+  bigc 0.054 cigc 0.075 aigsd 0.43 bigsd 0.054 cigsd 0.075 nigc 0.0
+  poxedge 1.0 pigcd 1.0 ntox 1.0 vfbsdoff 0.0 dlc 9.87908e-09 dwc 0.0
+  xpart 0.0 cgso 2.449068e-10 cgdo 2.449068e-10 cgbo 1e-13 cgdl 0.0 cgsl 0.0
+  clc 1e-07 cle 0.6 cf 1.4067e-12 ckappas 0.6 vfbcv -1.0 acde 0.4
+  moin 6.9 noff 3.4037 voffcv -0.17287 xrcrg1 12.0 xrcrg2 1.0 rbpb 50.0
+  rbpd 50.0 rbps 50.0 rbdb 50.0 rbsb 50.0 gbmin 1e-12 ef 0.84
+  noia 2.5e+42 noib 0.0 noic 0.0 em 41000000.0 ntnoi 1.0 lintnoi -1e-07
+  af 1.0 kf 0.0 tnoia 15000000.0 tnoib 9900000.0 rnoia 0.94 rnoib 0.26
+  xl 0.0 xw 0.0 dmcg 0.0 dmdg 0.0 dmcgt 0.0 xgw 0.0
+  xgl 0.0 ngcon 1.0 jss 0.00275 jsws 6e-10 ijthsfwd 0.1 ijthsrev 0.1
+  bvs 11.7 xjbvs 1.0 pbs 0.729 cjs 0.001339749237 mjs 0.44 pbsws 0.2
+  cjsws 3.67354204e-11 mjsws 0.0009 pbswgs 0.95578 cjswgs 2.38232788e-10 mjswgs 0.8 tnom 30.0
+  kt1 -0.4010308949 lkt1 2.019060909e-08 wkt1 9.939896227e-08 pkt1 -1.253778751e-14 kt2 -0.028878939 at 249557.7075
+  lat -0.02470212364 wat -0.09327374313 pat 1.176517686e-08 ute -1.851973592 lute 6.21508933e-08 wute 1.206579809e-07
+  pute -8.564988193e-15 ua1 -2.3847336e-11 ub1 7.0775317e-19 uc1 1.4718625e-10 kt1l 0.0 prt 0.0
+  tvoff 0.0 njs 1.2928 tpb 0.0012287 tcj 0.000792 tpbsw 0.0 tcjsw 1e-05
+  tpbswg 0.0 tcjswg 0.0 xtis 2.0 tvfbsdoff 0.0 ll 0.0 wl 0.0
+  lln 1.0 wln 1.0 lw 0.0 ww 0.0 lwn 1.0 wwn 1.0
+  lwl 0.0 wwl 0.0 llc 0.0 wlc 0.0 lwc 0.0 wwc 0.0
+  lwlc 0.0 wwlc 0.0 saref 1.04e-06 sbref 1.04e-06 kvth0 9.8e-09 lkvth0 0.0
+  wkvth0 2e-07 pkvth0 0.0 llodvth 0.0 wlodvth 1.0 wlod 0.0 stk2 0.0
+  lodk2 1.0 lodeta0 1.0 ku0 -2.7e-08 lku0 0.0 wku0 0.0 pku0 0.0
+  tku0 0.0 llodku0 0.0 wlodku0 1.0 kvsat 0.2 steta0 0.0
+limiting nfet_01v8__model.161 27 0 39 8525 l 1.5e-07 w 4.1999999999999995e-07 nf 1.0 ad 1.218e-13 as 1.218e-13 pd 1.42e-06 ps 1.42e-06 nrd 0.6904761904761905 nrs 0.6904761904761905
+card pfet_01v8__model.98 pmos
+  lmin 1.5e-07 lmax 1.8e-07 wmin 5.5e-07 wmax 6.4e-07 level 54.0 tnom 30.0
+  version 4.5 toxm 4.23e-09 xj 1.5e-07 lln 1.0 lwn 1.0 wln 1.0
+  wwn 1.0 lint -1.3994e-08 ll 0.0 lw 0.0 lwl 0.0 wint 7.3039e-09
+  wl 0.0 ww 0.0 wwl 0.0 xl 0.0 xw 0.0 mobmod 0.0
+  binunit 2.0 dwg -5.722e-09 dwb -1.7864e-08 igcmod 0.0 igbmod 0.0 rgatemod 0.0
+  rbodymod 1.0 trnqsmod 0.0 acnqsmod 0.0 fnoimod 1.0 tnoimod 1.0 permod 1.0
+  geomod 0.0 rdsmod 0.0 tempmod 0.0 lintnoi -2e-07 vfbsdoff 0.0 lambda 0.0
+  vtl 0.0 lc 5e-09 xn 3.0 rnoia 0.69 rnoib 0.34 tnoia 25000000.0
+  tnoib 0.0 epsrox 3.9 toxe 4.23e-09 dtox 0.0 ndep 1.7e+17 nsd 1e+20
+  rshg 0.1 rsh 1.0 vth0 -1.00798429187781 lvth0 2.01858424708101e-09 wvth0 6.38778052191776e-08 pvth0 -1.32858169519271e-14
+  k1 -4.88851898234773 lk1 1.22107126296486e-06 wk1 2.37594313195114e-06 pk1 -4.94167660128254e-13 k2 1.50150398554703 lk2 -3.52948068470396e-07
+  wk2 -6.36152528718813e-07 pk2 1.32312092143168e-13 k3 -15.845 dvt0 4.4955 dvt1 0.294 dvt2 0.015
+  dvt0w -4.9772 dvt1w 1147200.0 dvt2w -0.00896 w0 0.0 k3b 2.0 phin 0.0
+  lpe0 0.0 lpeb 0.0 vbm -3.0 dvtp0 0.0 dvtp1 0.0 vsat 667936.145459418
+  lvsat -0.114172754985813 wvsat -0.213374824828545 pvsat 4.43794030664396e-08 ua 3.14196323311354e-09 lua -1.16493813264082e-15 wua -2.76683159634921e-15
+  pua 5.7546777006148e-22 ub -1.28134486079427e-18 lub 7.4312641109408e-25 wub 1.56834138210924e-24 pub -3.26196187382136e-31 uc 1.7810784520001e-13
+  luc -2.13711578510518e-20 wuc -3.17364536705885e-19 puc 6.60080152603835e-26 rdsw 547.88 prwb -0.32348 prwg 0.1376
+  wr 1.0 u0 0.0164970212043459 lu0 -2.83894493576949e-09 wu0 -6.55308144910749e-09 pu0 1.36296230443697e-15 a0 -11.8177787646799
+  la0 2.72848616130825e-06 wa0 9.10460511137415e-06 pa0 -1.89364860790449e-12 keta -0.457162210384712 lketa 1.07641596077644e-07 wketa 5.48254534768247e-07
+  pketa -1.14030364177378e-13 a1 0.0 a2 -8.33568581458309 la2 1.87278472704683e-06 wa2 4.40346307575203e-06 pa2 -9.15867478199513e-13
+  ags 23.3086543735184 lags -4.58793540583935e-06 wags -1.37953103876943e-05 pags 2.86925901691577e-12 b0 -5.21268025187409e-06 lb0 1.06837076405879e-12
+  wb0 2.42318489646759e-12 pb0 -5.03993380246502e-19 b1 1.12349204198144e-07 lb1 -2.18640946103636e-14 wb1 -4.13362680456873e-14 pb1 8.5974477182864e-21
+  eu 1.67 rdswmin 0.0 rdw 0.0 rdwmin 0.0 rsw 0.0 rswmin 0.0
+  voff 0.792240881525096 lvoff -2.42146052586641e-07 wvoff -5.84430488838372e-07 pvoff 1.21554528512514e-13 nfactor -3.62230156819396 lnfactor 1.26536934709473e-06
+  wnfactor 1.85629696576816e-06 pnfactor -3.86087493316185e-13 up 0.0 ud 0.0 lp 1.0 tvfbsdoff 0.0
+  tvoff 0.0 cit 1e-05 cdsc 0.00013 cdscb 0.00078 cdscd 0.0 eta0 -7.15720513546989
+  leta0 1.51433410234815e-06 weta0 3.72032592710239e-06 peta0 -7.73783148926172e-13 etab -1.47286370581888 letab 2.85770394625578e-07 wetab 4.92357298507041e-07
+  petab -1.02404409801882e-13 dsub 0.0699005973160887 ldsub 3.97674184717412e-08 wdsub 1.058649911902e-07 pdsub -2.20186477876675e-14 voffl 0.0
+  minv 0.0 pclm 16.953341025109 lpclm -3.3958939772789e-06 wpclm -8.71463662863521e-06 ppclm 1.81253984311658e-12 pdiblc1 7.04922961070779
+  lpdiblc1 -1.43097328467305e-06 wpdiblc1 -3.71129386148536e-06 ppdiblc1 7.71904587662617e-13 pdiblc2 0.142856403880401 lpdiblc2 -2.90090584294393e-08 wpdiblc2 -7.5476504888214e-08
+  ppdiblc2 1.56982072986899e-14 pdiblcb -2.39333422744247 lpdiblcb 4.97783596171917e-07 wpdiblcb 1.51958447313478e-06 ppdiblcb -3.16055335398356e-13 drout 1.0
+  pscbe1 801348527.984619 lpscbe1 -0.280477638466436 wpscbe1 -0.721991364451242 ppscbe1 1.50165539909448e-07 pscbe2 -3.3724744808313e-08 lpscbe2 7.22233022319138e-15
+  wpscbe2 -8.09658465076991e-15 ppscbe2 1.68399244834433e-21 pvag 0.0 delta 0.01 alpha0 1e-10 alpha1 1e-10
+  beta0 14.1084083939135 lbeta0 -1.19222750200969e-06 wbeta0 -1.11229711493766e-06 pbeta0 2.31344452341652e-13 fprout 0.0 pdits 0.0
+  pditsl 0.0 pditsd 0.0 agidl 1.43608215507211e-08 lagidl -2.02690550854698e-15 wagidl 4.63571429969025e-15 pagidl -9.64172945763976e-22
+  bgidl 1000000000.0 cgidl 300.0 egidl 0.1 aigbacc 0.43 bigbacc 0.054 cigbacc 0.075
+  nigbacc 1.0 aigbinv 0.35 bigbinv 0.03 cigbinv 0.006 eigbinv 1.1 nigbinv 3.0
+  aigc 0.43 bigc 0.054 cigc 0.075 nigc 1.0 aigsd 0.43 bigsd 0.054
+  cigsd 0.075 dlcig 0.0 poxedge 1.0 pigcd 1.0 ntox 1.0 toxref 4.23e-09
+  kt1 2.27296681850359 lkt1 -6.02243151446923e-07 wkt1 -1.48746554724275e-06 pkt1 3.09374984239926e-13 kt2 -0.12 at 1006593.23617672
+  lat -0.189561768237925 wat -0.371921568052239 pat 7.73552230960491e-08 ute 6.56922441422295 lute -1.3937971421454e-06 wute -4.00748248638365e-06
+  pute 8.33508267377963e-13 ua1 -7.16984270367696e-10 lua1 1.83552378065237e-16 wua1 5.18041495678697e-16 pua1 -1.07746414603221e-22 ub1 5.26415890634492e-19
+  lub1 -3.19835399412866e-26 wub1 -8.23304123937596e-26 pub1 1.71237378129534e-32 uc1 7.09478228921501e-10 luc1 -1.42504689716925e-16 wuc1 -3.67794011184241e-16
+  puc1 7.64967407981879e-23 kt1l 0.0 prt 0.0 xrcrg1 12.0 xrcrg2 1.0 rbpb 50.0
+  rbpd 50.0 rbps 50.0 rbdb 50.0 rbsb 50.0 gbmin 1e-12 noia 1.5e+42
+  noib 0.0 noic 0.0 em 41000000.0 af 1.0 ef 1.0 kf 0.0
+  ntnoi 1.0 dmcg 0.0 dmcgt 0.0 dmdg 0.0 xgw 0.0 xgl 0.0
+  ngcon 1.0 diomod 1.0 njs 1.3632 jss 2.1483e-05 jsws 8.04e-10 xtis 5.2
+  bvs 12.69 xjbvs 1.0 ijthsrev 0.1 ijthsfwd 0.1 tpb 0.0020386 tpbsw 0.001246
+  tpbswg 0.0 tcj 0.0012407 tcjsw 0.00037357 tcjswg 2e-12 cgdo 5.248925e-11 cgso 5.248925e-11
+  cgbo 0.0 capmod 2.0 xpart 0.0 cgsl 9.54827175e-12 cgdl 9.54827175e-12 cf 1.2e-11
+  clc 1e-07 cle 0.6 dlc -3e-09 dwc 0.0 vfbcv -0.14469 acde 0.8
+  moin 18.13 noff 3.9 voffcv -0.10701 ngate 1e+23 lwc 0.0 llc 0.0
+  lwlc 0.0 wlc 0.0 wwc 0.0 wwlc 0.0 ckappas 0.6 cjs 0.0007380194454
+  mjs 0.34629 pbs 0.6587 cjsws 9.888892e-11 mjsws 0.29781 pbsws 0.7418 cjswgs 2.39155046e-10
+  mjswgs 0.9274 pbswgs 1.4338 saref 1.04e-06 sbref 1.04e-06 wlod 0.0 kvth0 3.29e-08
+  lkvth0 0.0 wkvth0 2e-07 pkvth0 0.0 llodvth 0.0 wlodvth 1.0 stk2 0.0
+  lodk2 1.0 lodeta0 1.0 ku0 4.5e-08 lku0 0.0 wku0 2.5e-07 pku0 0.0
+  llodku0 0.0 wlodku0 1.0 kvsat 0.5 steta0 0.0 tku0 0.0
+limiting pfet_01v8__model.98 27 0 41 9500 l 1.5e-07 w 5.5e-07 nf 1.0 ad 1.595e-13 as 1.595e-13 pd 1.68e-06 ps 1.68e-06 nrd 0.5272727272727272 nrs 0.5272727272727272
+card rf_nfet_01v8_bm02__model.0 nmos
+  lmin 1.45e-07 lmax 1.55e-07 wmin 1.645e-06 wmax 1.655e-06 level 54.0 tnom 30.0
+  version 4.5 toxm 4.148e-09 xj 1.5e-07 lln 1.0 lwn 1.0 wln 1.0
+  wwn 1.0 lint -2.939e-08 ll 0.0 lw 0.0 lwl 0.0 wint 9.181e-09
+  wl 0.0 ww 0.0 wwl 0.0 xl 0.0 xw 0.0 mobmod 0.0
+  binunit 2.0 dwg 0.0 dwb 0.0 igcmod 0.0 igbmod 0.0 rgatemod 3.0
+  rbodymod 1.0 trnqsmod 0.0 acnqsmod 0.0 fnoimod 1.0 tnoimod 1.0 permod 1.0
+  geomod 0.0 rdsmod 1.0 tempmod 0.0 lintnoi -1e-07 vfbsdoff 0.0 lambda 0.0
+  vtl 200000.0 lc 5e-09 xn 3.0 rnoia 0.9 rnoib 0.36 tnoia 27000000.0
+  tnoib 9900000.0 epsrox 3.9 toxe 4.148e-09 dtox 0.0 ndep 3.1e+17 nsd 1e+20
+  rshg 49.2 rsh 1.0 vth0 0.613955 k1 0.5415 k2 -0.0643298 k3 3.0
+  dvt0 0.0 dvt1 0.53 dvt2 -0.032 dvt0w -0.2864 dvt1w 1671000.0 dvt2w -0.3571
+  w0 0.0 k3b 1.48 phin 0.0 lpe0 1.342e-07 lpeb -7.224e-08 vbm -3.0
+  dvtp0 0.0 dvtp1 0.0 vsat 165276.33 ua -1.96e-09 ub 2.15e-18 uc 7.917e-11
+  rdsw 98.95 prwb 0.008 prwg 0.0 wr 1.0 u0 0.03678682 a0 1.471
+  keta 0.1378 a1 0.0 a2 0.4239 ags 0.5074 b0 -1.502e-07 b1 1.902e-09
+  eu 1.67 rdswmin 0.0 rdw 98.95 rdwmin 0.0 rsw 98.95 rswmin 0.0
+  voff -0.206 nfactor 2.808 up 0.0 ud 0.0 lp 1.0 tvfbsdoff 0.0
+  tvoff 0.0 cit 0.0 cdsc 0.0 cdscb 0.0 cdscd 0.0 eta0 0.3121
+  etab 0.0001546 dsub 0.4657 voffl 5.82e-09 minv 0.0 pclm 0.1986 pdiblc1 0.2481
+  pdiblc2 0.0 pdiblcb -1.0 drout 0.2457 pscbe1 329500000.0 pscbe2 2e-06 pvag 0.0
+  delta 0.03202 alpha0 1.21e-07 alpha1 0.8767 beta0 14.77 fprout 0.0 pdits 0.0
+  pditsl 0.0 pditsd 0.0 agidl 0.0 bgidl 2300000000.0 cgidl 0.5 egidl 0.8
+  aigbacc 1.0 bigbacc 0.0 cigbacc 0.0 nigbacc 0.0 aigbinv 0.35 bigbinv 0.03
+  cigbinv 0.006 eigbinv 1.1 nigbinv 0.0 aigc 0.43 bigc 0.054 cigc 0.075
+  nigc 0.0 aigsd 0.43 bigsd 0.054 cigsd 0.075 dlcig 0.0 poxedge 1.0
+  pigcd 1.0 ntox 1.0 toxref 4.148e-09 kt1 -0.29 kt2 -0.02437 at 59780.0
+  ute -1.681 ua1 6.012e-10 ub1 -4.98e-19 uc1 1.09e-12 kt1l 0.0 prt 0.0
+  xrcrg1 10.0 xrcrg2 2.0 rbpb 900.0 rbpd 0.001 rbps 0.001 rbdb 100000.0
+  rbsb 100000.0 gbmin 1e-12 noia 2.5e+42 noib 0.0 noic 0.0 em 41000000.0
+  af 1.0 ef 0.84 kf 0.0 ntnoi 1.0 dmcg 0.0 dmcgt 0.0
+  dmdg 0.0 xgw 7.7e-07 ngcon 2.0 diomod 1.0 njs 1.293 jss 0.00275
+  jsws 6e-10 xtis 2.0 bvs 11.9 xjbvs 1.0 ijthsrev 0.1 ijthsfwd 0.1
+  tpb 0.001229 tpbsw 0.0 tpbswg 0.0 tcj 0.000792 tcjsw 1e-05 tcjswg 0.0
+  cgdo 3.5280077999999997e-10 cgso 3.702528e-10 cgbo 0.0 capmod 2.0 xpart 0.0 cgsl 9.642e-11
+  cgdl 5.7852e-11 cf 1e-11 clc 1.2e-08 cle 1.9 dlc 2.518508e-08 dwc 0.0
+  vfbcv -1.0 acde 0.3801 moin 23.81 noff 1.0 voffcv -0.06 ngate 1e+23
+  lwc 0.0 llc 0.0 lwlc 0.0 wlc 0.0 wwc 0.0 wwlc 0.0
+  ckappas 0.6 cjs 0.0023890319999999997 mjs 0.322 pbs 0.9877 cjsws 2.0540652e-10 mjsws 0.001
+  pbsws 0.4 cjswgs 4.2958839999999997e-10 mjswgs 0.1 pbswgs 0.9064
+limiting rf_nfet_01v8_bm02__model.0 27 0 50 10525 l 1.5e-07 w 1.6499999999999999e-06 nf 1.0 ad 2.31e-13 as 4.62e-13 pd 1.93e-06 ps 3.86e-06 nrd 72.8 nrs 36.4 m 2.0

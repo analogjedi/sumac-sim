@@ -1,0 +1,26 @@
+Sumac
+Copyright (c) 2026 D. Jamie Haas and contributors
+
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+The notice above covers every file of this repository that carries no
+notice of its own. The text of the license is in the file LICENSE.
+
+Some parts are translations of the work of others, follow it or hold
+data that come from it, and the terms of that work apply to them as
+well. The file THIRD-PARTY.md lists every such part with its origin,
+its terms and the place of its notice. The notices themselves are in
+the crates concerned:
+
+    crates/sumac-bsim4/LICENSE-BSIM4
+    crates/sumac-bsim4/LICENSE-SKY130
+    crates/sumac-bsim4/NOTICE
+    crates/sumac-circuit/NOTICE
+    crates/sumac-models/LICENSE-BSIM3
+    crates/sumac-models/LICENSE-SKY130
+    crates/sumac-models/NOTICE
+    crates/sumac-netlist/LICENSE-SKY130
+    crates/sumac-netlist/NOTICE
+    crates/sumac-num/NOTICE

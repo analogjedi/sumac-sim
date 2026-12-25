@@ -1,0 +1,19 @@
+[package]
+name = "sumac-bsim4"
+description = "The BSIM4 v4.5 and v4.6 MOSFET models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+# The Mozilla Public License 2.0 like the rest of Sumac, and for the BSIM4
+# equations the terms of the University of California as well. No identifier
+# names the two together, so the licence is given as a file, which says both.
+# NOTICE and LICENSE-SKY130 hold the other notices.
+license-file = "LICENSE-BSIM4"
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-device = { path = "../sumac-device" }

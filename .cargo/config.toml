@@ -1,0 +1,9 @@
+# Sumac computes with fused multiply-add on every processor. On x86-64 that takes
+# the level x86-64-v3 (FMA and AVX2), which processors have had since 2013 to 2015.
+# BMI2 is left out: programs that use it crash under Rosetta, with which Docker on a
+# Mac runs x86-64, and it is for whole numbers only and changes no result.
+# Cargo reads this file in every folder of the repository, cosim/host included, but
+# not when another workspace builds these crates: see "Processors" in docs/manual.md.
+# The variable RUSTFLAGS replaces these flags; sumac-num does not compile without them.
+[target.'cfg(target_arch = "x86_64")']
+rustflags = ["-C", "target-cpu=x86-64-v3", "-C", "target-feature=-bmi2"]

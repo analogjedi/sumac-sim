@@ -1,0 +1,528 @@
+[
+ {
+  "id": "apll-pfd",
+  "design": "ashokn414_apll_01v8_sky130",
+  "path": "post_layout_simulations/pfd/pfd.sp"
+ },
+ {
+  "id": "apll-div8",
+  "design": "ashokn414_apll_01v8_sky130",
+  "path": "post_layout_simulations/freqdiv2/freqdiv8.sp"
+ },
+ {
+  "id": "apll-vco",
+  "design": "ashokn414_apll_01v8_sky130",
+  "path": "post_layout_simulations/vco/vco.sp"
+ },
+ {
+  "id": "apll-pll",
+  "design": "ashokn414_apll_01v8_sky130",
+  "path": "post_layout_simulations/pll/pllv1.sp"
+ },
+ {
+  "id": "cp-updn",
+  "design": "Charaan27_avsddcp_1v8_sky130",
+  "path": "pre_layout/pre_layout_up_dn.cir"
+ },
+ {
+  "id": "cp-out33",
+  "design": "Charaan27_avsddcp_1v8_sky130",
+  "path": "pre_layout/pre_layout_output_3v3.cir"
+ },
+ {
+  "id": "cp-post",
+  "design": "Charaan27_avsddcp_1v8_sky130",
+  "path": "post_layout/ip_final_test.spice"
+ },
+ {
+  "id": "opamp2-ac",
+  "design": "chennakeshavadasa_Miller-Compensated-Two-stage-OPAMP-using-SKY130PDK",
+  "path": "Schematics/Two stage Opamp Test bench/2stageopamptry.spice"
+ },
+ {
+  "id": "rdac",
+  "design": "chennakeshavadasa_Miller-Compensated-Two-stage-OPAMP-using-SKY130PDK",
+  "path": "Schematics/Implementation/DAC.spice"
+ },
+ {
+  "id": "strongarm",
+  "design": "ChrisZonghaoLi_sky130_comparator_rl",
+  "path": "python/simulations/strong_arm_comp_tb.spice"
+ },
+ {
+  "id": "doubletail",
+  "design": "ChrisZonghaoLi_sky130_comparator_rl",
+  "path": "python/simulations/double_tail_comp_tb.spice"
+ },
+ {
+  "id": "ldo-rl-casc",
+  "design": "ChrisZonghaoLi_sky130_ldo_rl",
+  "path": "xschem/simulations/ldo_cascode_tb.spice"
+ },
+ {
+  "id": "ldo-rl-fc",
+  "design": "ChrisZonghaoLi_sky130_ldo_rl",
+  "path": "xschem/simulations/folded_cascode_tb.spice"
+ },
+ {
+  "id": "ldo-rl-diffpair",
+  "design": "ChrisZonghaoLi_sky130_ldo_rl",
+  "path": "xschem/simulations/diff_pair_tb.spice"
+ },
+ {
+  "id": "ldo-rl-top",
+  "design": "ChrisZonghaoLi_sky130_ldo_rl",
+  "path": "python/simulations/ldo_tb.spice"
+ },
+ {
+  "id": "hdx-vco",
+  "design": "HDX103_SKY130_PPL",
+  "path": "PostLayout/VCO.spice"
+ },
+ {
+  "id": "hdx-cp",
+  "design": "HDX103_SKY130_PPL",
+  "path": "PostLayout/CP.spice"
+ },
+ {
+  "id": "hdx-pfd",
+  "design": "HDX103_SKY130_PPL",
+  "path": "Layout/PFD.spice"
+ },
+ {
+  "id": "hdx-pll",
+  "design": "HDX103_SKY130_PPL",
+  "path": "PostLayout/PLL.cir"
+ },
+ {
+  "id": "bgr-jk-op",
+  "design": "johnkustin_bandgapReferenceCircuit",
+  "path": "sims/tbop.spice"
+ },
+ {
+  "id": "bgr-jk-amp",
+  "design": "johnkustin_bandgapReferenceCircuit",
+  "path": "sims/amplifier_currentmirror_core_test.spice"
+ },
+ {
+  "id": "bgr-jk-top",
+  "design": "johnkustin_bandgapReferenceCircuit",
+  "path": "sims/sim_top.spice"
+ },
+ {
+  "id": "bgr-vsd-temp",
+  "design": "Shivasailanathan-helps_VSD-Bandgap-Workshop---Analog-design",
+  "path": "bgr_lvt_rpolyh_3p40.sp"
+ },
+ {
+  "id": "bgr-he-final",
+  "design": "hishamelreedy_BandGapReference_sky130",
+  "path": "Design/Spice/BGR_sky130_final.cir"
+ },
+ {
+  "id": "bgr-he-post",
+  "design": "hishamelreedy_BandGapReference_sky130",
+  "path": "Design/Spice/BGR_post_layout_sim.cir"
+ },
+ {
+  "id": "he-ota",
+  "design": "hishamelreedy_BandGapReference_sky130",
+  "path": "Design/TBs/ota_tb.cir"
+ },
+ {
+  "id": "efx-lpf",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_lpf.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "efx-vco",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_vco.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "efx-chp-bias",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_chp_bias.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "efx-div-f",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_div_f.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "efx-biasgen-noise",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_biasgen_noise.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "efx-top",
+  "design": "ejfogleman_sky130_efx_ip__pll96",
+  "path": "sim/tb_efx_pll96_top.spice",
+  "includes": {
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_c.spice",
+   "/home/someone/Projects/sky130_efx_ip__pll96/dependencies/sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice": "@ejfogleman_sky130_efx_ip__lvdig/spice/sky130_efx_lvdig_rc.spice"
+  }
+ },
+ {
+  "id": "biasgen",
+  "design": "RTimothyEdwards_sky130_ef_ip__biasgen",
+  "path": "xschem/bias_generator_tb.spice"
+ },
+ {
+  "id": "jku-sar-conv",
+  "design": "w32agobot_SKY130_SAR-ADC",
+  "path": "xschem/simulation/adc_top_postlayout_tb_conv.spice"
+ },
+ {
+  "id": "pmic-ldo-dc",
+  "design": "nilaymastaadmi_analog-pmic-sky130",
+  "path": "ldo/tb_ldo_dc.spice"
+ },
+ {
+  "id": "pmic-ldo-ac",
+  "design": "nilaymastaadmi_analog-pmic-sky130",
+  "path": "ldo/tb_ldo_ac.spice"
+ },
+ {
+  "id": "pmic-ldo-loop",
+  "design": "nilaymastaadmi_analog-pmic-sky130",
+  "path": "ldo/tb_ldo_loop.spice"
+ },
+ {
+  "id": "pmic-ac-ota",
+  "design": "nilaymastaadmi_analog-pmic-sky130",
+  "path": "ota/tb_ac.spice"
+ },
+ {
+  "id": "ldo12-start",
+  "design": "thomasfchrr_ldo-sky130",
+  "path": "sim/tb/tb_start.spice",
+  "substitute": {
+   "@PDK@": "sky130A",
+   "@LIBSEC@": "tt",
+   "@NETLIST@": "ldo",
+   "@ROOT@/": "",
+   "@EXTRA@": "",
+   "@TEMP@": "27",
+   "@VIN@": "12",
+   "@ILOAD@": "1m",
+   "@RLOAD@": "1e12",
+   "@COUT@": "1u",
+   "@ESR@": "10m",
+   "@OPTIONS@": "",
+   "@OPTRAN@": "",
+   "@PRINTS@": "",
+   "@VDD@": "3.3",
+   "@IFORCE@": "0",
+   "@TRISE@": "100u",
+   "@ACVDD@": "0",
+   "@ACCM@": "0",
+   "@ACDM@": "1",
+   "@VD@": "0",
+   "@OUT@": ".",
+   "@TSTOP@": "2m"
+  }
+ },
+ {
+  "id": "ldo12-tran",
+  "design": "thomasfchrr_ldo-sky130",
+  "path": "sim/tb/tb_tran.spice",
+  "substitute": {
+   "@PDK@": "sky130A",
+   "@LIBSEC@": "tt",
+   "@NETLIST@": "ldo",
+   "@ROOT@/": "",
+   "@EXTRA@": "",
+   "@TEMP@": "27",
+   "@VIN@": "12",
+   "@ILOAD@": "1m",
+   "@RLOAD@": "1e12",
+   "@COUT@": "1u",
+   "@ESR@": "10m",
+   "@OPTIONS@": "",
+   "@OPTRAN@": "",
+   "@PRINTS@": "",
+   "@VDD@": "3.3",
+   "@IFORCE@": "0",
+   "@TRISE@": "100u",
+   "@ACVDD@": "0",
+   "@ACCM@": "0",
+   "@ACDM@": "1",
+   "@VD@": "0",
+   "@OUT@": ".",
+   "@VIN_PWL@": "0 0 100u 12",
+   "@ILOAD_PWL@": "0,1m, 1m,1m, 1.001m,50m, 2m,50m",
+   "@TSTEP@": "1u",
+   "@TSTOP@": "3m",
+   "@TSTART@": "0"
+  }
+ },
+ {
+  "id": "ldo12-bg",
+  "design": "thomasfchrr_ldo-sky130",
+  "path": "sim/tb/tb_bg.spice",
+  "substitute": {
+   "@PDK@": "sky130A",
+   "@LIBSEC@": "tt",
+   "@NETLIST@": "ldo",
+   "@ROOT@/": "",
+   "@EXTRA@": "",
+   "@TEMP@": "27",
+   "@VIN@": "12",
+   "@ILOAD@": "1m",
+   "@RLOAD@": "1e12",
+   "@COUT@": "1u",
+   "@ESR@": "10m",
+   "@OPTIONS@": "",
+   "@OPTRAN@": "",
+   "@PRINTS@": "",
+   "@VDD@": "3.3",
+   "@IFORCE@": "0",
+   "@TRISE@": "100u",
+   "@ACVDD@": "0",
+   "@ACCM@": "0",
+   "@ACDM@": "1",
+   "@VD@": "0",
+   "@OUT@": "."
+  }
+ },
+ {
+  "id": "ldo12-ea",
+  "design": "thomasfchrr_ldo-sky130",
+  "path": "sim/tb/tb_ea.spice",
+  "substitute": {
+   "@PDK@": "sky130A",
+   "@LIBSEC@": "tt",
+   "@NETLIST@": "ldo",
+   "@ROOT@/": "",
+   "@EXTRA@": "",
+   "@TEMP@": "27",
+   "@VIN@": "12",
+   "@ILOAD@": "1m",
+   "@RLOAD@": "1e12",
+   "@COUT@": "1u",
+   "@ESR@": "10m",
+   "@OPTIONS@": "",
+   "@OPTRAN@": "",
+   "@PRINTS@": "",
+   "@VDD@": "3.3",
+   "@IFORCE@": "0",
+   "@TRISE@": "100u",
+   "@ACVDD@": "0",
+   "@ACCM@": "0",
+   "@ACDM@": "1",
+   "@VD@": "0",
+   "@OUT@": "."
+  }
+ },
+ {
+  "id": "ldo12-dev",
+  "design": "thomasfchrr_ldo-sky130",
+  "path": "sim/tb/tb_devices.spice",
+  "substitute": {
+   "@PDK@": "sky130A",
+   "@LIBSEC@": "tt",
+   "@NETLIST@": "ldo",
+   "@ROOT@/": "",
+   "@EXTRA@": "",
+   "@TEMP@": "27",
+   "@VIN@": "12",
+   "@ILOAD@": "1m",
+   "@RLOAD@": "1e12",
+   "@COUT@": "1u",
+   "@ESR@": "10m",
+   "@OPTIONS@": "",
+   "@OPTRAN@": "",
+   "@PRINTS@": "",
+   "@VDD@": "3.3",
+   "@IFORCE@": "0",
+   "@TRISE@": "100u",
+   "@ACVDD@": "0",
+   "@ACCM@": "0",
+   "@ACDM@": "1",
+   "@VD@": "0",
+   "@OUT@": ".",
+   "@vsg@": "1",
+   "@VSG@": "1",
+   "@vds@": "1"
+  }
+ },
+ {
+  "id": "sbcs-dc-vsweep",
+  "design": "lhrodovalho_sky130_rodovalho_ip__sbcs",
+  "path": "ngspice/tb_sbcs_dc_vsweep/include/tb_sbcs_dc_vsweep.sp",
+  "substitute": {
+   "#corner": "tt",
+   "#vdd": "3.3",
+   "#temp": "27",
+   "#num": "0"
+  }
+ },
+ {
+  "id": "sbcs-dc-tsweep",
+  "design": "lhrodovalho_sky130_rodovalho_ip__sbcs",
+  "path": "ngspice/tb_sbcs_dc_tsweep/include/tb_sbcs_dc_tsweep.sp",
+  "substitute": {
+   "#corner": "tt",
+   "#vdd": "3.3",
+   "#temp": "27",
+   "#num": "0"
+  }
+ },
+ {
+  "id": "sbcs-mc",
+  "design": "lhrodovalho_sky130_rodovalho_ip__sbcs",
+  "path": "ngspice/tb_sbcs_mc/include/tb_sbcs_mc.sp",
+  "substitute": {
+   "#corner": "tt",
+   "#vdd": "3.3",
+   "#temp": "27",
+   "#num": "0"
+  }
+ },
+ {
+  "id": "sbcs0-dc-vsweep",
+  "design": "lhrodovalho_sky130_rodovalho_ip__sbcs",
+  "path": "ngspice/tb_sbcs0_dc_vsweep/include/tb_sbcs0_dc_vsweep.sp",
+  "substitute": {
+   "#corner": "tt",
+   "#vdd": "3.3",
+   "#temp": "27",
+   "#num": "0"
+  }
+ },
+ {
+  "id": "am-pll-vco",
+  "design": "2AMLogic_sky130-pll",
+  "path": "sim/vco/corners/20260927-093607-25bc597/tt_27c_1.80v.spice"
+ },
+ {
+  "id": "am-pll-pfd-cp-resolution",
+  "design": "2AMLogic_sky130-pll",
+  "path": "sim/pfd-cp-resolution/corners/20261011-011743-f9ceac9/tt_27c_1.80v.spice"
+ },
+ {
+  "id": "am-pll-divider-n4",
+  "design": "2AMLogic_sky130-pll",
+  "path": "sim/divider-n4/corners/20260911-091838-7d2f839/tt_27c_1.98v.spice"
+ },
+ {
+  "id": "am-pll-pll-lock",
+  "design": "2AMLogic_sky130-pll",
+  "path": "sim/pll-lock/corners/20260905-193322-0f1934d/tt_27c_1.98v.spice"
+ },
+ {
+  "id": "am-pll-jitter-floor",
+  "design": "2AMLogic_sky130-pll",
+  "path": "sim/jitter-floor/corners/20260925-022516-30889a3/tt_27c_1.80v.spice"
+ },
+ {
+  "id": "am-sar-sample",
+  "design": "2AMLogic_sky130-sar-adc",
+  "path": "sim/sampling-cdac-handoff/corners/20261001-135431-7487784/tt_27c_1.98v.spice"
+ },
+ {
+  "id": "am-sar-cdac",
+  "design": "2AMLogic_sky130-sar-adc",
+  "path": "sim/cdac-array-transfer/netlist-snapshots/20261115-014818-7adcfe77.spice"
+ },
+ {
+  "id": "am-sar-supply",
+  "design": "2AMLogic_sky130-sar-adc",
+  "path": "sim/supply-impedance-sensitivity/corners/20261204-090452-2b960af0/package__tt_27c_1.80v.cir"
+ },
+ {
+  "id": "am-bgr-startup",
+  "design": "2AMLogic_sky130-bandgap",
+  "path": "sim/startup-stability/corners/20261015-133821-9f956c4/batch-v3.30/netlist.cir",
+  "add": [
+   ".lib sky130A/libs.tech/combined/sky130.lib.spice tt",
+   ".temp 27"
+  ],
+  "analyses": [
+   "dc valpha 0 1 0.004"
+  ]
+ },
+ {
+  "id": "am-bgr-psrr",
+  "design": "2AMLogic_sky130-bandgap",
+  "path": "sim/psrr-dc-post-layout/corners/20261020-222904-938e35b1/batch-v3.30/netlist.cir",
+  "add": [
+   ".lib sky130A/libs.tech/combined/sky130.lib.spice tt",
+   ".temp 27"
+  ],
+  "analyses": [
+   "ac dec 10 0.1 1meg"
+  ]
+ },
+ {
+  "id": "am-cmp-regen",
+  "design": "2AMLogic_sky130-comparator",
+  "path": "sim/comparator-decision/klt-pilot/out-regen/tt_novdd_27C/corner.cir",
+  "includes": {
+   "/var/tmp/eda-job-klt-sim-c4def0fed8b8/inputs/netlist.cir": "sim/comparator-decision/klt-pilot/regen-body.spice"
+  }
+ },
+ {
+  "id": "am-cmp-kickback",
+  "design": "2AMLogic_sky130-comparator",
+  "path": "sim/comparator-decision/klt-pilot/out-loaded/tt_novdd_27C/corner.cir",
+  "includes": {
+   "/var/tmp/eda-job-klt-sim-5f5e3c768c59/inputs/netlist.cir": "sim/comparator-decision/klt-pilot/kickback-body-loaded.spice"
+  }
+ },
+ {
+  "id": "am-cmp-pex",
+  "design": "2AMLogic_sky130-comparator",
+  "path": "sim/comparator-decision/klt-pilot/out-pex-ideal/tt_novdd_27C/corner.cir",
+  "includes": {
+   "/var/tmp/eda-job-klt-sim-4e7647e29a20/inputs/netlist.cir": "sim/comparator-decision/klt-pilot/pex-body-ideal.spice"
+  }
+ },
+ {
+  "id": "am-ldo-loop",
+  "design": "2AMLogic_sky130-ldo",
+  "path": "sim/loop-gain/diagnostics/20261221-172245-edbfee8-gm-no-crossing/responses/tt__baseline__4.7u_10m_10uA__prod/tt_novdd_27C/corner.cir"
+ },
+ {
+  "id": "am-ldo-dropout",
+  "design": "2AMLogic_sky130-ldo",
+  "path": "sim/dropout-vs-load/diagnostics/issue-339/probeABr.deck.spice"
+ },
+ {
+  "id": "am-ldo-enable",
+  "design": "2AMLogic_sky130-ldo",
+  "path": "sim/enable-shutdown/diagnostics/issue-755/local/deck.spice"
+ },
+ {
+  "id": "am-opamp-buf",
+  "design": "2AMLogic_sky130-opamp",
+  "path": "sim/opamp-characterization/records/20261011-101231-39ac614-274895-ss-n40-device-check/buffer.cir"
+ }
+]

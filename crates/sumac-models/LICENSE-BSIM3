@@ -1,0 +1,77 @@
+sumac-models is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). The terms of the
+University of California below apply as well, to the BSIM3 equations in it.
+The notices for the other parts that come from the work of others are in the
+files NOTICE and LICENSE-SKY130 of this crate.
+
+The BSIM3 equations in src/bsim3.rs are a modification, a translation to Rust,
+of BSIM3v3.2.4, developed by the UC Berkeley BSIM Research Group. They were
+translated from the files of ngspice 47 (https://ngspice.sourceforge.io) in
+src/spicelib/devices/bsim3v32. The files there that hold the equations begin
+as follows. b3v32temp.c, b3v32set.c and b3v32check.c carry the same copyright
+notice, with "Author: 1995 Min-Chie Jeng and Mansun Chan." (b3v32check.c:
+"Author: 1995 Min-Chie Jeng") in place of the first author line, and
+b3v32check.c ends with "Modified by Dietmar Warning, 12/21/2020.".
+
+b3v32ld.c:
+
+    /**** BSIM3v3.2.4, Released by Xuemei Xi 12/21/2001 ****/
+
+    /**********
+     * Copyright 2001 Regents of the University of California. All rights reserved.
+     * File: b3ld.c of BSIM3v3.2.4
+     * Author: 1991 JianHui Huang and Min-Chie Jeng.
+     * Modified by Mansun Chan (1995).
+     * Author: 1997-1999 Weidong Liu.
+     * Author: 2001 Xuemei Xi
+     * Modified by Xuemei Xi, 10/05, 12/21, 2001.
+     * Modified by Paolo Nenzi 2002 and Dietmar Warning 2003
+     **********/
+
+b3v32noi.c:
+
+    /**** BSIM3v3.2.4, Released by Xuemei Xi 12/21/2001 ****/
+
+    /**********
+     * Copyright 2001 Regents of the University of California. All rights reserved.
+     * File: b3noi.c of BSIM3v3.2.4
+     * Author: 1995 Gary W. Ng and Min-Chie Jeng.
+     * Author: 1997-1999 Weidong Liu.
+     * Author: 2001 Xuemei Xi
+     * Modified by Xuemei Xi, 10/05, 12/21, 2001.
+     * Modified bt Paolo Nenzi 2002 and Dietmar Warning 2003
+     **********/
+
+The folder holds a file B3TERMS_OF_USE, which follows as it is.
+
+--------------------------------------------------------------------------------
+
+The terms under which the software is provided  are as the following.
+
+Software is distributed as is, completely without warranty or service
+support. The University of California and its employees are not liable
+for the condition or performance of the software.
+
+The University owns the copyright but shall not be liable for any
+infringement of copyright or other proprietary rights brought by third
+parties against the users of the software.
+
+The University of California hereby disclaims all implied warranties.
+
+The University of California grants the users the right to modify, copy,
+and redistribute the software and documentation, both within the user's
+organization and externally, subject to the following restrictions:
+
+1. The users agree not to charge for the University of California code
+   itself but may charge for additions, extensions, or support.
+
+2. In any product based on the software, the users agree to acknowledge
+   the UC Berkeley BSIM Research Group that developed the software. This
+   acknowledgment shall appear in the product documentation.
+
+3. The users agree to obey all U.S. Government restrictions governing
+   redistribution or export of the software.
+
+4. The users agree to reproduce any copyright notice which appears on
+   the software on any copy or modification of such made available 
+   to others.

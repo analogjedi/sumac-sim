@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Verify this repository: one command, one table, one exit status.
+
+    tools/check [--quick] [--kit] [--jobs N]
+
+In order: release build, workspace tests, Python package tests, the tests of the
+benchmark judge, of the corpus tools, of these tools and of the checker of the
+target circuits, co-simulation adapter tests, known-answer checks, benchmark check
+against the stored references, the quick subset of the two target circuits
+(tests/targets).  --quick stops after the workspace tests.  --kit adds the
+comparison of every device of the SkyWater 130 kit with ngspice; it runs ngspice
+more than a thousand times and takes a quarter of an hour.  The exit status is 1 if
+any part failed and 0 otherwise, so a part that was skipped does not fail the
+check: read the table.  Tests that need something this machine lacks return early
+and count as passed; the last line says how many there were.
+When a part fails, the names of what failed in it are printed.
+
+Build output and logs go to CARGO_TARGET_DIR, or target/ in the repository.
+
+The benchmark check and the target circuits need the SkyWater 130 kit, which is
+not in the repository.
+It is looked for in SUMAC_REFEREE_ROOT (default: the folder that holds the
+repository), at deps/open_pdks-sky130A/sky130A/libs.tech/.  Tests that compare
+with ngspice look for ngspice there too, at install/ngspice/bin/ngspice.
+SUMAC_SKY130 (the file sky130.lib.spice) and SUMAC_NGSPICE override both places
+for the tests and for --kit.
+
+SUMAC_RUNNER, a command, is put before every program that is started here but cargo:
+tools/linux-check names an emulator there and gives it to cargo itself.
+"""
+import argparse
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target").resolve()
+LOGS = TARGET / "check"
+KIT = "deps/open_pdks-sky130A/sky130A/libs.tech"
+CARGO = os.environ.get("CARGO", "cargo")
+RUNNER = shlex.split(os.environ.get("SUMAC_RUNNER", ""))
+# How many tests tested nothing, for each run of tests.
+EARLY = []
+RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", re.M)
+
+
+def run(name, command, env=None, cwd=REPO):
+    """Run a command with its output in LOGS/name.log.  Returns (ok, output)."""
+    if command[0] != CARGO:
+        command = [*RUNNER, *command]
+    log = LOGS / f"{name}.log"
+    print(f"== {name}: running, log in {log}", flush=True)
+    with open(log, "wb") as out:
+        try:
+            code = subprocess.run(command, cwd=cwd, env=dict(os.environ, **(env or {})), stdout=out,
+                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+        except OSError as error:
+            out.write(f"cannot run {command[0]}: {error}\n".encode())
+            code = -1
+    text = log.read_text(errors="replace")
+    if code != 0:
+        # What failed is often far above the end of the log.
+        names = failures(text)
+        if names:
+            print(f"-- failed in {name}:")
+            print("\n".join("   " + n for n in names))
+        print("-- end of the log:")
+        print("\n".join(text.splitlines()[-30:]), flush=True)
+    return code == 0, text
+
+
+def failures(text):
+    """The lines of a log that name what failed: a Rust test, a Python test, a
+    line of the known answers or the benchmark, a kit device, a compiler error."""
+    found = []
+    for line in text.splitlines():
+        rust = re.match(r"test (.+) \.\.\. FAILED$", line)
+        python = re.match(r"(?:FAIL|ERROR): (\w+ \(.+)", line)
+        if rust or python:
+            found.append((rust or python).group(1))
+        elif re.match(r"(FAIL|HONEST) |error\[E\d+\]: |error: could not compile |not tested: |[a-z]{2} -?[\d.]+ C \S+: ", line):
+            found.append(line[:200])
+    # Output of the tests can come twice.
+    return list(dict.fromkeys(found))
+
+
+def counts(ok, text):
+    """What the test binaries said, and whether that is a pass."""
+    found = [tuple(map(int, m)) for m in RESULT.findall(text)]
+    passed, failed, ignored = (sum(c[k] for c in found) for k in range(3))
+    detail = f"{passed} passed, {failed} failed, {ignored} ignored"
+    # Some tests return early when an outside program or file is missing; the
+    # harness counts them as passed, so say how many there were.
+    # One that misses two things says so twice, with its name.
+    said = re.findall(r"^skipped\b(?: (\w+):)?", text, re.M)
+    early = said.count("") + len(set(said) - {""})
+    if early:
+        detail += f"; {early} of the passed returned early, see 'skipped' in the log"
+    EARLY.append(early)
+    return ok and failed == 0 and passed > 0, detail
+
+
+def python_counts(ok, text):
+    """The same for a run of Python's unittest."""
+    ran = re.search(r"^Ran (\d+) tests? in ", text, re.M)
+    end = re.search(r"^(?:OK|FAILED)(?: \((.*)\))?$", text, re.M)
+    count = int(ran.group(1)) if ran else 0
+    detail = f"{count} run" + (f", {end.group(1)}" if end and end.group(1) else "")
+    skipped = re.search(r"skipped=(\d+)", detail)
+    EARLY.append(int(skipped.group(1)) if skipped else 0)
+    return ok and count > 0, detail
+
+
+def missing_compilers():
+    """Compilers that all adapter tests need and this machine lacks."""
+    wanted = [("a C compiler", os.environ.get("CC", "cc")), ("a C++ compiler", os.environ.get("CXX", "c++"))]
+    return [what for what, program in wanted if not shutil.which(program)]
+
+
+def missing_languages():
+    """Which adapters cannot be built here, and why: their tests return early."""
+    done = subprocess.run([sys.executable, "-B", "cosim/build.py", "check"], cwd=REPO, capture_output=True, text=True)
+    return done.stdout.splitlines()
+
+
+def outside_tools():
+    """Where tests find the kit and ngspice, unless the caller has said."""
+    root = Path(os.environ.get("SUMAC_REFEREE_ROOT") or REPO.parent).resolve()
+    env = {}
+    for name, path in (("SUMAC_SKY130", root / KIT / "ngspice/sky130.lib.spice"),
+                       ("SUMAC_NGSPICE", root / "install/ngspice/bin/ngspice")):
+        if name not in os.environ and path.exists():
+            env[name] = str(path)
+    return root, env
+
+
+def refusal(program):
+    """Why a program that was just built does not start on this machine, or None.  Sumac
+    refuses a processor, or an emulator of one, that does not do."""
+    try:
+        done = subprocess.run([*RUNNER, str(program), "--version"], capture_output=True, text=True, errors="replace")
+    except OSError as error:
+        return str(error)
+    said = done.stderr.strip().removeprefix("error: ")
+    return None if done.returncode == 0 else f"it does not start: {said or f'exit status {done.returncode}'}"
+
+
+def compare_kit(row, verdict, places, sumac, jobs):
+    """Every device of the kit against ngspice."""
+    part = "kit devices"
+    kit, ngspice = (os.environ.get(n) or places.get(n) for n in ("SUMAC_SKY130", "SUMAC_NGSPICE"))
+    if not (kit and ngspice):
+        row(part, "skipped", "it needs the kit and ngspice; set SUMAC_REFEREE_ROOT, or SUMAC_SKY130 and SUMAC_NGSPICE")
+        return
+    started = time.monotonic()
+    # Results of ngspice are kept there and used again for the same decks.
+    command = [sys.executable, "-B", "tests/kit/kit.py", "--library", kit, "--ngspice", ngspice,
+               "--sumac", str(sumac), "--work", str(LOGS / "kit"), "--jobs", str(jobs or 4)]
+    ok, text = run("kit-devices", command)
+    said = re.search(r"^(\d+) checks, (\d+) bad$", text, re.M)
+    row(part, verdict(ok), said.group(0) if said else "see the log", started)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--quick", action="store_true", help="build and workspace tests only")
+    parser.add_argument("--kit", action="store_true", help="also compare every device of the kit with ngspice")
+    parser.add_argument("--jobs", type=int, metavar="N", help="build jobs and test threads (default: all cores)")
+    args = parser.parse_args()
+    if args.quick and args.kit:
+        parser.error("--quick and --kit exclude each other")
+    if args.jobs is not None and args.jobs < 1:
+        parser.error("--jobs needs a positive number")
+    LOGS.mkdir(parents=True, exist_ok=True)
+
+    jobs = ["-j", str(args.jobs)] if args.jobs else []
+    threads = [f"--test-threads={args.jobs}"] if args.jobs else []
+    target = {"CARGO_TARGET_DIR": str(TARGET)}
+    root, tools = outside_tools()
+    rows = []
+
+    def row(part, verdict, detail="", started=None):
+        seconds = f"{time.monotonic() - started:.0f} s" if started else ""
+        rows.append((part, verdict, seconds, detail))
+
+    def verdict(ok):
+        return "pass" if ok else "FAIL"
+
+    started = time.monotonic()
+    built, _ = run("build", [CARGO, "build", "--release", "--workspace", *jobs], target)
+    sumac = TARGET / "release" / ("sumac.exe" if os.name == "nt" else "sumac")
+    refused = refusal(sumac) if built else None
+    row("release build", verdict(built and not refused), refused or "", started)
+    unfit = "the program does not start" if refused else "" if built else "the build failed"
+
+    if not unfit:
+        started = time.monotonic()
+        command = [CARGO, "test", "--workspace", "--release", "--no-fail-fast", *jobs, "--", "--show-output", *threads]
+        ok, detail = counts(*run("tests", command, dict(tools, **target)))
+        row("workspace tests", verdict(ok), detail, started)
+    else:
+        row("workspace tests", "skipped", unfit)
+
+    suites = [("Python tests", "python", "python", "tests"),
+              ("judge's own tests", "judge", ".", "tests/referee"),
+              ("corpus tools' tests", "corpus-tools", ".", "tests/corpus"),
+              ("tools' own tests", "tools", ".", "tools"),
+              ("targets' own tests", "targets-tests", ".", "tests/targets")]
+    later = [s[0] for s in suites] + ["adapter tests", "known answers", "benchmark check", "target circuits"]
+    later += ["kit devices"] if args.kit else []
+    if args.quick or unfit:
+        for part in later:
+            row(part, "skipped", "--quick" if args.quick else unfit)
+    else:
+        library = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
+        # Nothing a test writes belongs into the source tree: without git nobody could tell it from the sources.
+        env = {"SUMAC_LIBRARY": str(TARGET / "release" / library), "SUMAC_REFEREE_WORK": str(LOGS / "judge")}
+        for part, log, folder, tests in suites:
+            started = time.monotonic()
+            command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests]
+            ok, detail = python_counts(*run(log, command, env, cwd=REPO / folder))
+            row(part, verdict(ok), detail, started)
+
+        missing = missing_compilers()
+        if missing:
+            row("adapter tests", "skipped", "not installed: " + ", ".join(missing))
+        else:
+            started = time.monotonic()
+            # A workspace of its own, so a folder of its own.
+            command = [CARGO, "test", "--release", "--no-fail-fast", *jobs, "--manifest-path", "cosim/host/Cargo.toml"]
+            env = {"CARGO_TARGET_DIR": str(TARGET / "cosim"), "PYTHON": os.environ.get("PYTHON", sys.executable)}
+            ok, detail = counts(*run("adapters", [*command, "--", "--show-output", *threads], env))
+            row("adapter tests", verdict(ok), "; ".join([detail, *missing_languages()]), started)
+
+        started = time.monotonic()
+        command = [sys.executable, "-B", "tests/truth/truth.py", "--work", str(LOGS / "truth"), str(sumac)]
+        ok, text = run("known-answers", command)
+        said = re.search(r"^(\d+ of \d+ checks pass)", text, re.M)
+        row("known answers", verdict(ok), said.group(1) if said else "see the log", started)
+
+        if not (root / KIT / "ngspice/sky130.lib.spice").exists():
+            row("benchmark check", "skipped", f"no SKY130 kit under {root / KIT}; set SUMAC_REFEREE_ROOT")
+        else:
+            started = time.monotonic()
+            command = [sys.executable, "-B", "referee.py", "check", "--lib", "ng,comb", "--sumac", str(sumac)]
+            env = {"SUMAC_REFEREE_ROOT": str(root), "SUMAC_REFEREE_WORK": str(LOGS / "referee")}
+            ok, text = run("benchmark", command, env, cwd=REPO / "tests/referee")
+            passed, failed = (len(re.findall(rf"^{word} ", text, re.M)) for word in ("pass", "FAIL"))
+            row("benchmark check", verdict(ok and passed > 0), f"{passed} of {passed + failed} checks pass", started)
+
+        if (root / KIT).exists():
+            started = time.monotonic()
+            command = [sys.executable, "-B", "tests/targets/targets.py", "--quick", "--work", str(LOGS / "targets")]
+            # One of these runs takes minutes, and 10 to 20 times as long in an emulator.
+            command += ["--timeout", "36000"] if RUNNER else []
+            env = {"SUMAC_REFEREE_ROOT": str(root), "SUMAC_LIBRARY": str(TARGET / "release" / library)}
+            ok, text = run("targets", [*command, str(sumac)], env)
+            said = re.search(r"^(\d+ of \d+ checks pass.*)$", text, re.M)
+            row("target circuits", verdict(ok), said.group(1) if said else "see the log", started)
+        else:
+            row("target circuits", "skipped", "no SKY130 kit, as above")
+
+        if args.kit:
+            compare_kit(row, verdict, tools, sumac, args.jobs)
+
+    width = max(len(r[0]) for r in rows)
+    print("\nsummary")
+    for part, result, seconds, detail in rows:
+        print(f"  {part:{width}}  {result:7}  {seconds:>6}  {detail}")
+    failed = sum(r[1] == "FAIL" for r in rows)
+    skipped = sum(r[1] == "skipped" for r in rows)
+    early = f"; {sum(EARLY)} tests returned early and tested nothing, see the table" if sum(EARLY) else ""
+    print(f"{'FAILED' if failed else 'OK'}: {failed} failed, {skipped} skipped, {len(rows)} parts{early}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

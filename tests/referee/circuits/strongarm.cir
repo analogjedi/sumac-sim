@@ -1,0 +1,32 @@
+* StrongARM latch comparator, 1.8 V, clocked at 500 MHz.
+* The input difference changes once per cycle: +50, -50, +10, -10, +2, -2,
+* +1 and -1 mV around 1.0 V. With no mismatch every decision must follow the
+* sign, and small differences take longer to regenerate.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+Vdd vdd 0 1.8
+Vclk clk 0 pulse(0 1.8 1n 50p 50p 950p 2n)
+Vinp inp 0 pwl(0 1.025 2.4n 1.025 2.5n 0.975 4.4n 0.975 4.5n 1.005
++ 6.4n 1.005 6.5n 0.995 8.4n 0.995 8.5n 1.001 10.4n 1.001 10.5n 0.999
++ 12.4n 0.999 12.5n 1.0005 14.4n 1.0005 14.5n 0.9995)
+Vinn inn 0 pwl(0 0.975 2.4n 0.975 2.5n 1.025 4.4n 1.025 4.5n 0.995
++ 6.4n 0.995 6.5n 1.005 8.4n 1.005 8.5n 0.999 10.4n 0.999 10.5n 1.001
++ 12.4n 1.001 12.5n 0.9995 14.4n 0.9995 14.5n 1.0005)
+* tail switch and input pair
+X0 tail clk 0 0 nfet w=8 l=0.15
+X1 p inp tail 0 nfet w=8 l=0.15
+X2 q inn tail 0 nfet w=8 l=0.15
+* cross-coupled latch: outp stays high when inp is above inn
+X3 outn outp p 0 nfet w=4 l=0.15
+X4 outp outn q 0 nfet w=4 l=0.15
+X5 outn outp vdd vdd pfet w=4 l=0.15
+X6 outp outn vdd vdd pfet w=4 l=0.15
+* precharge while the clock is low
+X7 outn clk vdd vdd pfet w=2 l=0.15
+X8 outp clk vdd vdd pfet w=2 l=0.15
+X9 p clk vdd vdd pfet w=1 l=0.15
+X10 q clk vdd vdd pfet w=1 l=0.15
+Cp outp 0 10f
+Cn outn 0 10f
+.tran 10p 17n
+.end

@@ -1,0 +1,14 @@
+* A comparator (tanh, 30 uV per e-fold) with half its output fed back, 1 pF at the fed-back input, started with
+* uic: an oscillator of 219.68 us period.
+B1 c 0 V = 2.5 + 2.5*tanh((v(p)-v(n))/3e-05)
+Vr ref 0 2.5
+R1 c p 10k
+R2 p ref 10k
+R3 c n 100k
+C3 n 0 1n
+.ic v(n)=0
+Cp p 0 1p
+.options reltol=0.001
+.tran 2u 0.0023066481691932806 uic
+.save v(n)
+.end

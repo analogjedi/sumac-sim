@@ -1,0 +1,25 @@
+* Four-stage Dickson voltage multiplier with 5 V NMOS as diodes.
+* 3.3 V two-phase clock at 20 MHz, 2 pF pump capacitors, 1 Mohm load.
+* Expect: an output of several times the supply, reached in a few
+* microseconds, with body effect costing more at each stage.
+* The pumped nodes peak 10.3 V above the common substrate. The junctions take
+* 10.5 V, but the kit's body-effect data end at 5.5 V: good for comparing
+* simulators, not for predicting the output of a chip.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+Vdd vdd 0 3.3
+Vck ck 0 pulse(0 3.3 0 1n 1n 24n 50n)
+Vckb ckb 0 pulse(3.3 0 0 1n 1n 24n 50n)
+X0 vdd vdd n1 0 nfet_5v w=10 l=0.5 copies=2
+X1 n1 n1 n2 0 nfet_5v w=10 l=0.5 copies=2
+X2 n2 n2 n3 0 nfet_5v w=10 l=0.5 copies=2
+X3 n3 n3 n4 0 nfet_5v w=10 l=0.5 copies=2
+X4 n4 n4 out 0 nfet_5v w=10 l=0.5 copies=2
+C1 n1 ck 2p
+C2 n2 ckb 2p
+C3 n3 ck 2p
+C4 n4 ckb 2p
+Cout out 0 10p
+Rload out 0 1meg
+.tran 500p 4u
+.end

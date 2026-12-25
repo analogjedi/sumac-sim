@@ -1,0 +1,37 @@
+* Open-loop buck converter, 3.3 V to about 1.6 V at 0.5 A, 10 MHz, 5 V devices.
+* 15 mm PMOS high side, 7 mm NMOS low side, tapered gate drivers, 3 ns dead
+* time, 220 nH and 100 nF with 3 ohm load. 200 switching cycles.
+* Expect: the switch node swinging 0 to 3.3 V (and a diode drop below ground
+* in the dead time), about 1.6 V out (duty 0.55 less the losses) and some
+* 45 mV of ripple after the start-up ringing has died in a few microseconds.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+Vin vin 0 3.3
+Vdrv vdrv 0 3.3
+* logic inputs: both switches off at time zero
+Vhs hs 0 pulse(3.3 0 5n 1n 1n 54n 100n)
+Vls ls 0 pulse(0 3.3 63n 1n 1n 38n 100n)
+.subckt inv in out vdd params: k=1
+Xp out in vdd vdd pfet_5v w=10 l=0.5 copies={2*k}
+Xn out in 0 0 nfet_5v w=10 l=0.5 copies={k}
+.ends inv
+* high-side driver (even number of stages: non-inverting)
+Xh1 hs h1 vdrv inv k=2
+Xh2 h1 h2 vdrv inv k=8
+Xh3 h2 h3 vdrv inv k=32
+Xh4 h3 pg vdrv inv k=100
+* low-side driver
+Xl1 ls l1 vdrv inv k=1
+Xl2 l1 l2 vdrv inv k=4
+Xl3 l2 l3 vdrv inv k=16
+Xl4 l3 ng vdrv inv k=50
+* power stage
+Xph sw pg vin vin pfet_5v w=10 l=0.5 copies=1500
+Xnl sw ng 0 0 nfet_5v w=10 l=0.5 copies=700
+L1 sw lx 220n
+Rl lx out 20m
+Cout out esr 100n
+Resr esr 0 10m
+Rload out 0 3
+.tran 500p 20u
+.end

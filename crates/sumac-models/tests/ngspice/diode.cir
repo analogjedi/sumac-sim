@@ -1,0 +1,104 @@
+* Diodes with a common anode voltage, each cathode at an ammeter of its own.
+* Recreate diode.raw with   ngspice -b diode.cir
+.options reltol=1e-13 vntol=1e-15 abstol=1e-20 gmin=1e-15 itl2=200 itl1=300
+* SKY130 cards, typical corner, without the names ngspice does not know
+* The cards from here to the next comment come from the SkyWater SKY130
+* process design kit:
+*   Copyright 2020 The SkyWater PDK Authors
+*   Licensed under the Apache License, Version 2.0; a copy is in the file
+*   LICENSE-SKY130 of this crate.
+* Changes: expressions were evaluated for the typical corner, so that every
+* parameter is a plain number, the cards were given short names, and
+* parameter names that ngspice does not know were left out.
+.model pw2nd_05v5 d level=3 tlevc=1 area=1e12 cj=1.3459e-15 mj=0.44 pb=0.729 cjsw=3.6001e-17 mjsw=0.0009 php=0.2
++ cta=0.000792 ctp=1e-05 tpb=0.0012287 tphp=0 js=2.75e-15 jsw=6e-16 n=1.2928 rs=981 ik=1300 ikr=0 vb=11.7 ibv=0.00106
++ trs=0 eg=1.05 xti=2 tref=30 tcv=0 gap1=0.000473 gap2=1110 ttt1=0 ttt2=0 tm1=0 tm2=0 lm=0 lp=0 wm=0 wp=0 xm=0
++ xoi=10000 xom=10000 xp=0 xw=0
+.model pd2nw_05v5 d level=3 tlevc=1 area=1e12 cj=7.4079e-16 mj=0.34629 pb=0.6587 cjsw=9.88e-17 mjsw=0.29781 php=0.7418
++ cta=0.0012407 ctp=0.00037357 tpb=0.0020386 tphp=0.001246 js=2.1483e-17 jsw=8.04e-16 n=1.3632 rs=600 ik=47600 ikr=0
++ vb=12.69 ibv=0.00106 trs=0 eg=1.05 xti=5.2 tref=30 tcv=0 gap1=0.000473 gap2=1110 ttt1=0 ttt2=0 tm1=0 tm2=0 lm=0
++ lp=0 wm=0 wp=0 xm=0 xoi=10000 xom=10000 xp=0 xw=0
+.model pw2nd_11v0_no_rs d level=3 tlevc=1 area=1e12 cj=8.512e-16 mj=0.295 pb=0.72468 cjsw=8.5204e-17 mjsw=0.037586
++ php=0.29067 cta=0.00067434 ctp=0.0002493 tpb=0.001344 tphp=0.00099005 js=3.75e-16 jsw=5.84e-17 n=1.0773 rs=0 ik=1300
++ ikr=0 vb=12.636 ibv=0.00106 trs=0 eg=0.92 xti=0.76 tref=30 tcv=0 gap1=0.000473 gap2=1110
+* textbook cards
+.model plain d
+.model d1n4148 d is=2.52e-9 rs=0.568 n=1.752 cjo=4e-12 m=0.4 vj=0.6 tt=20e-9 bv=100 ibv=1e-4
+.model zener d is=1e-15 bv=5.1 ibv=5e-3 nbv=1.2 tcv=-1e-3 rs=2 cjo=80e-12 trs=2e-3 trs2=1e-6
+.model zener1 d is=1e-15 bv=5.1 ibv=5e-3 nbv=1.2 tcv=-2e-4 tlev=1 cjo=80e-12 ikr=1e-3 rs=1
+.model everything d level=3 tlev=2 tlevc=0 is=2e-15 n=1.05 eg=1.17 xti=3.1 jsw=3e-14 ns=1.3 rs=3 trs=1e-3 cj=1e-12
++ vj=0.8 m=0.42 tm1=1e-4 tm2=-2e-7 fc=0.45 cjsw=5e-13 php=0.7 mjsw=0.3 fcs=0.6 tt=5e-9 ttt1=1e-3 ttt2=1e-6 bv=7
++ ibv=1e-3 nbv=1.1 tcv=1e-4 ikf=2e-3 ikr=1e-4 ikp=3e-3 isr=4e-12 nr=1.9 jtun=2e-13 jtunsw=1e-13 ntun=25 xtitun=2.5
++ keg=1.1 gap1=4.73e-4 gap2=636
+.model everything_else d level=3 tlev=2 tlevc=0 is=2e-15 n=1.05 eg=1.17 xti=3.1 jsw=3e-14 ns=1.3 rs=3 trs=1e-3 cj=1e-12
++ vj=0.8 m=0.42 tm1=1e-4 tm2=-2e-7 fc=0.45 cjsw=5e-13 php=0.7 mjsw=0.3 fcs=0.6 tt=5e-9 ttt1=1e-3 ttt2=1e-6 bv=7
++ ibv=1e-3 nbv=1.1 tcv=1e-4 ikf=2e-3 ikr=1e-4 ikp=3e-3 jtun=2e-13 jtunsw=1e-13 ntun=25 xtitun=2.5
++ keg=1.1 gap1=4.73e-4 gap2=636
+.model noisy d is=1e-14 rs=50 trs=1e-3 cjo=2e-12 tt=1e-9 kf=3e-15 af=1.2
+.model shape d level=3 is=1e-4 n=1.1 cj=1e-3 cjsw=1e-9 jsw=1e-10 xw=0.1e-6 lm=30e-6 wm=2e-6 xm=0.05e-6 xom=8000 lp=10e-6
++ wp=1e-6 xp=0.02e-6 xoi=4000 tnom=20
+d1 a k1 pw2nd_05v5 area=2 pj=6
+d2 a k2 pd2nw_05v5 area=0.5 pj=3 m=4
+d3 a k3 pw2nd_11v0_no_rs area=100 pj=40
+d4 a k4 plain
+d5 a k5 d1n4148 area=2 m=3
+d6 a k6 zener dtemp=10
+d7 a k7 zener1
+d8 a k8 everything area=2 pj=3 m=2
+d9 a k9 shape w=5e-6 l=20e-6
+d10 a k10 everything_else area=2 pj=3 m=2
+vs a 0 dc 0
+v1 k1 0 dc 0
+v2 k2 0 dc 0
+v3 k3 0 dc 0
+v4 k4 0 dc 0
+v5 k5 0 dc 0
+v6 k6 0 dc 0
+v7 k7 0 dc 0
+v8 k8 0 dc 0
+v9 k9 0 dc 0
+v10 k10 0 dc 0
+* small signals and noise
+vn n 0 dc 2 ac 1
+rn n out 1e4
+d11 out 0 noisy m=3
+.control
+set filetype=binary
+save v(a) i(v1) i(v2) i(v3) i(v4) i(v5) i(v6) i(v7) i(v8) i(v9) i(v10)
+save d1#internal d2#internal d5#internal d6#internal d7#internal d8#internal d10#internal
+save @d1[gd] @d1[cd] @d1[charge]
+save @d2[gd] @d2[cd] @d2[charge]
+save @d3[gd] @d3[cd] @d3[charge]
+save @d4[gd] @d4[cd] @d4[charge]
+save @d5[gd] @d5[cd] @d5[charge]
+save @d6[gd] @d6[cd] @d6[charge]
+save @d7[gd] @d7[cd] @d7[charge]
+save @d8[gd] @d8[cd] @d8[charge]
+save @d9[gd] @d9[cd] @d9[charge]
+save @d10[gd] @d10[cd] @d10[charge]
+foreach t -40 27 125
+  option temp=$t
+  dc vs -13.5 -1 0.5
+  write diode.raw all
+  set appendwrite
+  dc vs -0.95 1.15 0.05
+  write diode.raw all
+end
+option temp=30
+dc vs -12.5 -11 0.5
+write diode.raw all
+delete all
+save v(n) v(out) d11#internal i(vn) onoise_spectrum onoise_total
+foreach t -40 27 125
+  option temp=$t
+  op
+  write diode.raw all
+  ac dec 1 1 1e10
+  write diode.raw all
+  noise v(out) vn dec 1 1 1e10
+  setplot previous
+  write diode.raw all
+end
+quit
+.endc
+.end

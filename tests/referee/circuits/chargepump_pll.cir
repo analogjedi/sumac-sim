@@ -1,0 +1,27 @@
+* PLL charge pump with a passive loop filter, 1.8 V, 50 uA.
+* Every 10 ns the UP switch is on for 3 ns and the DOWN switch for 1 ns, so
+* each cycle leaves about 100 fC on the filter: the control voltage climbs.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+Vdd vdd 0 1.8
+* reference current and its mirrors
+Iref vdd nb 50u
+Xb1 nb nb 0 0 nfet w=4 l=0.5 copies=2
+Xb2 pb nb 0 0 nfet w=4 l=0.5 copies=2
+Xb3 pb pb vdd vdd pfet w=4 l=0.5 copies=6
+* up source and switch
+Xu1 us pb vdd vdd pfet w=4 l=0.5 copies=6
+Xu2 cp upb us vdd pfet w=4 l=0.15 copies=2
+* down switch and sink
+Xd1 cp dn ds 0 nfet w=4 l=0.15
+Xd2 ds nb 0 0 nfet w=4 l=0.5 copies=2
+Vupb upb 0 pulse(1.8 0 2n 100p 100p 3n 10n)
+Vdn dn 0 pulse(0 1.8 2n 100p 100p 1n 10n)
+* loop filter, started near mid-rail through a large resistor
+C1 cp 0 2p
+R2 cp vc 5k
+C2 vc 0 20p
+Vmid mid 0 0.8
+Rmid mid vc 10meg
+.tran 100p 200n
+.end

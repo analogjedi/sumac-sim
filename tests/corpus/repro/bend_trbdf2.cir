@@ -1,0 +1,13 @@
+a source without memory switches within a step of two stages
+* v(lo) = 0.75 (1 + tanh((v(ramp) - 0.239) / 0.007)) goes from 1.5 V to 0 V in 5 ns, twice in 500 ns. No charge
+* depends on it, so no estimate of an error from the charges shows it. An engine stepped over 26 edges: every
+* point is right to 0.1 uV, and the line between two of them wrong by 0.83 V.
+vramp ramp 0 pulse(1.5 0 0 249.5n 249.5n 0.5n 500n)
+vcmd cmd 0 0.23
+blo lo 0 v=0.75*(1+tanh((v(ramp)-v(cmd)-0.009)/0.007))
+vs s 0 pulse(0 1 10n 1n 1n 1u 2u)
+rs s a 0.03
+c1 a 0 470n
+.option method=trbdf2 reltol=1e-5 abstol=0.1p vntol=0.1u
+.tran 5n 4.2u 0 10n
+.end

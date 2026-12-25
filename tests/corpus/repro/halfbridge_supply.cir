@@ -1,0 +1,22 @@
+the charge a half bridge takes from its supply
+* In every period of 10 us the coil's current passes through the supply while the upper switch or its diode
+* conducts, and 100 pF are charged to 48 V. The integral of i(vdd) is that of i(vm) over that time.
+* An engine that let the current ring after the switch had closed, and drew a line from the spike in which the
+* 100 pF are charged to the end of a step a thousand times longer, reported 9 % more. ngspice 47: 0.07 %.
+Vdd vdd 0 48
+S1 vdd x gh 0 SW
+S2 x 0 gl 0 SW
+D1 x vdd DB
+D2 0 x DB
+L1 x o 100u
+Vm o o1 0
+R1 o1 0 4
+Vgh gh 0 pulse(0 5 0.1u 1e-08 1e-08 4u 10u)
+Vgl gl 0 pulse(0 5 4.319999999999999e-06 1e-08 1e-08 5.560000000000001e-06 10u)
+.model SW sw(vt=2.5 vh=0 ron=10m roff=1e9)
+.model DB D(is=1e-9 n=0.01)
+C1 x 0 100p
+.options reltol=0.001
+.tran 0.1u 300u
+.save v(x) i(vm) i(vdd)
+.end

@@ -1,0 +1,627 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Run with: python3 -m unittest discover -s python/tests
+(SUMAC_LIBRARY names the library if it is not in a usual place.)"""
+
+import cmath
+import math
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "examples"))
+
+import sumac  # noqa: E402
+
+R, C = 1e3, 1e-9
+
+
+def low_pass():
+    c = sumac.Circuit("low pass")
+    c.V("v1", "in", "0", dc=0.0, ac=1.0, pulse=(0, 1, 0, 1e-12, 1e-12, 1.0, 2.0))
+    c.R("R1", "in", "OUT", R)
+    c.C("c1", "out", "0", C)
+    return c
+
+
+class Running(unittest.TestCase):
+    def test_every_analysis_against_the_exact_solution(self):
+        c = low_pass()
+        c.option("reltol", 1e-5)
+        c.op()
+        c.ac("dec", 3, 1e3, 1e7)
+        c.tran(5e-8, 5e-6, max_step=2e-8)
+        c.dc("v1", 0.0, 1.0, 0.5)
+        result = c.run()
+        self.assertEqual([p.kind for p in result], ["op", "ac", "tran", "dc"])
+        self.assertEqual(result["op"]["out"][0], 0.0)
+
+        ac = result["ac"]
+        self.assertTrue(ac.complex)
+        for f, v in zip(ac.scale, ac["v(out)"]):
+            exact = 1 / (1 + 2j * math.pi * f * R * C)
+            self.assertLess(abs(v - exact), 1e-12)
+
+        tran = result["tran"]
+        time, out = tran["time"], tran["v(OUT)"]
+        self.assertEqual(len(time), tran.points)
+        self.assertEqual(tran.units["time"], "s")
+        for t, v in zip(time, out):
+            self.assertAlmostEqual(v, 1 - math.exp(-t / (R * C)) if t > 1e-12 else 0.0, delta=2e-3)
+        self.assertEqual(time[-1], 5e-6)
+
+        self.assertEqual(list(result["dc"].scale), [0.0, 0.5, 1.0])
+        self.assertEqual(list(result["dc"]["out"]), [0.0, 0.5, 1.0])
+        self.assertEqual(result.stats["unknowns"], 3)
+        self.assertEqual([a["type"] for a in result.stats["analyses"]], ["op", "ac", "tran", "dc"])
+
+    def test_plots_say_which_analysis_they_are_from(self):
+        c = low_pass()
+        c.tran(1e-7, 1e-6)
+        c.op()
+        c.noise("out", "v1", "dec", 3, 1e3, 1e6)
+        c.tran(1e-7, 2e-6)
+        result = c.run()
+        self.assertEqual([p.kind for p in result], ["tran", "op", "noise", "noise_total", "tran"])
+        self.assertEqual([p.analysis for p in result], [0, 1, 2, 2, 3])
+        self.assertEqual([p["time"][-1] for p in result if p.kind == "tran"], [1e-6, 2e-6])
+        # One that gives no plot is counted all the same.
+        c = sumac.loads("t\nv1 a 0 0 external\nr1 a 0 1k\n.tran 1n 1u\n.op\n.end\n")
+        with self.assertRaises(sumac.StateError) as caught:
+            c.run()
+        self.assertEqual([p.analysis for p in caught.exception.result], [1])
+
+    def test_nothing_computed_leaves_no_file(self):
+        flag = sumac.Cancel()
+        flag.request()
+        c = low_pass()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "out.raw")
+            with self.assertRaisesRegex(sumac.ArgumentError, "no analysis"):
+                c.run(raw=path)
+            self.assertEqual(os.listdir(folder), [])
+            c.op()
+            with self.assertRaises(sumac.Cancelled) as caught:
+                c.run(raw=path, cancel=flag)
+            self.assertEqual(os.listdir(folder), [])
+            with self.assertRaisesRegex(sumac.StateError, "no results"):
+                caught.exception.result.write_raw(path)
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_values_outlive_the_result_object(self):
+        c = low_pass()
+        c.dc("v1", 0.0, 2.0, 1.0)
+        values = c.run()["dc"]["in"]
+        for _ in range(3):
+            c.run()
+        self.assertEqual(list(values), [0.0, 1.0, 2.0])
+        with self.assertRaises((TypeError, ValueError)):
+            values[0] = 1.0
+
+    def test_noise_of_a_resistor(self):
+        c = sumac.Circuit()
+        c.V("v1", "a", "0", dc=0.0, ac=1.0)
+        c.R("r1", "a", "out", R)
+        c.R("r2", "out", "0", R)
+        c.noise("out", "v1", "lin", 3, 1e3, 3e3)
+        result = c.run()
+        density = math.sqrt(4 * 1.380649e-23 * 300.15 * R / 2)
+        for v in result["noise"]["onoise_spectrum"]:
+            self.assertAlmostEqual(v / density, 1.0, places=5)
+        self.assertAlmostEqual(result["noise"]["inoise_spectrum"][0] / (2 * density), 1.0, places=5)
+        total = result["noise_total"]["onoise_total"][0]
+        self.assertAlmostEqual(total / (density * math.sqrt(2e3)), 1.0, places=5)
+
+    def test_temperature_sweep_and_parameters_of_devices(self):
+        c = sumac.Circuit()
+        c.V("v1", "a", "0", dc=1.0)
+        c.R("r1", "a", "b", 1e3, tc1=1e-3)
+        c.R("r2", "b", "0", 1e3)
+        c.dc("temp", -23.0, 127.0, 50.0)
+        plot = c.run()["dc"]
+        self.assertEqual(plot.signals[0], "temp-sweep")
+        for t, v in zip(plot.scale, plot["b"]):
+            self.assertAlmostEqual(v, 1e3 / (1e3 + 1e3 * (1 + 1e-3 * (t - 27))), places=12)
+
+    def test_raw_file_while_running(self):
+        c = low_pass()
+        c.tran(1e-7, 2e-6)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "out.raw")
+            self.assertIsNone(c.run(raw=path, keep=False))
+            with open(path, "rb") as f:
+                header = f.read(600).decode("latin-1")
+            self.assertIn("Plotname: Transient Analysis", header)
+            self.assertIn("\tv(out)\tvoltage", header)
+            kept = c.run()
+            points = kept["tran"].points
+            self.assertIn(f"No. Points: {points} ", header)
+            kept.write_raw(path, ascii=True)
+            with open(path) as f:
+                self.assertIn("Values:", f.read())
+
+
+class Errors(unittest.TestCase):
+    def test_messages_name_the_culprit(self):
+        c = sumac.Circuit()
+        c.V("v1", "a", "0", dc=1.0)
+        with self.assertRaisesRegex(sumac.ArgumentError, "v1"):
+            c.V("v1", "a", "0", dc=1.0)
+        with self.assertRaisesRegex(sumac.ArgumentError, "v9"):
+            c.F("f1", "a", "0", "v9", 1.0)
+        with self.assertRaisesRegex(sumac.ArgumentError, "reltoll"):
+            c.option("reltoll", 1e-3)
+        with self.assertRaisesRegex(sumac.ArgumentError, "analysis"):
+            c.run()
+        c.R("r1", "a", "0", 1e3, bogus=1.0)
+        c.op()
+        with self.assertRaisesRegex(sumac.BuildError, "r1.*bogus"):
+            c.run()
+        c.param("w", 1.0)
+        with self.assertRaisesRegex(sumac.StateError, "'w'"):
+            c.run()
+
+    def test_a_failed_analysis_keeps_the_others(self):
+        c = sumac.Circuit()
+        c.V("v1", "a", "0", dc=1.0)
+        c.V("v2", "a", "0", dc=2.0)
+        c.op()
+        with self.assertRaises(sumac.SolveError) as caught:
+            c.run()
+        self.assertEqual(len(caught.exception.result), 0)
+        self.assertIn("error", caught.exception.result.stats["analyses"][0])
+
+
+class Mistakes(unittest.TestCase):
+    def test_negative_counts_do_not_wrap_around(self):
+        c = low_pass()
+        with self.assertRaises(ValueError):
+            c.ac("lin", -1, 1.0, 2.0)
+        with self.assertRaises(ValueError):
+            c.noise("out", "v1", "dec", -1, 1.0, 2.0)
+        with self.assertRaises(ValueError):
+            c.seed(-1)
+
+    def test_advancing_to_a_time_that_is_not_a_number(self):
+        sim = low_pass().simulation()
+        sim.start(1e-7, 1e-6)
+        with self.assertRaises(ValueError):
+            sim.advance(math.nan)
+
+    def test_an_internal_error_is_not_hidden_by_the_next_call(self):
+        c = low_pass()
+        real = c._handle.call
+
+        def broken(function, *args):
+            name = function.__name__
+            if name == "sumac_circuit_run":
+                raise sumac.InternalError("internal error: boom")
+            if name == "sumac_circuit_warning_count":
+                raise sumac.StateError("the handle can only be freed")
+            real(function, *args)
+
+        c._handle.call = broken
+        with self.assertRaisesRegex(sumac.InternalError, "boom"):
+            c.run()
+
+    def test_results_survive_a_raw_file_that_cannot_be_written(self):
+        try:
+            import resource
+        except ImportError:
+            self.skipTest("needs Unix file size limits")
+        c = low_pass()
+        c.tran(1e-9, 1e-5)
+        with tempfile.TemporaryDirectory() as folder:
+            old_limit = resource.getrlimit(resource.RLIMIT_FSIZE)
+            old_handler = signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (20000, old_limit[1]))
+            try:
+                with self.assertRaises(sumac.FileError) as caught:
+                    c.run(raw=os.path.join(folder, "full.raw"))
+            finally:
+                resource.setrlimit(resource.RLIMIT_FSIZE, old_limit)
+                signal.signal(signal.SIGXFSZ, old_handler)
+            with open(os.path.join(folder, "full.raw"), "rb") as f:
+                written = f.read()
+        self.assertIsNotNone(caught.exception.result)
+        # What is left on the disk is still a consistent raw file.
+        if written:
+            head, data = written.split(b"Binary:\n")
+            count = int(head.split(b"No. Points:")[1].split()[0])
+            self.assertEqual(len(data), 8 * count * len(caught.exception.result[0].signals))
+
+
+def endless():
+    """A run that would take hours."""
+    c = low_pass()
+    c.tran(1e-9, 1.0, max_step=1e-9)
+    return c
+
+
+def slow_start():
+    """A simulation whose operating point takes a while."""
+    ladder = ["ladder", "v1 n0 0 1"]
+    for k in range(20000):
+        ladder += [f"r{k} n{k} n{k + 1} 1", f"d{k} n{k + 1} 0 dm"]
+    ladder += ["r_out n20000 out 1", "r_end out 0 1k", ".model dm d is=1e-15", ".end"]
+    return sumac.loads("\n".join(ladder), threads=1).simulation()
+
+
+class Stopping(unittest.TestCase):
+    def check_partial(self, result):
+        self.assertTrue(result.cancelled)
+        plot = result["tran"]
+        self.assertGreater(plot.points, 1)
+        self.assertIn("cancelled at t = ", plot.error)
+        end = plot["time"][-1]
+        self.assertAlmostEqual(plot["out"][-1], 1 - math.exp(-end / (R * C)), delta=2e-3)
+
+    def test_cancel_from_another_thread_keeps_the_waveform(self):
+        c = endless()
+        cancel = sumac.Cancel()
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "out.raw")
+            threading.Timer(0.3, cancel.request).start()
+            with self.assertRaises(sumac.Cancelled) as caught:
+                c.run(raw=path, cancel=cancel)
+            with open(path, "rb") as f:
+                header = f.read(600).decode("latin-1")
+        self.check_partial(caught.exception.result)
+        self.assertIn("INCOMPLETE", header)
+        self.assertIn(f"No. Points: {caught.exception.result['tran'].points} ", header)
+        # The request stands until it is taken back.
+        self.assertTrue(cancel.requested)
+        with self.assertRaises(sumac.Cancelled) as caught:
+            c.run(cancel=cancel)
+        self.assertEqual(len(caught.exception.result), 0)
+        cancel.reset()
+        quick = low_pass()
+        quick.tran(1e-7, 2e-6)
+        self.assertFalse(quick.run(cancel=cancel).cancelled)
+
+    def test_progress_is_reported_where_the_run_was_called(self):
+        c = low_pass()
+        c.op()
+        c.tran(1e-7, 2e-6)
+        seen, threads = [], set()
+
+        def progress(p):
+            seen.append(p)
+            threads.add(threading.get_ident())
+            with self.assertRaises(sumac.StateError):
+                c.temp(30)
+
+        points = c.run(progress=progress, interval=0.0)["tran"].points
+        self.assertEqual(threads, {threading.get_ident()})
+        self.assertEqual((seen[-1].analysis, seen[-1].reached, seen[-1].end), (1, 2e-6, 2e-6))
+        self.assertLessEqual(points - 1, seen[-1].steps)
+        self.assertEqual(seen, sorted(seen))
+        c.temp(30)
+
+    def test_the_last_report_is_not_lost(self):
+        # The work ends while the report before its last one is being handed over.
+        from sumac._control import run_interruptible
+
+        class Handle:
+            def __init__(self):
+                self.waiting = set()
+
+        taken, seen = threading.Event(), []
+
+        def work(mailbox, stop):
+            mailbox.put("first")
+            taken.wait()
+            mailbox.put("last")
+
+        def progress(p):
+            seen.append(p)
+            taken.set()
+            time.sleep(0.05)  # the work has ended by now
+
+        self.assertEqual(run_interruptible(Handle(), None, work, progress), (None, None))
+        self.assertEqual(seen, ["first", "last"])
+
+    def test_a_run_from_its_own_callback_is_refused(self):
+        c = low_pass()
+        c.tran(1e-7, 2e-6)
+        seen = []
+
+        def progress(p):
+            seen.append(p)
+            with self.assertRaises(sumac.StateError):
+                c.run()
+            # Whatever was tried, the circuit stays out of reach until it has ended.
+            with self.assertRaises(sumac.StateError):
+                c.temp(30)
+
+        points = c.run(progress=progress, interval=0.0)["tran"].points
+        # Reports that come faster than they are taken are dropped, all but the
+        # last: how many arrive depends on the machine, that the last does not.
+        self.assertEqual(seen[-1].reached, seen[-1].end)
+        self.assertEqual(c.run()["tran"].points, points)
+
+    def test_an_exception_in_the_callback_stops_the_run(self):
+        def progress(p):
+            raise RuntimeError("enough")
+
+        with self.assertRaisesRegex(RuntimeError, "enough") as caught:
+            endless().run(progress=progress)
+        self.check_partial(caught.exception.result)
+
+    @unittest.skipIf(sys.platform == "win32", "sends a signal")
+    def test_control_c_needs_no_preparation(self):
+        # In a process of its own, as a user would have it.
+        program = """
+import sys, threading, os, signal
+# Unless the tests run in the background, where a shell has interrupts ignored.
+signal.signal(signal.SIGINT, signal.default_int_handler)
+sys.path[:0] = [%r, %r]
+import sumac, test_sumac
+threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+try:
+    test_sumac.endless().run()
+except KeyboardInterrupt as e:
+    assert e.result.cancelled and e.result["tran"].points > 1
+    print("stopped", e.result["tran"].points)
+sim = test_sumac.low_pass().simulation()
+threading.Timer(0.5, os.kill, (os.getpid(), signal.SIGINT)).start()
+sim.start(1e-9, 1.0, max_step=1e-9)
+try:
+    sim.advance(1.0)
+except KeyboardInterrupt:
+    t = sim.time
+    assert 0 < t < 1 and sim.advance(t + 1e-9) == t + 1e-9
+    print("stepping stopped")
+""" % (ROOT, os.path.dirname(os.path.abspath(__file__)))
+        done = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(done.stdout, "^stopped .*\nstepping stopped\n$")
+        self.assertEqual(done.stderr, "")
+
+    def test_nobody_but_the_caller_writes_the_flag_of_the_caller(self):
+        def quick(**how):
+            c = low_pass()
+            c.tran(1e-7, 2e-6)
+            return c.run(**how)
+
+        def raises(p):
+            raise KeyboardInterrupt
+
+        flag = sumac.Cancel()
+        with self.assertRaises(KeyboardInterrupt) as caught:
+            endless().run(cancel=flag, progress=raises, interval=0.0)
+        self.check_partial(caught.exception.result)
+        self.assertFalse(flag.requested)
+        self.assertEqual(len(quick(cancel=flag)), 1)
+
+        # Another run with the same flag goes on, and is stopped by the flag itself.
+        with self.assertRaises(sumac.Cancelled) as caught:
+            other = []
+
+            def progress(p):
+                if not other:
+                    with self.assertRaises(KeyboardInterrupt):
+                        endless().run(cancel=flag, progress=raises, interval=0.0)
+                    other.append(p)
+                elif p.steps > other[0].steps:
+                    flag.request()
+
+            endless().run(cancel=flag, progress=progress, interval=0.0)
+        self.check_partial(caught.exception.result)
+        self.assertTrue(flag.requested)
+        self.assertEqual(flag._watching, {})
+
+    def test_a_request_through_the_pointer_of_the_flag_stops_a_run(self):
+        # Code that holds only the pointer, a C library for instance, cannot
+        # call `request`.
+        from sumac._lib import lib
+
+        flag = sumac.Cancel()
+        late = threading.Timer(10.0, flag.request)  # a run that is not stopped must not hang the tests
+        late.start()
+        try:
+            threading.Timer(0.2, lib.sumac_cancel_request, (flag.pointer,)).start()
+            began = time.monotonic()
+            with self.assertRaises(sumac.Cancelled) as caught:
+                endless().run(cancel=flag)
+            self.assertLess(time.monotonic() - began, 5.0)
+        finally:
+            late.cancel()
+        self.check_partial(caught.exception.result)
+        self.assertTrue(flag.requested)
+        self.assertEqual(flag._watching, {})
+
+    @unittest.skipIf(sys.platform == "win32", "sends a signal")
+    def test_control_c_leaves_the_flag_of_a_simulation_alone(self):
+        sim = slow_start()
+        old = signal.signal(signal.SIGINT, signal.default_int_handler)
+        try:
+            timer = threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGINT))
+            timer.start()
+            with self.assertRaises(KeyboardInterrupt):
+                while True:
+                    sim.op()
+            timer.join()
+        finally:
+            signal.signal(signal.SIGINT, old)
+        self.assertFalse(sim.cancel.requested)
+        sim.op()
+
+        # And a request that was made is not taken back by it.
+        def handler(number, frame):
+            sim.cancel.request()
+            raise KeyboardInterrupt
+
+        old = signal.signal(signal.SIGINT, handler)
+        try:
+            timer = threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGINT))
+            timer.start()
+            with self.assertRaises(KeyboardInterrupt):
+                while True:
+                    sim.op()
+            timer.join()
+        finally:
+            signal.signal(signal.SIGINT, old)
+        self.assertTrue(sim.cancel.requested)
+        with self.assertRaises(sumac.Cancelled):
+            sim.op()
+        sim.cancel.reset()
+        sim.op()
+
+    @unittest.skipIf(sys.platform == "win32", "sends a signal")
+    def test_a_signal_handler_is_refused_at_once(self):
+        """While ``op`` runs elsewhere, the main thread waits; what its handlers do
+        must not wait for the end of that."""
+        sim = slow_start()
+        sim.op()
+        seen = []
+
+        def handler(number, frame):
+            for use in (sim.values, sim.proposed, lambda: sim["out"], sim.op):
+                began = time.monotonic()
+                try:
+                    use()
+                    outcome = None
+                except Exception as e:
+                    outcome = type(e)
+                seen.append((bool(sim._handle.waiting), outcome, time.monotonic() - began))
+
+        took = time.monotonic()
+        sim.op()
+        took = time.monotonic() - took
+        old = signal.signal(signal.SIGUSR1, handler)
+        try:
+            for _ in range(50):
+                timer = threading.Timer(took / 4, os.kill, (os.getpid(), signal.SIGUSR1))
+                timer.start()
+                sim.op()
+                timer.join()
+                if any(waiting for waiting, _, _ in seen):
+                    break
+                del seen[:]
+        finally:
+            signal.signal(signal.SIGUSR1, old)
+        self.assertEqual([outcome for _, outcome, _ in seen], [sumac.StateError] * 4)
+        self.assertLess(max(delay for _, _, delay in seen), took / 4)
+
+    def test_a_simulation_is_cancelled_and_goes_on(self):
+        def finish(interrupted):
+            sim = low_pass().simulation()
+            sim.start(step=1e-8, stop=2e-6)
+            sim.advance(1e-6)
+            if interrupted:
+                sim.cancel.request()
+                before = sim.time, sim["out"]
+                for use in (lambda: sim.advance(2e-6), lambda: sim.propose(2e-6)):
+                    with self.assertRaises(sumac.Cancelled):
+                        use()
+                self.assertEqual((sim.time, sim["out"]), before)
+                sim.cancel.reset()
+            sim.advance(2e-6)
+            return sim["out"]
+
+        self.assertEqual(finish(True), finish(False))
+        sim = low_pass().simulation()
+        sim.cancel.request()
+        with self.assertRaises(sumac.Cancelled):
+            sim.op()
+        with self.assertRaises(sumac.Cancelled):
+            sim.start(step=1e-8, stop=2e-6)
+        sim.cancel.reset()
+        sim.op()
+
+
+class Overwriting(unittest.TestCase):
+    def test_the_netlist_and_its_includes_are_never_written_to(self):
+        with tempfile.TemporaryDirectory() as folder:
+            deck, part, link = (os.path.join(folder, n) for n in ("deck.cir", "part.inc", "link.raw"))
+            texts = {deck: "t\n.include part.inc\nv1 a 0 1\n.op\n.end\n", part: "r1 a 0 1k\n"}
+            for path, text in texts.items():
+                with open(path, "w") as f:
+                    f.write(text)
+            os.symlink(part, link)
+            c = sumac.load(deck)
+            result = c.run(raw=os.path.join(folder, "fine.raw"))
+            dotted = os.path.join(folder, ".", "deck.cir")
+            for path in (deck, part, link, dotted):
+                for write in (lambda p: c.run(raw=p), result.write_raw):
+                    with self.assertRaisesRegex(sumac.ArgumentError, "not overwriting"):
+                        write(path)
+            for path, text in texts.items():
+                with open(path) as f:
+                    self.assertEqual(f.read(), text)
+
+
+class Stepping(unittest.TestCase):
+    def test_propose_interpolate_commit_and_drive(self):
+        c = low_pass()
+        sim = c.simulation()
+        with self.assertRaises(sumac.StateError):
+            sim.propose(1e-6)
+        with self.assertRaisesRegex(sumac.StateError, "control"):
+            sim.set("v1", 1.0, 1e-9)
+        sim.control("v1", 0.0)
+        sim.start(step=1e-8, stop=20e-6, max_step=2e-8)
+        with self.assertRaises(sumac.StateError):
+            sim.commit()
+        sim.advance(1e-6)
+        self.assertEqual(sim.time, 1e-6)
+        self.assertEqual(sim["out"], 0.0)
+        sim.set("v1", 1.0, ramp=1e-9)
+        t = sim.propose(5e-6)
+        self.assertGreater(t, 1e-6)
+        self.assertEqual(sim.time, 1e-6, "a proposal is not committed")
+        middle = sim.interpolate("out", 0.5 * (1e-6 + t))
+        self.assertTrue(0.0 <= middle <= sim.proposed()[1][sim.index("out")])
+        sim.commit()
+        sim.advance(3e-6)
+        # One time constant after the middle of the ramp, and another one.
+        self.assertAlmostEqual(sim["out"], 1 - math.exp(-(3e-6 - 1.0005e-6) / (R * C)), delta=2e-3)
+        self.assertAlmostEqual(sim["i(v1)"], -(1 - sim["out"]) / R, delta=1e-9)
+        sim.advance(1.0)
+        self.assertEqual(sim.time, 20e-6)
+        with self.assertRaisesRegex(sumac.StateError, "stop time"):
+            sim.propose(30e-6)
+        # Starting again begins afresh, from the value given to control.
+        sim.start(step=1e-8, stop=1e-6)
+        self.assertEqual((sim.time, sim["out"]), (0.0, 0.0))
+
+    def test_handles_work_from_several_threads(self):
+        failures = []
+
+        def work():
+            try:
+                for _ in range(20):
+                    c = low_pass()
+                    c.tran(1e-7, 2e-6)
+                    out = c.run()["tran"]["out"]
+                    assert 0.8 < out[-1] < 0.9, out[-1]
+            except Exception as e:  # reported below
+                failures.append(e)
+
+        threads = [threading.Thread(target=work) for _ in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(failures, [])
+
+
+class Examples(unittest.TestCase):
+    def test_closed_loop_regulates(self):
+        import closed_loop
+
+        voltage, _ = closed_loop.run(report=lambda line: None)
+        self.assertAlmostEqual(voltage, closed_loop.TARGET, delta=0.02)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,21 @@
+[package]
+name = "sumac-capi"
+description = "C interface to the Sumac simulator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+sumac = { path = "../sumac" }
+sumac-num = { path = "../sumac-num" }
+
+[dev-dependencies]
+sumac = { path = "../sumac" }

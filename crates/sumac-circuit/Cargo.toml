@@ -1,0 +1,13 @@
+[package]
+name = "sumac-circuit"
+description = "A flat, fully evaluated circuit: what every netlist front end produces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-expr = { path = "../sumac-expr" }

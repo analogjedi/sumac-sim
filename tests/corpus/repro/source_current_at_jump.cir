@@ -1,0 +1,11 @@
+the current of a source while another one jumps
+* 100 kV/s across 1 nF and 10 kilohm: i(v1) = -(0.1 mA + 10 A/s t) at every time.
+* B1 jumps at 4.9 us, and nothing connects the two. An engine had -49.9 uA in place of -149 uA there.
+V1 a 0 pwl(0 0 20u 2)
+C1 a 0 1n
+R1 a 0 10k
+B1 z 0 V = time > 4.9u ? 1 : 0
+Rz z 0 1k
+.tran 10n 10u
+.save i(v1) v(a) v(z)
+.end

@@ -1,0 +1,410 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* C interface to the Sumac circuit simulator.
+ *
+ * Link with libsumac_capi (shared or static). A static link also needs the
+ * system libraries the Rust standard library uses; on Linux add
+ * -lpthread -ldl -lm.
+ *
+ * Objects and ownership
+ *   sumac_circuit   a circuit and its settings: read from a netlist, or built
+ *                   element by element.
+ *   sumac_result    the results of one run. Independent of the circuit.
+ *   sumac_sim       a simulation stepped by hand. Independent of the circuit.
+ *   sumac_cancel    a flag that stops a run or a simulation from outside.
+ * Free each with its _free function; freeing NULL does nothing. Nor does freeing
+ * a circuit, result or simulation while a call on it is running, as from its
+ * progress callback: free it when that call has returned.
+ *
+ * Errors
+ *   Functions return SUMAC_OK or an error status. The message of the last
+ *   failed call on a handle is given by the handle's _error function and stays
+ *   valid until the next call on that handle. A null handle gives
+ *   SUMAC_ERR_ARGUMENT. After SUMAC_ERR_INTERNAL (a bug in the simulator) the
+ *   handle can only be freed; later calls return SUMAC_ERR_STATE.
+ *
+ * Threads
+ *   Different handles may be used from different threads at the same time. One
+ *   handle must be used by one thread at a time, but may be passed from thread
+ *   to thread. A call on a handle that is in use, from another thread, from a
+ *   signal handler or from the progress callback of its run, is refused with
+ *   SUMAC_ERR_STATE and does not disturb the call under way. Until that one
+ *   returns, _error says that the object is in use.
+ *   Arrays and strings obtained from a sumac_result may be read by any number
+ *   of threads until the result is freed. The simulator may start worker threads
+ *   of its own (option "threads"). sumac_cancel is the exception: all its
+ *   functions but _free may be called at any time from any thread.
+ *
+ * Strings are UTF-8 and end in a zero byte. Names of nodes and devices ignore
+ * case; a name with white space or control
+ * characters is refused when the circuit is used. All quantities are in SI
+ * units, temperatures in Celsius.
+ *
+ * Versioning
+ *   sumac_api_version() is major * 1000 + minor. A new major number may break
+ *   callers; a new minor number only adds. While the major number is 0, a new
+ *   minor number may also break callers.
+ */
+#ifndef SUMAC_H
+#define SUMAC_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SUMAC_API_VERSION_MAJOR 0
+#define SUMAC_API_VERSION_MINOR 3
+
+/* Status of a call. */
+#define SUMAC_OK 0
+#define SUMAC_ERR_ARGUMENT 1    /* a value that makes no sense */
+#define SUMAC_ERR_NETLIST 2     /* the netlist could not be read */
+#define SUMAC_ERR_BUILD 3       /* the circuit cannot be turned into equations */
+#define SUMAC_ERR_SOLVE 4       /* an analysis failed */
+#define SUMAC_ERR_IO 5          /* a file could not be read or written */
+#define SUMAC_ERR_STATE 6       /* the call is not allowed at this point */
+#define SUMAC_ERR_UNSUPPORTED 7 /* not done by the simulator yet */
+#define SUMAC_ERR_INTERNAL 8    /* a bug in the simulator */
+#define SUMAC_ERR_CANCELLED 9   /* stopped by sumac_cancel_request */
+
+typedef struct sumac_circuit sumac_circuit;
+typedef struct sumac_result sumac_result;
+typedef struct sumac_sim sumac_sim;
+typedef struct sumac_cancel sumac_cancel;
+
+uint32_t sumac_api_version(void);
+
+/* ---- Circuits ----------------------------------------------------------- */
+
+/* Rule that picks a transistor's model bin when it has several fingers. */
+#define SUMAC_BIN_PER_FINGER 0 /* as foundry kits expect (default) */
+#define SUMAC_BIN_TOTAL 1      /* as ngspice does unless told otherwise */
+
+/* Device kinds. Node order is that of SPICE; see sumac_circuit_add_device. */
+#define SUMAC_RESISTOR 0   /* p n; params r tc1 tc2 */
+#define SUMAC_CAPACITOR 1  /* p n; params c tc1 tc2 ic */
+#define SUMAC_INDUCTOR 2   /* p n; params l tc1 tc2 ic */
+#define SUMAC_MUTUAL 3     /* no nodes; two inductors as controls; param k */
+#define SUMAC_VSOURCE 4    /* p n */
+#define SUMAC_ISOURCE 5    /* p n; current flows from p through the source to n */
+#define SUMAC_VCVS 6       /* p n cp cn; param gain */
+#define SUMAC_VCCS 7       /* p n cp cn; param gain */
+#define SUMAC_CCCS 8       /* p n; a voltage source as control; param gain */
+#define SUMAC_CCVS 9       /* p n; a voltage source as control; param gain */
+#define SUMAC_DIODE 10     /* anode cathode */
+#define SUMAC_BJT 11       /* c b e [s] */
+#define SUMAC_MOSFET 12    /* d g s b */
+#define SUMAC_SWITCH 13    /* p n cp cn, or p n with a voltage source as control */
+
+#define SUMAC_MODEL_R 0
+#define SUMAC_MODEL_C 1
+#define SUMAC_MODEL_D 2
+#define SUMAC_MODEL_NPN 3
+#define SUMAC_MODEL_PNP 4
+#define SUMAC_MODEL_NMOS 5
+#define SUMAC_MODEL_PMOS 6
+#define SUMAC_MODEL_SW 7
+#define SUMAC_MODEL_CSW 8
+
+#define SUMAC_SWEEP_LINEAR 0 /* points in all */
+#define SUMAC_SWEEP_DECADE 1 /* points per factor of ten */
+#define SUMAC_SWEEP_OCTAVE 2 /* points per factor of two */
+
+#define SUMAC_RAW_BINARY 0
+#define SUMAC_RAW_ASCII 1
+
+/* Make an empty circuit. On an x86-64 processor without fused multiply-add and
+ * AVX2, and under an emulator that computes wrong numbers as Rosetta does, this
+ * gives SUMAC_ERR_UNSUPPORTED and a null pointer, for which sumac_circuit_error
+ * says why. */
+int sumac_circuit_create(sumac_circuit **out);
+void sumac_circuit_free(sumac_circuit *circuit);
+const char *sumac_circuit_error(const sumac_circuit *circuit);
+
+/* Reading a netlist. Set these before loading. */
+int sumac_circuit_set_bin_width(sumac_circuit *circuit, int bin_width);
+int sumac_circuit_add_include_dir(sumac_circuit *circuit, const char *dir);
+/* Load into an empty circuit. The elements of a loaded circuit cannot be
+ * edited, but its settings below can. */
+int sumac_circuit_load_file(sumac_circuit *circuit, const char *path);
+/* name is used in messages; relative includes are looked for in its folder. */
+int sumac_circuit_load_string(sumac_circuit *circuit, const char *netlist, const char *name);
+
+/* Settings, before or after loading. They override the netlist. */
+int sumac_circuit_set_temp(sumac_circuit *circuit, double celsius);
+int sumac_circuit_set_seed(sumac_circuit *circuit, uint64_t seed);
+/* A top-level netlist parameter. A circuit built by hand has none: it fails
+ * when the circuit is used. */
+int sumac_circuit_set_param(sumac_circuit *circuit, const char *name, double value);
+/* reltol vntol abstol chgtol gmin trtol tnom itl1 itl2 itl4 threads method
+ * (0 trapezoidal, 1 Gear), temp, seed. At most 256 threads. */
+int sumac_circuit_set_option(sumac_circuit *circuit, const char *name, double value);
+/* The program will drive this independent source. It starts at initial, or,
+ * if initial is NaN, at its DC value. */
+int sumac_circuit_source_external(sumac_circuit *circuit, const char *source, double initial);
+
+/* Building by hand. Node 0 is ground; the names "0" and "gnd" give it. */
+int sumac_circuit_set_title(sumac_circuit *circuit, const char *title);
+int sumac_circuit_node(sumac_circuit *circuit, const char *name, uint32_t *node);
+int sumac_circuit_add_model(sumac_circuit *circuit, const char *name, int model_type, uint32_t *model);
+int sumac_circuit_model_param(sumac_circuit *circuit, uint32_t model, const char *name, double value);
+int sumac_circuit_add_device(sumac_circuit *circuit, const char *name, int device_type,
+                             const uint32_t *nodes, size_t n_nodes, uint32_t *device);
+/* Parameters a device does not know are reported when the circuit is used. */
+int sumac_circuit_device_param(sumac_circuit *circuit, uint32_t device, const char *name, double value);
+int sumac_circuit_device_model(sumac_circuit *circuit, uint32_t device, uint32_t model);
+int sumac_circuit_device_control(sumac_circuit *circuit, uint32_t device, uint32_t control);
+/* Works for a circuit read from a netlist too. */
+int sumac_circuit_find_device(sumac_circuit *circuit, const char *name, uint32_t *device);
+
+/* Values of independent sources. A waveform replaces the DC value by its own
+ * value at time 0; set the DC value afterwards to have both. */
+int sumac_circuit_source_dc(sumac_circuit *circuit, uint32_t device, double value);
+int sumac_circuit_source_ac(sumac_circuit *circuit, uint32_t device, double magnitude, double phase_deg);
+/* cycles 0 repeats for ever. */
+int sumac_circuit_source_pulse(sumac_circuit *circuit, uint32_t device, double v1, double v2,
+                               double delay, double rise, double fall, double width,
+                               double period, double cycles);
+int sumac_circuit_source_sin(sumac_circuit *circuit, uint32_t device, double offset,
+                             double amplitude, double frequency, double delay,
+                             double damping, double phase_deg);
+int sumac_circuit_source_exp(sumac_circuit *circuit, uint32_t device, double v1, double v2,
+                             double rise_delay, double rise_tau, double fall_delay,
+                             double fall_tau);
+int sumac_circuit_source_pwl(sumac_circuit *circuit, uint32_t device, const double *times,
+                             const double *values, size_t n, double delay);
+
+/* Initial conditions (.ic) and starting guesses (.nodeset). */
+int sumac_circuit_set_ic(sumac_circuit *circuit, uint32_t node, double volts);
+int sumac_circuit_set_nodeset(sumac_circuit *circuit, uint32_t node, double volts);
+
+/* Analyses of a circuit built by hand, run in the order added. */
+int sumac_circuit_add_op(sumac_circuit *circuit);
+/* Sweep n things, the first fastest. A target is the name of an independent
+ * source, or "temp". */
+int sumac_circuit_add_dc(sumac_circuit *circuit, size_t n, const char *const *targets,
+                         const double *start, const double *stop, const double *step);
+int sumac_circuit_add_ac(sumac_circuit *circuit, int scale, size_t points, double start, double stop);
+/* Noise at v(output) - v(reference), also referred to the independent source
+ * input. Gives two plots, as ngspice: densities per square root of a hertz
+ * over frequency, then the totals over the whole range as RMS values. */
+int sumac_circuit_add_noise(sumac_circuit *circuit, uint32_t output, uint32_t reference,
+                            const char *input, int scale, size_t points, double start, double stop);
+/* max_step 0 means the default. Nothing before start is recorded. */
+int sumac_circuit_add_tran(sumac_circuit *circuit, double step, double stop, double start,
+                           double max_step, int uic);
+/* "all", "v(node)" or "i(device)". Without any, everything is recorded. */
+int sumac_circuit_save(sumac_circuit *circuit, const char *what);
+
+/* Warnings of the last run. The strings live until the next run. */
+int sumac_circuit_warning_count(sumac_circuit *circuit, size_t *count);
+int sumac_circuit_warning(sumac_circuit *circuit, size_t index, const char **warning);
+
+/* Run every analysis of the circuit.
+ *
+ * If raw_path is not NULL, a SPICE3 raw file is written there while running.
+ * The file is made, or an older one replaced, only once there is something to
+ * write. A run that is refused (*result is NULL) leaves no file and does not
+ * touch an older one. One that ran and has no plot leaves none, not even an older
+ * one, whose results would look like its own. The point count in the file is kept up to date, so that a killed run can still
+ * be read by ngspice. The Date line of a plot ends in "INCOMPLETE: stopped
+ * before the end of the analysis" until the analysis has succeeded. The
+ * netlist and the files it includes are never overwritten: raw_path leading to
+ * one of them, under whatever name, is SUMAC_ERR_ARGUMENT.
+ * If result is not NULL, the results are also kept in memory and *result is
+ * set; pass NULL with a raw_path for runs too large to keep.
+ *
+ * If an analysis fails, the others still run, the call returns the status of
+ * the first failure and *result is still set: ask each plot whether it is
+ * complete. An analysis that fails before producing data has no plot; its
+ * error is in the statistics. If nothing could be run, *result is NULL. */
+int sumac_circuit_run(sumac_circuit *circuit, const char *raw_path, int format, sumac_result **result);
+
+/* ---- Watching and stopping ---------------------------------------------- */
+
+/* One flag may serve any number of runs and simulations. They keep what they
+ * need of it, so it may be freed while they are in use, but not while another
+ * thread or a signal handler may still call a function on it. The library only
+ * reads the flag: nothing but your calls of _request and _reset changes it. */
+int sumac_cancel_create(sumac_cancel **cancel);
+void sumac_cancel_free(sumac_cancel *cancel);
+/* Ask everything that uses the flag to stop. Only stores to an atomic
+ * variable: safe from any thread and from a signal handler. It takes effect
+ * before the next Newton iteration, time step, frequency or sweep point, and
+ * stands until it is reset: a run started before that ends at once. */
+void sumac_cancel_request(const sumac_cancel *cancel);
+void sumac_cancel_reset(const sumac_cancel *cancel);
+/* 1 or 0. */
+int sumac_cancel_requested(const sumac_cancel *cancel);
+
+/* How far a run has come. analysis is its position in the circuit's list,
+ * steps the number of time steps taken. reached is the simulated time and end
+ * the stop time; in other analyses both count points, as steps does.
+ *
+ * It is called on the thread that called sumac_circuit_run, which waits for
+ * it. It may call the sumac_cancel functions, and any function on other
+ * handles. The circuit that is running refuses every call with
+ * SUMAC_ERR_STATE. The callback must return normally: no longjmp and no C++
+ * exception. To stop the run, call sumac_cancel_request. */
+typedef void (*sumac_progress)(void *user, size_t analysis, double reached, double end, uint64_t steps);
+
+/* Settings for later calls of sumac_circuit_run.
+ *
+ * Let the flag stop them. NULL detaches the circuit from its flag. A cancelled
+ * run returns SUMAC_ERR_CANCELLED. *result is set, and holds the waveform up
+ * to the last accepted point; the error of that plot says where it was
+ * cancelled. The raw file is valid and its last plot marked as incomplete.
+ * Analyses that had not begun have no plot. If none had, there is no raw file. */
+int sumac_circuit_set_cancel(sumac_circuit *circuit, const sumac_cancel *cancel);
+/* Call progress after a step or point when `interval` seconds (0 or more) have
+ * passed since the last call, and at the end of every analysis that succeeds.
+ * user is handed to it. NULL as progress ends the reports. */
+int sumac_circuit_set_progress(sumac_circuit *circuit, sumac_progress progress, void *user,
+                               double interval);
+/* 1 if the run was cancelled, 0 if not. */
+int sumac_result_cancelled(sumac_result *result, int *cancelled);
+/* Let the flag stop sumac_sim_op, _start and _propose, which then return
+ * SUMAC_ERR_CANCELLED. NULL detaches the simulation from its flag. A cancelled
+ * proposal leaves the committed time and values as they were; reset the flag
+ * and propose again to go on. */
+int sumac_sim_set_cancel(sumac_sim *sim, const sumac_cancel *cancel);
+
+/* ---- Results ------------------------------------------------------------ */
+
+/* A result holds plots, one per analysis (two for noise; none for an analysis
+ * that failed before its first point). They come in the order of the analysis
+ * cards of the netlist, or of the sumac_circuit_add_ calls, so plot 0 may be
+ * anything: find a plot by its name. Two analyses of one kind give two plots
+ * with one name; sumac_result_plot_analysis tells them apart.
+ *
+ * A plot holds signals, all with the same number of points. Except for an
+ * operating point and integrated noise, signal 0 is the independent variable.
+ * Signal names are those of ngspice: v(out), i(v1), time, frequency. */
+void sumac_result_free(sumac_result *result);
+const char *sumac_result_error(const sumac_result *result);
+int sumac_result_plot_count(sumac_result *result, size_t *count);
+/* "Operating Point", "DC transfer characteristic", "AC Analysis",
+ * "Transient Analysis", "Noise Spectral Density Curves", "Integrated Noise". */
+int sumac_result_plot_name(sumac_result *result, size_t plot, const char **name);
+/* The analysis the plot is from: its position among the analysis cards, counted
+ * from 0, as in sumac_progress and in the list "analyses" of the statistics. */
+int sumac_result_plot_analysis(sumac_result *result, size_t plot, size_t *analysis);
+/* The empty string if the plot is complete. */
+int sumac_result_plot_error(sumac_result *result, size_t plot, const char **error);
+int sumac_result_plot_shape(sumac_result *result, size_t plot, size_t *signals, size_t *points,
+                            int *is_complex);
+/* unit is "V", "A", "s", "Hz", "degC", "V/sqrt(Hz)", "A/sqrt(Hz)" or "". */
+int sumac_result_signal(sumac_result *result, size_t plot, size_t signal, const char **name,
+                        const char **unit);
+int sumac_result_find(sumac_result *result, size_t plot, const char *name, size_t *signal);
+/* The signal's values, not copied: points doubles, or 2 * points alternating
+ * real and imaginary parts for a complex plot. Lives as long as the result. */
+int sumac_result_data(sumac_result *result, size_t plot, size_t signal, const double **data);
+/* Sizes, times and work done, as JSON. */
+int sumac_result_stats_json(sumac_result *result, const char **json);
+/* Plots that are not complete are marked as in sumac_circuit_run, and the
+ * files the circuit was read from are not overwritten either. A result without
+ * plots is not written: SUMAC_ERR_STATE, and no file. */
+int sumac_result_write_raw(sumac_result *result, const char *path, int format);
+
+/* ---- Stepping by hand --------------------------------------------------- */
+
+/* A transient step is first proposed: solved, but not yet part of the result.
+ * The caller may look at it, propose a shorter one instead, or commit it.
+ * Committed time never goes back, so anything that cannot rewind (a digital
+ * simulator, a controller) must only be told about committed time.
+ *
+ *     sumac_sim_control(sim, "v1", 0.0);
+ *     sumac_sim_start(sim, 1e-6, 1e-3, 0.0, 0);
+ *     while (t < 1e-3) {
+ *         sumac_sim_propose(sim, next_event, &t);
+ *         ... look with sumac_sim_interpolate; propose less if needed ...
+ *         sumac_sim_commit(sim, 0);
+ *         sumac_sim_set_source(sim, "v1", new_value, ramp);
+ *     }
+ *
+ * Signals are numbered like the unknowns: 0 is ground, then the nodes, then
+ * internal nodes and branch currents. Errors of sumac_sim_create are reported
+ * on the circuit. */
+int sumac_sim_create(sumac_circuit *circuit, sumac_sim **sim);
+void sumac_sim_free(sumac_sim *sim);
+const char *sumac_sim_error(const sumac_sim *sim);
+
+int sumac_sim_signal_count(sumac_sim *sim, size_t *count);
+/* The name lives as long as the simulation. */
+int sumac_sim_signal_name(sumac_sim *sim, size_t signal, const char **name);
+int sumac_sim_signal_index(sumac_sim *sim, const char *name, size_t *signal);
+
+/* Solve the operating point. Ends a transient analysis. */
+int sumac_sim_op(sumac_sim *sim);
+/* Start a transient analysis at time 0, afresh each time. step is the interval
+ * of interest, as in .tran; max_step 0 means the default. */
+int sumac_sim_start(sumac_sim *sim, double step, double stop, double max_step, int uic);
+int sumac_sim_time(sumac_sim *sim, double *time);
+
+/* All signals at the committed time, or at the operating point. Not copied:
+ * valid until the next call that changes the simulation (op, start, propose,
+ * commit, control, set_source). */
+int sumac_sim_values(sumac_sim *sim, const double **values, size_t *count);
+int sumac_sim_value(sumac_sim *sim, size_t signal, double *value);
+
+/* Solve a step ending at limit or earlier, never past the stop time. Replaces
+ * an earlier proposal. *time is where it ends. */
+int sumac_sim_propose(sumac_sim *sim, double limit, double *time);
+/* End of the proposed step and all signals there; valid as for values. */
+int sumac_sim_proposed_values(sumac_sim *sim, double *time, const double **values, size_t *count);
+/* A signal at a time between the committed time and the proposed one. */
+int sumac_sim_interpolate(sumac_sim *sim, size_t signal, double time, double *value);
+/* Make the proposed step final. corner: something outside the circuit changes
+ * abruptly at its end. */
+int sumac_sim_commit(sumac_sim *sim, int corner);
+
+/* Take control of an independent source, before the transient analysis starts
+ * or after it has reached its stop time. initial NaN means its DC value. */
+int sumac_sim_control(sumac_sim *sim, const char *source, double initial);
+/* Move a controlled source to value along a ramp of `ramp` seconds (> 0 and
+ * finite) that starts at the committed time. Discards a proposed step. Before a
+ * transient analysis, value is where the source starts at the next operating
+ * point or start, and ramp is not used but still has to be finite. A later start begins from the values that were
+ * given this way or to sumac_sim_control, not from those set while running. */
+int sumac_sim_set_source(sumac_sim *sim, const char *source, double value, double ramp);
+
+/* The same for n sources that begin to move at the same moment. Better than one
+ * call for each: the simulator restarts once. A source may be given only once.
+ * If one is refused, none moves. */
+int sumac_sim_set_sources(sumac_sim *sim, size_t n, const char *const *sources, const double *values,
+                          const double *ramps);
+
+/* What the netlist leaves to the program. A source written
+ *     vname p n [value] external
+ * takes its values from the program that steps the simulation, as in the shared
+ * library of ngspice. It is under control from the start, at its value or 0; no
+ * call of sumac_sim_control is needed. sumac_circuit_run refuses a transient
+ * analysis with such a source unless sumac_circuit_source_external has given
+ * it a value to hold. The names live as long as the simulation. */
+int sumac_sim_external_count(sumac_sim *sim, size_t *count);
+int sumac_sim_external(sumac_sim *sim, size_t index, const char **name, double *initial);
+/* The transient analyses (.tran) the netlist asks for, to be handed to
+ * sumac_sim_start. max_step is 0 if none is given. Stepping by hand always
+ * begins at time 0; what comes before start is not meant to be recorded. */
+int sumac_sim_tran_count(sumac_sim *sim, size_t *count);
+int sumac_sim_tran(sumac_sim *sim, size_t index, double *step, double *stop, double *start, double *max_step, int *uic);
+/* Warnings about the netlist. The strings live as long as the simulation. */
+int sumac_sim_warning_count(sumac_sim *sim, size_t *count);
+int sumac_sim_warning(sumac_sim *sim, size_t index, const char **warning);
+
+/* Work done since the last start or operating point. evaluations counts every
+ * evaluation of all devices, with or without derivatives. */
+int sumac_sim_counts(sumac_sim *sim, uint64_t *accepted, uint64_t *rejected, uint64_t *diverged,
+                     uint64_t *evaluations);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SUMAC_H */

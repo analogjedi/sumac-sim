@@ -1,0 +1,37 @@
+sumac-netlist is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). It reads netlists as
+ngspice does, and its tests hold data that come from others:
+
+  NOTICE          this file: what the reader follows, and the reference data
+                  of the tests
+  LICENSE-SKY130  the test data that come from the SkyWater SKY130 process
+                  design kit
+
+What the reader follows
+
+The rules by which this crate reads a netlist (lines and comments, numbers and
+their suffixes, expressions and functions, parameters and their scope,
+subcircuits, model cards and their bins, options) are those of ngspice 47
+(https://ngspice.sourceforge.io) in the mode that the SKY130 kit asks for
+(ngbehavior=hsa). They were found by running ngspice and by reading its source:
+src/frontend/inpcom.c, inp.c and subckt.c, src/frontend/numparam/xpressn.c,
+and files in src/spicelib/parser and src/spicelib/devices. The documents
+docs/spec/sky130-dialect.md and docs/spec/ngspice-numerics.md of the Sumac
+repository state each rule with the place in ngspice where it was read.
+
+The code of this crate was written for Sumac. When this notice was written
+its source files were compared with the source of ngspice 47: the runs of six
+words that both have are runs of digits and single letters and a few everyday
+phrases, and no function of src/frontend/numparam has its name here, apart
+from words of the netlist language itself (agauss, gauss, aunif, unif, limit,
+ternary_fcn) and the words formula, keyword and message.
+
+ngspice says in its file COPYING that its licence is the "Modified BSD"
+licence for all files except those it lists; among the listed ones are the
+files in src/frontend/numparam, "LGPLv2 or newer".
+
+Reference data of the tests
+
+tests/data/behavior.golden and tests/data/expressions.golden hold values that
+ngspice 47 computed for the expressions in them; each says so at its head. The
+files tests/data/sky130_* are described in LICENSE-SKY130.

@@ -1,0 +1,41 @@
+* Switches whose control wanders in and out of the hysteresis band.
+* Recreate switch.raw with   ngspice -b switch.cir
+.options reltol=1e-6 abstol=1e-15
+.model plain sw vt=0.5 ron=10 roff=1e6
+.model wide sw vt=0.5 vh=0.2 ron=10 roff=1e6
+.model toggle sw vt=0.5 vh=-0.2 ron=10 roff=1e6
+.model iplain csw it=5e-4 ron=10 roff=1e6
+.model iwide csw it=5e-4 ih=2e-4 ron=10 roff=1e6
+.model itoggle csw it=5e-4 ih=-2e-4 ron=10 roff=1e6
+va a 0 dc 1
+vs sense 0 dc 0
+bc c 0 v=0.5+0.35*sin(6283*time)+0.25*sin(14451*time+0.3)
+bi 0 sense i=1e-3*v(c)
+s1 a o1 c 0 plain
+s2 a o2 c 0 wide
+s3 a o3 c 0 wide on
+s4 a o4 c 0 toggle
+s5 a o5 c 0 toggle on
+s6 a o6 c 0 toggle off
+w7 a o7 vs iplain
+w8 a o8 vs iwide
+w9 a o9 vs iwide on
+w10 a o10 vs itoggle
+r1 o1 0 1e3
+r2 o2 0 1e3
+r3 o3 0 1e3
+r4 o4 0 1e3
+r5 o5 0 1e3
+r6 o6 0 1e3
+r7 o7 0 1e3
+r8 o8 0 1e3
+r9 o9 0 1e3
+r10 o10 0 1e3
+.control
+set filetype=binary
+save v(a) v(c) v(sense) i(vs) v(o1) v(o2) v(o3) v(o4) v(o5) v(o6) v(o7) v(o8) v(o9) v(o10)
+tran 5e-5 5e-3
+write switch.raw all
+quit
+.endc
+.end

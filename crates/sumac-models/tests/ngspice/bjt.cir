@@ -1,0 +1,159 @@
+* Bipolar transistors along a path that winds through all regions of operation.
+* Emitters are grounded. A second circuit further down is an amplifier for
+* small signals and noise. Recreate bjt.raw with   ngspice -b bjt.cir
+.options reltol=1e-12 vntol=1e-14 abstol=1e-16 gmin=1e-15 itl2=500 itl1=500
+* SKY130 cards, typical corner, without the names ngspice does not know
+* The cards from here to the next comment come from the SkyWater SKY130
+* process design kit:
+*   Copyright 2020 The SkyWater PDK Authors
+*   Licensed under the Apache License, Version 2.0; a copy is in the file
+*   LICENSE-SKY130 of this crate.
+* Changes: expressions were evaluated for the typical corner, so that every
+* parameter is a plain number, the cards were given short names, and
+* parameter names that ngspice does not know were left out.
+.model npn_1x1 npn level=1 tref=30 cjc=1.73302e-14 cje=5.4899e-15 cjs=3.03477e-14 fc=0.5 mjc=0.33982 mje=0.44
++ mjs=0.49 vjc=0.58758 vje=0.729 vjs=0.5348 xcjc=1 itf=0.0066 ptf=20 tf=9.24041e-11 tr=0 vtf=0.7 xtf=1.1 af=1.523963
++ kf=6.1811298e-11 is=4.007426192e-18 subs=1 rb=602.54 re=30 irb=7.4e+20 rc=320.4 rbm=0 bf=38.6911928 nf=1.0394
++ vaf=100 ikf=0.00083757 ise=3.2947e-16 ne=1.792 ns=1 br=1 ibc=0 iss=0 nr=0.8976 var=0 ikr=3.679e-07 nkf=0.5 isc=0
++ nc=2 xtb=0 xti=1.0713 eg=1.188 tlev=0 tlevc=0 tnf1=4.208e-05 tnr1=-0.0011234 tbf1=0.00776 tikf1=-0.0074
++ tis2=4e-12 tnf2=-3.372e-07 tnr2=-2.274e-06 tbf2=6.48e-06 tikf2=4e-05
+.model npn_1x2 npn level=1 tref=30 cjc=1.60339e-14 cje=1.030981e-14 cjs=3.05951e-14 fc=0.5 mjc=0.33982 mje=0.44
++ mjs=0.49 vjc=0.58758 vje=0.729 vjs=0.5348 xcjc=1 itf=0.0096 ptf=20 tf=1.084041e-10 tr=0 vtf=0.5 xtf=2.9 af=1.595
++ kf=3.5568689e-11 is=7.1e-18 subs=1 rb=885.61 re=15 irb=4.424e-05 rc=61.677 rbm=256.08 bf=37 nf=1.0405
++ vaf=100 ikf=0.0011462 ise=5.77e-16 ne=1.7924 ns=1 br=1 ibc=0 iss=0 nr=0.96012 var=0 ikr=4.032e-08 nkf=0.5
++ isc=0 xtb=0 xti=1.0713 eg=1.188 tnf1=4.208e-05 tnr1=-0.000522 tbf1=0.00776 tikf1=-0.0074
++ tis2=4e-12 tnf2=-3.372e-07 tnr2=1.8e-06 tbf2=6.48e-06 tikf2=4e-05
+.model npn_11v0 npn level=1 tref=30 cjc=1.60339e-14 cje=1.030981e-14 cjs=3.05951e-14 fc=0.5 mjc=0.33982 mje=0.44
++ mjs=0.49 vjc=0.58758 vje=0.729 vjs=0.5348 xcjc=1 itf=0.0096 ptf=20 tf=1.084e-10 tr=0 vtf=0.5 xtf=2.9 af=1.9 kf=5e-10
++ is=1.1082e-17 rb=1400 re=85 irb=4.424e-05 rc=1 rbm=400.07 bf=141.286 nf=1.0262306 vaf=100 ikf=0.00046731
++ ise=5.3935e-16 ne=1.7527 ns=1 br=100 iss=0 nr=1.0262306 var=0 ikr=0.00046731 nkf=0.31875 isc=0 nc=2 xtb=0 xti=2.7498
++ eg=1.1714 tnf1=4.208e-05 tnr1=-0.000522 tbf1=0.0074942 tikf1=-0.012219846 trb1=-0.0029419354 trc1=3.7260032e-05
++ tre1=0.005 trm1=0.004459028 tis2=4e-12 tnf2=-3.372e-07 tnr2=1.8e-06 tbf2=7.633e-06 tikf2=9.3646292e-05
++ trb2=3.4143764e-05 trc2=3.0650517e-07 trm2=-4.9458296e-05
+.model pnp_3p4 pnp level=1 tref=30 subs=1 cjc=1.448692679e-14 cje=9.9072124e-15 cjs=0 fc=0.5 mjc=0.24 mje=0.3
++ mjs=0.24 vjc=0.54 vje=0.74 vjs=0.54 xcjc=1 ptf=0 tf=6.15385e-10 tr=5e-08 vtf=1e-12 xtf=0 af=1.3018 kf=4.9435066e-11
++ is=7.1517474e-18 rb=73.32 re=5.3848 irb=0.0002 rc=100 rbm=25.19 bf=18.7414664 nf=1.0009 vaf=111.6 ikf=0.00038589
++ ise=7.68095e-16 ne=1.64 ns=1 br=0.2675 iss=0 nr=1 var=4.3 ikr=0.0043 nkf=0.426 isc=1.9855e-15 nc=1 xtb=1.692
++ xti=5 eg=1.125 tnf1=5.972e-06 tikf1=-0.002456 tnf2=-3e-08
+.model pnp_0p68 pnp level=1 tref=30 subs=1 cjc=6.255e-15 cje=6.113e-16 cjs=0 fc=0.5 mjc=0.24 mje=0.3 mjs=0.24
++ vjc=0.54 vje=0.74 vjs=0.54 xcjc=1 ptf=0 tf=6.15385e-10 tr=5e-08 vtf=1e-12 xtf=0 af=1.60722 kf=4.9435066e-11
++ is=1.399563e-18 rb=316.21 re=219 irb=0.027411 rc=531 rbm=243.58 bf=18.412299 nf=1.028 vaf=152.06 ikf=3.3057e-05
++ ise=9.4936e-17 ne=1.6444 ns=1 br=0.2675 iss=0 nr=1 var=4.3 ikr=0.00043 nkf=0.5 isc=1.2e-15 nc=1.003 xtb=2.2132
++ xti=1.1 eg=1.2 tikf1=-0.0037823 tnf1=1.972e-06 tnf2=-8.8e-07
+* textbook cards
+.model plain npn
+.model tlev1 npn kf=1e-14 af=1.2 is=2e-15 ibe=2e-15 ibc=3e-15 nf=1.02 nr=1.03 bf=120 br=4 vaf=60 var=9 ikf=0.03 ikr=0.01 ise=8e-14 ne=1.7
++ isc=5e-13 nc=1.9 iss=1e-16 ns=1.1 rb=80 rbm=10 irb=2e-4 rc=4 re=0.7 cje=9e-13 vje=0.8 mje=0.4 cjc=6e-13 vjc=0.65
++ mjc=0.35 xcjc=0.4 cjs=1.2e-12 vjs=0.6 mjs=0.3 fc=0.6 tf=3e-10 xtf=2 vtf=4 itf=0.05 tr=4e-9 tnom=25 tlev=1 tlevc=1
++ xtb=0.004 cte=1e-3 ctc=8e-4 cts=6e-4 tvje=2e-3 tvjc=1.8e-3 tvjs=1.6e-3 tvaf1=1e-3 tvaf2=1e-6 tvar1=5e-4 tvar2=-1e-6
++ tikf1=-2e-3 tikf2=3e-6 tikr1=1e-3 tikr2=2e-6 tirb1=1e-3 tirb2=1e-6 trb1=2e-3 trb2=1e-6 trm1=1e-3 trm2=3e-6 trc1=1e-3
++ trc2=1e-6 tre1=3e-4 tre2=1e-6 tnf1=1e-5 tnf2=1e-8 tnr1=2e-5 tnr2=1e-8 tne1=3e-5 tne2=2e-8 tnc1=1e-5 tnc2=3e-8
++ tns1=2e-5 tns2=2e-8 titf1=1e-3 titf2=1e-6 ttf1=2e-3 ttf2=1e-6 ttr1=1e-3 ttr2=2e-6 tmje1=1e-4 tmje2=1e-7 tmjc1=2e-4
++ tmjc2=1e-7 tmjs1=3e-4 tmjs2=2e-7
+.model tlev3 pnp kf=3e-15 is=1e-15 ibe=1.5e-15 ibc=1e-15 bf=50 br=3 nk=0.6 vaf=30 ikf=2e-3 c2=1e-14 c4=500 ne=1.6 nc=1.8 iss=2e-16
++ rb=200 cje=3e-13 cjc=4e-13 xcjc=0.7 cjs=5e-13 mjs=0.4 tf=2e-9 xtf=1 tr=1e-7 tlev=3 tis1=-1e-3 tis2=2e-6
++ tise1=-8e-4 tise2=1e-6 tisc1=-9e-4 tisc2=1e-6 tiss1=-1e-3 tiss2=2e-6 tbr1=1e-3 tbf1=5e-3 tbf2=1e-6
+q1 c1 b1 0 s1 npn_1x1
+q2 c2 b2 0 s2 npn_1x2 m=3
+q3 c3 b3 0 s3 npn_11v0
+q4 c4 b4 0 c4 pnp_3p4 m=8
+q5 c5 b5 0 s5 pnp_0p68
+q6 c6 b6 0 s6 plain area=2
+q7 c7 b7 0 s7 tlev1 area=2 areab=3 areac=4 m=2
+q8 c8 b8 0 s8 tlev3 area=2 areab=3 areac=5 dtemp=3
+vx x 0 dc 0
+bb b0 0 v=0.35+0.6*sin(2.4*v(x))
+bc c0 0 v=1.4+1.4*cos(2.6026*v(x)+1)
+bs s0 0 v=-1+1.2*cos(4.5996*v(x))
+ec1 c1 0 c0 0 1
+ec2 c2 0 c0 0 1
+ec3 c3 0 c0 0 1
+ec4 c4 0 c0 0 -1
+ec5 c5 0 c0 0 -1
+ec6 c6 0 c0 0 1
+ec7 c7 0 c0 0 1
+ec8 c8 0 c0 0 -1
+eb1 b1 0 b0 0 1
+eb2 b2 0 b0 0 1
+eb3 b3 0 b0 0 1
+eb4 b4 0 b0 0 -1
+eb5 b5 0 b0 0 -1
+eb6 b6 0 b0 0 1
+eb7 b7 0 b0 0 1
+eb8 b8 0 b0 0 -1
+es1 s1 0 s0 0 1
+es2 s2 0 s0 0 1
+es3 s3 0 s0 0 1
+es5 s5 0 s0 0 -1
+es6 s6 0 s0 0 1
+es7 s7 0 s0 0 1
+* in a lateral transistor the substrate junction is at the base
+es8 s8 0 b0 s0 -1
+* amplifier: three stages, then one with excess phase
+vcc vcc 0 dc 1.8
+vin in 0 dc 0 ac 1
+c11 in b11 1e-7
+r11 b11 c11 1e5
+r12 vcc c11 5e3
+q11 c11 b11 0 0 tlev1 area=2 m=2
+c12 c11 b12 1e-7
+r13 b12 c12 1e5
+r14 c12 0 5e3
+q12 c12 b12 vcc 0 pnp_3p4 m=8
+c13 c12 b13 1e-7
+r15 b13 out 1e5
+r16 out 0 5e3
+q13 out b13 vcc 0 tlev3
+c14 in b14 1e-7
+r17 b14 out2 1e5
+r18 vcc out2 5e3
+q14 out2 b14 0 0 npn_1x1
+.control
+set filetype=binary
+save v(c0) v(b0) v(s0) v(s8)
+* only setcs keeps the capitals that the names of these nodes have
+setcs collectors = ( q1#collCX q2#collCX q3#collCX q4#collCX q5#collCX q7#collCX )
+save $collectors
+save i(ec1) i(eb1) i(es1) q1#base q1#emitter
+save @q1[gm] @q1[gpi] @q1[gmu] @q1[go] @q1[gx] @q1[ic] @q1[ib] @q1[gdsub] @q1[cpi] @q1[cmu] @q1[cbx] @q1[csub] @q1[qbe] @q1[qbc] @q1[qbx] @q1[qsub]
+save i(ec2) i(eb2) i(es2) q2#base q2#emitter
+save @q2[gm] @q2[gpi] @q2[gmu] @q2[go] @q2[gx] @q2[ic] @q2[ib] @q2[gdsub] @q2[cpi] @q2[cmu] @q2[cbx] @q2[csub] @q2[qbe] @q2[qbc] @q2[qbx] @q2[qsub]
+save i(ec3) i(eb3) i(es3) q3#base q3#emitter
+save @q3[gm] @q3[gpi] @q3[gmu] @q3[go] @q3[gx] @q3[ic] @q3[ib] @q3[gdsub] @q3[cpi] @q3[cmu] @q3[cbx] @q3[csub] @q3[qbe] @q3[qbc] @q3[qbx] @q3[qsub]
+save i(ec4) i(eb4) q4#base q4#emitter
+save @q4[gm] @q4[gpi] @q4[gmu] @q4[go] @q4[gx] @q4[ic] @q4[ib] @q4[gdsub] @q4[cpi] @q4[cmu] @q4[cbx] @q4[csub] @q4[qbe] @q4[qbc] @q4[qbx] @q4[qsub]
+save i(ec5) i(eb5) i(es5) q5#base q5#emitter
+save @q5[gm] @q5[gpi] @q5[gmu] @q5[go] @q5[gx] @q5[ic] @q5[ib] @q5[gdsub] @q5[cpi] @q5[cmu] @q5[cbx] @q5[csub] @q5[qbe] @q5[qbc] @q5[qbx] @q5[qsub]
+save i(ec6) i(eb6) i(es6)
+save @q6[gm] @q6[gpi] @q6[gmu] @q6[go] @q6[gx] @q6[ic] @q6[ib] @q6[gdsub] @q6[cpi] @q6[cmu] @q6[cbx] @q6[csub] @q6[qbe] @q6[qbc] @q6[qbx] @q6[qsub]
+save i(ec7) i(eb7) i(es7) q7#base q7#emitter
+save @q7[gm] @q7[gpi] @q7[gmu] @q7[go] @q7[gx] @q7[ic] @q7[ib] @q7[gdsub] @q7[cpi] @q7[cmu] @q7[cbx] @q7[csub] @q7[qbe] @q7[qbc] @q7[qbx] @q7[qsub]
+save i(ec8) i(eb8) i(es8) q8#base
+save @q8[gm] @q8[gpi] @q8[gmu] @q8[go] @q8[gx] @q8[ic] @q8[ib] @q8[gdsub] @q8[cpi] @q8[cmu] @q8[cbx] @q8[csub] @q8[qbe] @q8[qbc] @q8[qbx] @q8[qsub]
+foreach t -40 27 125
+  option temp=$t
+  dc vx 0 39 1
+  write bjt.raw all
+  set appendwrite
+end
+delete all
+save v(vcc) v(in) v(b11) v(c11) v(b12) v(c12) v(b13) v(out) v(b14) v(out2) onoise_spectrum onoise_total
+save q11#base q11#emitter q12#base q12#emitter q13#base q14#base q14#emitter
+setcs collectors = ( q11#collCX q12#collCX q14#collCX )
+save $collectors
+foreach t -40 27 125
+  option temp=$t
+  op
+  write bjt.raw all
+  ac dec 2 1 1e10
+  write bjt.raw all
+  noise v(out) vin dec 1 1 1e10
+  setplot previous
+  write bjt.raw all
+  noise v(out2) vin dec 1 1 1e10
+  setplot previous
+  write bjt.raw all
+end
+quit
+.endc
+.end

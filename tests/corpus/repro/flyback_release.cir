@@ -1,0 +1,20 @@
+a diode that lets go when its current is gone
+* 12 V, 1 mH and a switch to ground for 100 us; then the coil's 1.19 A go through a diode into 400 V.
+* The diode stops conducting when they have fallen to 4 mA, 3.1 us after the switch has opened.
+* An engine that allowed a leftover current for being small as a charge held v(x) at the clamp for 0.13 us
+* more, until the coil's current was -47 mA; the ring that follows was 8 % too large. ngspice 47 is wrong, too.
+V1 s 0 12
+Vm s m 0
+L1 m x 1m
+R1 x 0 100k
+C1 x 0 100p
+S1 x 0 g 0 SW
+.model SW sw(vt=2.5 vh=0 ron=0.1 roff=1e9)
+Vg g 0 pulse(0 5 1u 1e-08 1e-08 100u 1)
+D1 x r DI
+.model DI D(is=1e-9 n=0.1)
+Vr r 0 400
+.options reltol=0.0001
+.tran 1u 300u
+.save v(x) i(vm)
+.end

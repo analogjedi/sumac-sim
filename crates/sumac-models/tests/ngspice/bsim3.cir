@@ -1,0 +1,229 @@
+* BSIM3 transistors along a path that winds through all regions of operation,
+* and amplifiers for noise. Recreate bsim3.raw with   ngspice -b bsim3.cir
+* and the start file "set ng_nomodcheck".
+.options reltol=1e-12 vntol=1e-14 abstol=1e-15 gmin=1e-12 itl2=500 itl1=500
+* SKY130 cards, typical corner
+* The cards from here to the next comment come from the SkyWater SKY130
+* process design kit:
+*   Copyright 2020 The SkyWater PDK Authors
+*   Licensed under the Apache License, Version 2.0; a copy is in the file
+*   LICENSE-SKY130 of this crate.
+* Changes: expressions were evaluated for the typical corner, so that every
+* parameter is a plain number, and the cards were given short names.
+.model pass nmos
++ level=49 tnom=30 version=3.2000000000000002 tox=4.1480000000000002e-09 toxm=4.1480000000000002e-09 xj=1.1999999999999999e-07 nch=1.12471e+18 lln=1
++ lwn=1 wln=1 wwn=1 lint=0 ll=0 lw=0 lwl=0 wint=0
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=0.67761199999999999 k1=0.53066000000000002 k2=-0.12745000000000001 k3=0 dvt0=0 dvt1=0.53000000000000003 dvt2=0 dvt0w=0
++ dvt1w=10100 dvt2w=0 nlx=0 w0=9.9999999999999995e-07 k3b=0 ngate=9.9999999999999992e+22 vfb=-0.96930000000000005 vsat=101250
++ ua=-1.9924999999999999e-09 ub=1.9307000000000001e-18 uc=4.5871999999999997e-11 rdsw=103.21129999999999 prwb=0.29999999999999999 prwg=0.20000000000000001 wr=1 u0=0.012997399999999999
++ a0=1 keta=-0.061906000000000003 a1=0 a2=1 ags=0.51149999999999995 b0=0 b1=0 voff=-0.15507000000000001
++ nfactor=1.7935000000000001 cit=0 cdsc=0 cdscb=0 cdscd=0 eta0=0.1168 etab=0.0080400000000000003 dsub=0.5
++ pclm=0.93450999999999995 pdiblc1=0 pdiblc2=0.035291000000000003 pdiblcb=-0.15462000000000001 drout=0.5 pscbe1=781660000 pscbe2=9.9999999999999995e-21 pvag=0
++ delta=0.0104 alpha0=0.00064059000000000002 alpha1=0 beta0=26.600000000000001 kt1=-0.245 kt2=-0.014579999999999999 at=25430 ute=-1.1258999999999999
++ ua1=3.7209e-10 ub1=-1.3557000000000001e-19 uc1=-2.3100000000000001e-12 kt1l=0 prt=0 cj=0.001339749237 mj=0.44 pb=0.72899999999999998
++ cjsw=3.67354204e-11 mjsw=0.00089999999999999998 pbsw=0.20000000000000001 cjswg=2.3823278799999999e-10 mjswg=0.80000000000000004 pbswg=0.95577999999999996 tpb=0.0012287000000000001 tpbsw=0
++ tpbswg=0 tcj=0.00079199999999999995 tcjsw=1.0000000000000001e-05 tcjswg=0 js=0.0027500000000000003 jsw=6e-10 nj=1.2927999999999999 xti=2
++ cgdo=3.1494399999999998e-10 cgso=3.1494399999999998e-10 cgbo=1e-13 capmod=3 elm=0 xpart=0 cgsl=0 cgdl=0
++ ckappa=0.59999999999999998 cf=1.4067000000000001e-12 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=1.8739e-08 dwc=0 vfbcv=-1 acde=0.40000000000000002
++ moin=6.9000000000000004 noff=3.621 voffcv=-0.13719999999999999 lwc=0 llc=0 lwlc=0 wlc=0 wwc=0
++ wwlc=0 noimod=2 noia=1.87794336e+20 noib=51258.753600000004 noic=-5.9743428800000005e-13 em=41000000 ef=0.84393649999999998
+.model latch nmos
++ level=49 tnom=30 version=3.2000000000000002 tox=4.1480000000000002e-09 toxm=4.1480000000000002e-09 xj=1.1999999999999999e-07 nch=1.12471e+18 lln=1
++ lwn=1 wln=1 wwn=1 lint=0 ll=0 lw=0 lwl=0 wint=0
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=0.74003200000000002 k1=0.498 k2=-0.10680000000000001 k3=0 dvt0=0 dvt1=0.53000000000000003 dvt2=0 dvt0w=0
++ dvt1w=0 dvt2w=0 nlx=0 w0=0 k3b=0 ngate=9.9999999999999992e+22 vfb=-0.96930000000000005 vsat=82072
++ ua=-1.0480000000000001e-09 ub=1.2105999999999999e-18 uc=6.2251999999999996e-11 rdsw=187.11949999999999 prwb=0.29999999999999999 prwg=0.20000000000000001 wr=1 u0=0.022919680000000001
++ a0=-0.10000000000000001 keta=-0.019632 a1=0 a2=0.98999999999999999 ags=0.02 b0=0 b1=0 voff=-0.13900000000000001
++ nfactor=1.0780000000000001 cit=0 cdsc=0 cdscb=0 cdscd=0 eta0=0.01 etab=-0.0041999999999999997 dsub=0
++ pclm=0.93451249999999997 pdiblc1=0 pdiblc2=0.024525999999999999 pdiblcb=0.055736670000000002 drout=0 pscbe1=773840000 pscbe2=9.2e-21 pvag=0
++ delta=0.023 alpha0=4.0999999999999997e-06 alpha1=0 beta0=17.690000000000001 kt1=-0.23569999999999999 kt2=-0.02 at=31512 ute=-1.25
++ ua1=5.4999999999999996e-10 ub1=-2e-19 uc1=-3.5e-12 kt1l=0 prt=-8.0504999999999995 cj=0.001339749237 mj=0.44 pb=0.72899999999999998
++ cjsw=3.67354204e-11 mjsw=0.00089999999999999998 pbsw=0.20000000000000001 cjswg=2.3823278799999999e-10 mjswg=0.80000000000000004 pbswg=0.95577999999999996 tpb=0.0012287000000000001 tpbsw=0
++ tpbswg=0 tcj=0.00079199999999999995 tcjsw=1.0000000000000001e-05 tcjswg=0 js=0.0027500000000000003 jsw=6e-10 nj=1.2927999999999999 xti=2
++ cgdo=3.1494399999999998e-10 cgso=3.1494399999999998e-10 cgbo=1e-13 capmod=3 elm=0 xpart=0 cgsl=0 cgdl=0
++ ckappa=0.59999999999999998 cf=1.4067000000000001e-12 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=1.8739e-08 dwc=0 vfbcv=-1 acde=0.40000000000000002
++ moin=6.9000000000000004 noff=3.621 voffcv=-0.13719999999999999 lwc=0 llc=0 lwlc=0 wlc=0 wwc=0
++ wwlc=0 noimod=2 noia=1.87794336e+20 noib=51258.753600000004 noic=-5.9743428800000005e-13 em=41000000 ef=0.84393649999999998
+.model platch0 pmos
++ level=49 tnom=30 version=3.2000000000000002 tox=4.2139999999999997e-09 toxm=4.2139999999999997e-09 xj=1.15e-07 nch=7.919257e+17 lln=1
++ lwn=1 wln=1 wwn=1 lint=0 ll=0 lw=0 lwl=0 wint=0
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=-0.87840570000000007 k1=0.48313 k2=-0.086210999999999996 k3=0 dvt0=0 dvt1=1e-10 dvt2=0 dvt0w=0
++ dvt1w=10001 dvt2w=0 nlx=0 w0=1e-10 k3b=0 ngate=9.9999999999999992e+22 vfb=-0.38726880000000002 vsat=100410
++ ua=-1.5724000000000001e-09 ub=1.0206e-18 uc=-2.1233999999999999e-11 rdsw=659.88379999999995 prwb=0 prwg=0 wr=1 u0=0.0034119200000000001
++ a0=1.6572 keta=0.032965000000000001 a1=0 a2=0.40000000000000002 ags=0.019439999999999999 b0=0 b1=0 voff=-0.17082
++ nfactor=2 cit=-0.002 cdsc=0 cdscb=0.00050000000000000001 cdscd=0 eta0=0.001 etab=0 dsub=1e-10
++ pclm=2.4129 pdiblc1=0 pdiblc2=0.023805348 pdiblcb=-0.5 drout=1e-10 pscbe1=700540000 pscbe2=9.9999999999999995e-21 pvag=0
++ delta=0.071729000000000001 alpha0=1.3735000000000001e-06 alpha1=0 beta0=23.765000000000001 kt1=-0.50219000000000003 kt2=-0.048933999999999998 at=3000.3000000000002 ute=-0.80000000000000004
++ ua1=-4.1272000000000001e-11 ub1=4.0968000000000001e-19 uc1=1.2689e-11 kt1l=0 prt=0.49191000000000001 cj=0.0007380194454 mj=0.34628999999999999 pb=0.65869999999999995
++ cjsw=9.8888919999999991e-11 mjsw=0.29781000000000002 pbsw=0.74180000000000001 cjswg=2.3894e-10 mjswg=0.9274 pbswg=1.4338 tpb=0.0020385999999999998 tpbsw=0.0012459999999999999
++ tpbswg=0 tcj=0.0012407 tcjsw=0.00037356999999999999 tcjswg=2e-12 js=2.1483000000000001e-05 jsw=8.0400000000000012e-10 nj=1.3632 xti=5.2000000000000002
++ cgdo=1.3403845749999999e-10 cgso=1.3403845749999999e-10 cgbo=0 capmod=3 elm=0 xpart=0 cgsl=9.5482717500000011e-12 cgdl=9.5482717500000011e-12
++ ckappa=0.59999999999999998 cf=1.2000000000000001e-11 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=5.6699999999999997e-09 dwc=0 vfbcv=-0.14469000000000001 acde=0.40100000000000002
++ moin=18.129999999999999 noff=3.8999999999999999 voffcv=-0.10700999999999999 lwc=0 llc=0 lwlc=0 wlc=0 wwc=0
++ wwlc=0
+.model platch1 pmos
++ level=49 tnom=30 version=3.2000000000000002 tox=4.2139999999999997e-09 toxm=4.2139999999999997e-09 xj=1.15e-07 nch=7.919257e+17 lln=1
++ lwn=1 wln=1 wwn=1 lint=-2.4824999999999999e-08 ll=0 lw=0 lwl=0 wint=-5.5220000000000001e-08
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=-0.87840570000000007 k1=0.48313 k2=-0.086210999999999996 k3=0 dvt0=0 dvt1=1e-10 dvt2=0 dvt0w=0
++ dvt1w=10001 dvt2w=0 nlx=0 w0=1e-10 k3b=0 ngate=9.9999999999999992e+22 vfb=-0.38726880000000002 vsat=100410
++ ua=-1.5724000000000001e-09 ub=1.0206e-18 uc=-2.1233999999999999e-11 rdsw=659.88379999999995 prwb=0 prwg=0 wr=1 u0=0.0034119200000000001
++ a0=1.6572 keta=0.032965000000000001 a1=0 a2=0.40000000000000002 ags=0.019439999999999999 b0=0 b1=0 voff=-0.17082
++ nfactor=2 cit=-0.002 cdsc=0 cdscb=0.00050000000000000001 cdscd=0 eta0=0.001 etab=0 dsub=1e-10
++ pclm=2.4129 pdiblc1=0 pdiblc2=0.023805348 pdiblcb=-0.5 drout=1e-10 pscbe1=700540000 pscbe2=9.9999999999999995e-21 pvag=0
++ delta=0.071729000000000001 alpha0=1.3735000000000001e-06 alpha1=0 beta0=23.765000000000001 kt1=-0.50219000000000003 kt2=-0.048933999999999998 at=3000.3000000000002 ute=-0.80000000000000004
++ ua1=-4.1272000000000001e-11 ub1=4.0968000000000001e-19 uc1=1.2689e-11 kt1l=0 prt=0.49191000000000001 cj=0.0007380194454 mj=0.34628999999999999 pb=0.65869999999999995
++ cjsw=9.8888919999999991e-11 mjsw=0.29781000000000002 pbsw=0.74180000000000001 cjswg=2.3894e-10 mjswg=0.9274 pbswg=1.4338 tpb=0.0020385999999999998 tpbsw=0.0012459999999999999
++ tpbswg=0 tcj=0.0012407 tcjsw=0.00037356999999999999 tcjswg=2e-12 js=2.1483000000000001e-05 jsw=8.0400000000000012e-10 nj=1.3632 xti=5.2000000000000002
++ cgdo=1.3403845749999999e-10 cgso=1.3403845749999999e-10 cgbo=0 capmod=3 elm=0 xpart=0 cgsl=9.5482717500000011e-12 cgdl=9.5482717500000011e-12
++ ckappa=0.59999999999999998 cf=1.2000000000000001e-11 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=-2.4824999999999999e-08 dwc=3.6220000000000003e-08 vfbcv=-0.14469000000000001 acde=0.40100000000000002
++ moin=18.129999999999999 noff=3.8999999999999999 voffcv=-0.10700999999999999 lwc=0 llc=0 lwlc=0 wlc=0 wwc=0
++ wwlc=0 noimod=2 noia=8.48e+19 noib=90.239999999999995 noic=9.7120000000000007e-14 em=41000000 ef=0.88
+.model flash0 nmos
++ level=49 tnom=30 version=3.2000000000000002 tox=1.1628e-08 toxm=1.1628e-08 xj=1.1999999999999999e-07 nch=1.1247e+18 lln=1
++ lwn=1 wln=1 wwn=1 lint=0 ll=0 lw=0 lwl=0 wint=0
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=0.98997000000000002 k1=0.60763999999999996 k2=-0.12236 k3=0 dvt0=0 dvt1=0.53000000000000003 dvt2=0 dvt0w=0
++ dvt1w=400000 dvt2w=0 nlx=0 w0=1.0000000000000001e-09 k3b=0 ngate=1e+30 vfb=-0.96930000000000005 vsat=97051.399999999994
++ ua=1.0846e-09 ub=1.2522e-18 uc=7.8331999999999994e-11 rdsw=251.69 prwb=0 prwg=0 wr=1 u0=0.040802400000000003
++ a0=0.44359999999999999 keta=0.073858999999999994 a1=0 a2=0.98999999999999999 ags=0 b0=0 b1=0 voff=-0.25274999999999997
++ nfactor=0.94874999999999998 cit=0 cdsc=0 cdscb=0 cdscd=0 eta0=0.093729999999999994 etab=-0.01485 dsub=0.17599999999999999
++ pclm=0.080615000000000006 pdiblc1=0.025000000000000001 pdiblc2=0.085152000000000005 pdiblcb=0.055737000000000002 drout=0.16 pscbe1=781660000 pscbe2=9.9999999999999995e-21 pvag=0
++ delta=0.025530000000000001 alpha0=0.00019735999999999999 alpha1=0 beta0=24.800999999999998 kt1=-0.31006 kt2=-0.041175000000000003 at=13357 ute=-0.81862999999999997
++ ua1=2.3327e-09 ub1=-1.6577e-18 uc1=6.2750000000000003e-11 kt1l=0 prt=0 cj=0.0012593184929999999 mj=0.36080000000000001 pb=0.72899999999999998
++ cjsw=7.4940216799999998e-11 mjsw=0.13 pbsw=0.72899999999999998 cjswg=7.4940216799999998e-11 mjswg=0.13 pbswg=0.72899999999999998 tpb=0.0012287000000000001 tpbsw=0
++ tpbswg=0 tcj=0 tcjsw=0 tcjswg=0 js=0.00037500000000000001 jsw=6e-10 nj=1.3573999999999999 xti=0.13
++ cgdo=2.7546785700000003e-10 cgso=2.7546785700000003e-10 cgbo=0 capmod=3 nqsmod=0 elm=0 xpart=0 cgsl=4.4902500000000003e-11
++ cgdl=4.4902500000000003e-11 ckappa=0.59999999999999998 cf=0 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=1.8739e-08 dwc=0 vfbcv=-1
++ acde=0.41760000000000003 moin=15 noff=4 voffcv=-0.41039999999999999 lwc=0 llc=0 lwlc=0 wlc=0
++ wwc=0 wwlc=0 noimod=2 noia=3.472e+20 noib=5120 noic=-2.7520000000000001e-15 em=41000000 ef=0.89000000000000001
+.model flash1 nmos
++ level=49 tnom=30 version=3.2000000000000002 tox=1.1628e-08 toxm=1.1628e-08 xj=1.1999999999999999e-07 nch=1.1247e+18 lln=1
++ lwn=1 wln=1 wwn=1 lint=0 ll=0 lw=0 lwl=0 wint=0
++ wl=0 ww=0 wwl=0 mobmod=1 binunit=2 dwg=0 dwb=0 rsh=1
++ vth0=0.96735070000000001 k1=0.60763999999999996 k2=-0.14288999999999999 k3=0 dvt0=0 dvt1=0.53000000000000003 dvt2=0 dvt0w=0
++ dvt1w=400000 dvt2w=0 nlx=0 w0=1.0000000000000001e-09 k3b=0 ngate=9.9999999999999992e+22 vfb=-0.96930000000000005 vsat=96633
++ ua=1.7786e-09 ub=-2e-19 uc=7.8331999999999994e-11 rdsw=251.69 prwb=0 prwg=0 wr=1 u0=0.039569600000000003
++ a0=1 keta=0.073858999999999994 a1=0 a2=0.98999999999999999 ags=0.10000000000000001 b0=0 b1=0 voff=-0.1198
++ nfactor=0.99971999999999994 cit=0 cdsc=0 cdscb=0 cdscd=0 eta0=0.093729999999999994 etab=-0.01485 dsub=0.17599999999999999
++ pclm=0.080615000000000006 pdiblc1=0.025000000000000001 pdiblc2=0.085152000000000005 pdiblcb=0.055737000000000002 drout=0.16 pscbe1=781660000 pscbe2=9.9999999999999995e-21 pvag=0
++ delta=0.025530000000000001 alpha0=0.00019735999999999999 alpha1=0 beta0=24.800999999999998 kt1=-0.269403 kt2=-0.041175000000000003 at=33000 ute=-0.59999999999999998
++ ua1=2.3327e-09 ub1=-1.6577e-18 uc1=6.2750000000000003e-11 kt1l=0 prt=0 cj=0.0010551558 mj=0.40000000000000002 pb=0.72899999999999998
++ cjsw=2.3634504799999996e-11 mjsw=0.40000000000000002 pbsw=0.72899999999999998 cjswg=2.3634504799999996e-11 mjswg=0.40000000000000002 pbswg=0.72899999999999998 tpb=0.0012287000000000001 tpbsw=0
++ tpbswg=0 tcj=0.00069999999999999999 tcjsw=0.0015 tcjswg=0.0015 js=0.00037500000000000001 jsw=6e-10 nj=1.3573999999999999 xti=0.13
++ cgdo=1.7691584999999999e-10 cgso=1.7691584999999999e-10 cgbo=0 capmod=3 nqsmod=0 elm=0 xpart=0 cgsl=0
++ cgdl=0 ckappa=0.59999999999999998 cf=0 clc=9.9999999999999995e-08 cle=0.59999999999999998 dlc=2.3231999999999999e-08 dwc=0 vfbcv=-1
++ acde=0.40000000000000002 moin=15 noff=4 voffcv=-0.24171999999999999 lwc=0 llc=0 lwlc=0 wlc=0
++ wwc=0 wwlc=0 noimod=2 noia=3.472e+20 noib=5120 noic=-2.7520000000000001e-15 em=41000000 ef=0.89000000000000001
+* cards that switch on the equations the others do not use
+.model some nmos level=49 version=3.2 vth0=0.45 k1=0.55 k2=0.01 tox=4e-9 toxm=4.4e-9 nch=2.5e17 xj=1e-7 rdsw=180
++ prwg=-0.6 prwb=-0.5 wr=0.9 a1=0.08 a2=0.7 pvag=1.5 pdiblcb=0.4 pdiblc1=0.3 drout=0.5 dwg=-4e-9 dwb=3e-9 b0=2e-7 b1=3e-8
++ alpha0=1e-6 alpha1=1.5 beta0=18 dvt0w=0.4 dvt1w=2e6 dvt2w=-0.4 dvt2=-0.6 keta=0.3 ags=0.3 a0=1.4 cdscb=1e-4
++ cdscd=2e-4 cit=1e-4 etab=-0.1 k3=5 k3b=2 w0=1e-7 nlx=1e-7 ll=1e-14 lw=2e-15 lwl=1e-22 wl=1e-14 ww=1e-15 wwl=1e-22
++ lint=5e-9 wint=1e-8 xl=-1e-8 xw=2e-8 rsh=30 js=1e-5 jsw=1e-11 ijth=1e-4 noimod=1 kf=1e-27 af=1.1 ef=0.95 clc=2e-7 cle=0.8
+.model other pmos level=49 version=3.2 vfb=-0.6 k1=0.5 k2=-0.03 tox=5e-9 nch=3e17 ngate=6e19 a1=-0.05 a2=0.8 rdsw=300
++ pscbe2=0 pdiblc1=0 pdiblc2=0 vbm=-5 dlc=1e-8 cgsl=1e-10 cgdl=2e-10 u0=90 ijth=0 delta=0.02 ute=-1 noimod=2
+m1 d1 g1 s1 b1 pass l=0.15e-6 w=0.14e-6 ad=0.0406e-12 as=0.042e-12 pd=0.86e-6 ps=0.112e-6 nrd=0 nrs=0
+m2 d2 g2 s2 b2 latch l=0.15e-6 w=0.21e-6 ad=0.0609e-12 as=0.063e-12 pd=1.0e-6 ps=0.168e-6 nrd=0 nrs=0 m=3
+m3 d3 g3 s3 b3 platch0 l=0.15e-6 w=0.14e-6 ad=0.0406e-12 as=0.042e-12 pd=0.86e-6 ps=0.112e-6 nrd=0 nrs=0
+m4 d4 g4 s4 b4 platch1 l=0.05e-6 w=0.14e-6 ad=0.0406e-12 as=0.042e-12 pd=0.86e-6 ps=0.112e-6 nrd=0 nrs=0 delvto=0.02 mulu0=0.9
+m5 d5 g5 s5 b5 flash0 l=0.15e-6 w=0.45e-6 ad=0.1305e-12 as=0.135e-12 pd=1.48e-6 ps=0.36e-6 nrd=0 nrs=0
+m6 d6 g6 s6 b6 flash1 l=0.15e-6 w=0.35e-6 ad=0.1015e-12 as=0.105e-12 pd=1.28e-6 ps=0.28e-6 nrd=0 nrs=0
+m7 d7 g7 s7 b7 some l=0.3e-6 w=1e-6 ad=0.3e-12 as=0.3e-12 pd=2.6e-6 ps=2.6e-6 nrd=0 nrs=0
+m8 d8 g8 s8 b8 other l=1e-6 w=2e-6 nrd=0 nrs=0 m=2
+vx x 0 dc 0
+* voltages for an nmos; the flash cells and the last two get 2.5 times as much
+bd d0 0 v=0.8+1.1*sin(1.3*v(x))
+bg g0 0 v=0.6+1.3*cos(2.2247*v(x)+1)
+bs s0 0 v=0.3+0.4*sin(3.1411*v(x)+2)
+bb b0 0 v=-0.6+1.1*cos(4.5996*v(x))
+ed1 d1 0 d0 0 1
+eg1 g1 0 g0 0 1
+es1 s1 0 s0 0 1
+eb1 b1 0 b0 0 1
+ed2 d2 0 d0 0 1
+eg2 g2 0 g0 0 1
+es2 s2 0 s0 0 1
+eb2 b2 0 b0 0 1
+ed3 d3 0 d0 0 -1
+eg3 g3 0 g0 0 -1
+es3 s3 0 s0 0 -1
+eb3 b3 0 b0 0 -1
+ed4 d4 0 d0 0 -1
+eg4 g4 0 g0 0 -1
+es4 s4 0 s0 0 -1
+eb4 b4 0 b0 0 -1
+ed5 d5 0 d0 0 2.5
+eg5 g5 0 g0 0 2.5
+es5 s5 0 s0 0 2.5
+eb5 b5 0 b0 0 2.5
+ed6 d6 0 d0 0 2.5
+eg6 g6 0 g0 0 2.5
+es6 s6 0 s0 0 2.5
+eb6 b6 0 b0 0 2.5
+ed7 d7 0 d0 0 2.5
+eg7 g7 0 g0 0 2.5
+es7 s7 0 s0 0 2.5
+eb7 b7 0 b0 0 2.5
+ed8 d8 0 d0 0 -2.5
+eg8 g8 0 g0 0 -2.5
+es8 s8 0 s0 0 -2.5
+eb8 b8 0 b0 0 -2.5
+* amplifiers with diode-connected loads and resistors in drain and source
+vcc vcc 0 dc 1.8
+vin in 0 dc 0.75 ac 1
+m11 o11 in 0 0 pass l=0.15e-6 w=0.14e-6 nrd=20 nrs=30 m=2
+r11 vcc o11 2e4
+m12 o12 o11 vcc vcc platch1 l=0.05e-6 w=0.14e-6 nrd=20 nrs=30
+r12 o12 0 2e4
+m13 o13 in 0 0 some l=0.3e-6 w=1e-6
+r13 vcc o13 2e3
+* near and below threshold
+m14 o14 in s14 0 latch l=0.15e-6 w=0.21e-6 nrd=0 nrs=0
+r14 vcc o14 1e5
+i14 s14 0 dc 1e-6
+c14 s14 0 1
+* drain and source exchanged
+m15 0 in o15 0 pass l=0.15e-6 w=0.14e-6 nrd=20 nrs=30
+r15 vcc o15 2e4
+.control
+set filetype=binary
+set ng_nomodcheck
+foreach t -40 27 125
+* the capacitances change in every analysis, so read the deck again
+  reset
+  option temp=$t
+  save v(d0) v(g0) v(s0) v(b0) i(ed1) i(eg1) i(es1) i(eb1) @m1[id] @m1[ibd] @m1[ibs] @m1[qg] @m1[qd] @m1[qb] @m1[qbd] @m1[qbs] @m1[vth] @m1[vdsat] @m1[gm] i(ed2) i(eg2) i(es2) i(eb2) @m2[id]
+  save @m2[ibd] @m2[ibs] @m2[qg] @m2[qd] @m2[qb] @m2[qbd] @m2[qbs] @m2[vth] @m2[vdsat] @m2[gm] i(ed3) i(eg3) i(es3) i(eb3) @m3[id] @m3[ibd] @m3[ibs] @m3[qg] @m3[qd] @m3[qb] @m3[qbd] @m3[qbs] @m3[vth] @m3[vdsat]
+  save @m3[gm] i(ed4) i(eg4) i(es4) i(eb4) @m4[id] @m4[ibd] @m4[ibs] @m4[qg] @m4[qd] @m4[qb] @m4[qbd] @m4[qbs] @m4[vth] @m4[vdsat] @m4[gm] i(ed5) i(eg5) i(es5) i(eb5) @m5[id] @m5[ibd] @m5[ibs] @m5[qg]
+  save @m5[qd] @m5[qb] @m5[qbd] @m5[qbs] @m5[vth] @m5[vdsat] @m5[gm] i(ed6) i(eg6) i(es6) i(eb6) @m6[id] @m6[ibd] @m6[ibs] @m6[qg] @m6[qd] @m6[qb] @m6[qbd] @m6[qbs] @m6[vth] @m6[vdsat] @m6[gm] i(ed7) i(eg7)
+  save i(es7) i(eb7) @m7[id] @m7[ibd] @m7[ibs] @m7[qg] @m7[qd] @m7[qb] @m7[qbd] @m7[qbs] @m7[vth] @m7[vdsat] @m7[gm] i(ed8) i(eg8) i(es8) i(eb8) @m8[id] @m8[ibd] @m8[ibs] @m8[qg] @m8[qd] @m8[qb] @m8[qbd]
+  save @m8[qbs] @m8[vth] @m8[vdsat] @m8[gm]
+  dc vx 0 59 1
+  write bsim3.raw all
+  set appendwrite
+  delete all
+  op
+  write bsim3.raw all
+  noise v(o11) vin dec 1 10 1e5
+  setplot previous
+  write bsim3.raw onoise_spectrum
+  noise v(o12) vin dec 1 10 1e5
+  setplot previous
+  write bsim3.raw onoise_spectrum
+  noise v(o13) vin dec 1 10 1e5
+  setplot previous
+  write bsim3.raw onoise_spectrum
+  noise v(o14) vin dec 1 10 1e5
+  setplot previous
+  write bsim3.raw onoise_spectrum
+  noise v(o15) vin dec 1 10 1e5
+  setplot previous
+  write bsim3.raw onoise_spectrum
+end
+quit
+.endc
+.end

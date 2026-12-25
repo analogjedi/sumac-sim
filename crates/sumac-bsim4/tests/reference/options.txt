@@ -1,0 +1,382 @@
+# Reference results from ngspice for equations that the SKY130 cards do not use.
+# Made by generate.py; do not edit by hand.
+card defaults_n nmos
+  level 54.0 version 4.5 tnoimod 1.0
+columns 0 v(d) v(g) v(s) v(b) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc defaults_n 27 0 12 0 l 1e-06 w 4e-06 nf 1.0
+card defaults_p pmos
+  level 54.0 version 4.5 tnoimod 1.0
+dc defaults_p 27 0 12 492 l 1e-06 w 4e-06 nf 1.0
+card mobility_1_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 mobmod 1.0 ud 1000000000000.0
+dc mobility_1_n 27 0 12 984 l 1e-06 w 4e-06 nf 1.0
+card mobility_1_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 mobmod 1.0 ud 1000000000000.0
+dc mobility_1_p 27 0 12 1476 l 1e-06 w 4e-06 nf 1.0
+card no_coulomb_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 ud 0.0
+dc no_coulomb_n 27 0 12 1968 l 1e-06 w 4e-06 nf 1.0
+card doping_gamma_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 gamma1 0.6 gamma2 0.3 vbm -4.0
+  xt 1.2e-07
+dc doping_gamma_n 27 0 12 2460 l 1e-06 w 4e-06 nf 1.0
+card doping_vbx_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 ndep 3e+17 nsub 2e+16 vbx 1.5
+  vbm 5.0
+dc doping_vbx_p 27 0 12 2952 l 1e-06 w 4e-06 nf 1.0
+card k1_only_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 k1 0.45
+dc k1_only_n 27 0 12 3444 l 1e-06 w 4e-06 nf 1.0
+card k2_only_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 k2 0.01
+dc k2_only_p 27 0 12 3936 l 1e-06 w 4e-06 nf 1.0
+card flat_band_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 vfb -0.9 k1 0.5 k2 -0.02
+dc flat_band_n 27 0 12 4428 l 1e-06 w 4e-06 nf 1.0
+card flat_band_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 vfb -0.9 k1 0.5 k2 -0.02
+dc flat_band_p 27 0 12 4920 l 1e-06 w 4e-06 nf 1.0
+card both_vfb_vth0_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 vfb -0.95 vth0 0.55 k1 0.5
+  k2 -0.02
+dc both_vfb_vth0_n 27 0 12 5412 l 1e-06 w 4e-06 nf 1.0
+card oxides_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 toxe 4e-09 toxp 3.5e-09 toxm 3.8e-09
+  ngate 8e+19 phin 0.05
+dc oxides_n 27 0 12 5904 l 1e-06 w 4e-06 nf 1.0
+card oxide_dtox_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 toxp 3e-09 dtox 5e-10 ngate 1e+20
+dc oxide_dtox_p 27 0 12 6396 l 1e-06 w 4e-06 nf 1.0
+card per_cubic_metre_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 ndep 2.4e+23 nsd 2e+26 ngate 9e+25
+  k1 0.5 k2 0.0
+dc per_cubic_metre_n 27 0 12 6888 l 1e-06 w 4e-06 nf 1.0
+card source_velocity_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 vtl 120000.0 xn 4.0 lc 8e-09
+dc source_velocity_n 27 0 12 7380 l 2e-07 w 4e-06 nf 1.0
+card source_velocity_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 vtl 120000.0 xn 4.0 lc 8e-09
+dc source_velocity_p 27 0 12 7872 l 2e-07 w 4e-06 nf 1.0
+card overshoot_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 lambda 2e-05 vsat 90000.0
+dc overshoot_n 27 0 12 8364 l 2e-07 w 4e-06 nf 1.0
+card overshoot_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 lambda 2e-05 vsat 90000.0
+dc overshoot_p 27 0 12 8856 l 2e-07 w 4e-06 nf 1.0
+card pocket_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dvtp0 2e-07 dvtp1 0.4 minv 0.3
+  voffl -1e-09
+dc pocket_n 27 0 12 9348 l 1e-06 w 4e-06 nf 1.0
+card early_voltages_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 pdits 0.06 pditsl 400000.0 pditsd 0.9
+  fprout 200.0 pvag 1.5 pdiblcb 0.2 delta 0.02 pscbe1 300000000.0 pscbe2 3e-06
+dc early_voltages_n 27 0 12 9840 l 3e-07 w 4e-06 nf 1.0
+card early_voltages_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 pdits 0.06 pditsl 400000.0 pditsd 0.9
+  fprout 200.0 pvag 1.5 pdiblcb 0.2 delta 0.02 pscbe1 300000000.0 pscbe2 3e-06
+dc early_voltages_p 27 0 12 10332 l 3e-07 w 4e-06 nf 1.0
+card negative_corners_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 pvag -8.0 pdiblcb 0.5 keta 0.3
+  etab 0.6 dvt2 0.4
+dc negative_corners_n 27 0 12 10824 l 2.5e-07 w 4e-06 nf 1.0
+card saturation_up_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 a1 0.12 a2 0.7
+dc saturation_up_n 27 0 12 11316 l 1e-06 w 4e-06 nf 1.0
+card saturation_down_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 a1 -0.08 a2 0.9
+dc saturation_down_p 27 0 12 11808 l 1e-06 w 4e-06 nf 1.0
+card bulk_charge_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 ags 0.3 b0 1e-07 b1 1e-08
+  a0 1.4
+dc bulk_charge_n 27 0 12 12300 l 1e-06 w 4e-06 nf 1.0
+card narrow_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dvt0w 1.1 dvt2w -0.02 k3b 2.0
+  dwg 2e-09 dwb 3e-09
+dc narrow_n 27 0 12 12792 l 1e-06 w 4e-07 nf 1.0
+card ionisation_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 alpha0 1e-07 alpha1 0.4 beta0 14.0
+dc ionisation_n 27 0 12 13284 l 4e-07 w 4e-06 nf 1.0
+card ionisation_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 alpha0 1e-07 alpha1 0.4 beta0 14.0
+dc ionisation_p 27 0 12 13776 l 4e-07 w 4e-06 nf 1.0
+card leakage_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 agidl 2e-09 bgidl 1900000000.0 cgidl 0.4
+  egidl 0.4
+dc leakage_n 27 0 12 14268 l 1e-06 w 4e-06 nf 1.0
+card leakage_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 agidl 2e-09 bgidl 1900000000.0 cgidl 0.4
+  egidl 0.4
+dc leakage_p 27 0 12 14760 l 1e-06 w 4e-06 nf 1.0
+card no_rds_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsw 0.0
+dc no_rds_n 27 0 12 15252 l 1e-06 w 4e-06 nf 1.0
+card rds_channel_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsw 400.0 rdswmin 20.0 prwg 0.3
+  prwb 0.1 wr 0.9 prt 30.0
+dc rds_channel_p 27 0 12 15744 l 1e-06 w 4e-06 nf 1.0
+card rds_outside_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rdwmin 10.0 rswmin 20.0 prwg 0.4 prwb 0.15 rsh 8.0 prt 20.0
+  ngate 1e+20 vfbsdoff 0.05 tvfbsdoff 0.001
+columns 1 v(d) v(g) v(s) v(b) v(#drain) v(#source) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc rds_outside_n 27 1 12 16236 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card rds_outside_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rdwmin 10.0 rswmin 20.0 prwg 0.4 prwb 0.15 rsh 8.0 prt 20.0
+  ngate 1e+20 vfbsdoff 0.05 tvfbsdoff 0.001
+dc rds_outside_p 27 1 12 16752 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card diffusion_squares_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rsh 12.0
+columns 2 v(d) v(g) v(s) v(b) v(#drain) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc diffusion_squares_n 27 2 12 17268 l 1e-06 w 4e-06 nf 1.0 nrd 2.0 nrs 0.0
+card body_network_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rbodymod 1.0 rbdb 20.0 rbpb 70.0
+  rbsb 30.0 rbps 40.0 rbpd 0.0001
+columns 3 v(d) v(g) v(s) v(b) v(#dbody) v(#body) v(#sbody) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc body_network_n 27 3 12 17772 l 1e-06 w 4e-06 nf 1.0
+card gate_network_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rshg 5.0 ngcon 2.0
+  xgw 1e-07 xgl 2e-08 xrcrg1 9.0 xrcrg2 1.3
+columns 4 v(d) v(g) v(s) v(b) v(#gate) v(#midgate) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc gate_network_n 27 4 12 18300 l 1e-06 w 4e-06 nf 2.0
+card gate_network_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rshg 5.0 ngcon 2.0
+  xgw 1e-07 xgl 2e-08 xrcrg1 9.0 xrcrg2 1.3
+dc gate_network_p 27 4 12 18816 l 1e-06 w 4e-06 nf 2.0
+card everything_resistive_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 rgatemod 3.0 rbodymod 1.0 rdsmod 1.0
+  rsh 5.0
+columns 5 v(d) v(g) v(s) v(b) v(#drain) v(#source) v(#gate) v(#midgate) v(#dbody) v(#body) v(#sbody) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc everything_resistive_n 27 5 12 19332 l 1e-06 w 4e-06 nf 1.0 nrd 1.0 nrs 1.0
+card split_even_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 xpart 0.5
+dc split_even_n 27 0 12 19908 l 1e-06 w 4e-06 nf 1.0
+card split_drain_none_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 xpart 1.0
+dc split_drain_none_n 27 0 12 20400 l 1e-06 w 4e-06 nf 1.0
+card split_drain_none_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 xpart 1.0
+dc split_drain_none_p 27 0 12 20892 l 1e-06 w 4e-06 nf 1.0
+card no_intrinsic_charge_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 xpart -1.0
+dc no_intrinsic_charge_n 27 0 12 21384 l 1e-06 w 4e-06 nf 1.0
+card overlap_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 cgdo 2e-10 cgso 3e-10 cgbo 1e-12
+  cgdl 1.5e-10 cgsl 1e-10 ckappas 0.7 ckappad 0.5 cf 5e-11
+dc overlap_p 27 0 12 21876 l 1e-06 w 4e-06 nf 1.0
+card overlap_length_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dlc 5e-09 dwc 3e-09 cgdl 1e-11
+  clc 2e-07 cle 0.7
+dc overlap_length_n 27 0 12 22368 l 1e-06 w 4e-06 nf 1.0
+card charge_shape_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 acde 0.6 moin 11.0 noff 1.3
+  voffcv 0.03
+dc charge_shape_n 27 0 12 22860 l 1e-06 w 4e-06 nf 1.0
+card junctions_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 3e-05 jsws 2e-11 jswgs 1e-11
+  jsd 5e-05 njs 1.1 njd 1.05 xtis 2.5 ijthsfwd 0.001 cjs 0.0008
+  cjsws 3e-10 cjswgs 2e-10 cjd 0.0009 mjs 0.4 mjsws 0.5 mjswgd 0.2
+  pbs 0.8 pbsws 0.9 pbswgd 0.6 tcj 0.001 tcjsw 0.0005 tcjswg 0.0007
+  tpb 0.0015 tpbsw 0.001 tpbswg 0.001
+dc junctions_n 27 0 12 23352 l 1e-06 w 4e-06 nf 1.0
+card junctions_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 3e-05 jsws 2e-11 jswgs 1e-11
+  jsd 5e-05 njs 1.1 njd 1.05 xtis 2.5 ijthsfwd 0.001 cjs 0.0008
+  cjsws 3e-10 cjswgs 2e-10 cjd 0.0009 mjs 0.4 mjsws 0.5 mjswgd 0.2
+  pbs 0.8 pbsws 0.9 pbswgd 0.6 tcj 0.001 tcjsw 0.0005 tcjswg 0.0007
+  tpb 0.0015 tpbsw 0.001 tpbswg 0.001
+dc junctions_p 27 0 12 23844 l 1e-06 w 4e-06 nf 1.0
+card traps_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jtss 0.0002 jtssws 3e-10 jtsswgs 1e-09
+  jtsd 0.0001 njts 22.0 njtssw 18.0 tnjts 0.1 xtss 0.1 vtss 6.0
+  vtsswgs 4.0
+dc traps_n 27 0 12 24336 l 1e-06 w 4e-06 nf 1.0
+card temperature_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 kt1l 1e-09 ua1 2e-09 uc1 -5e-11
+  ud1 10000000000000.0 at 40000.0 ute -1.3 tvoff 0.002 up 0.1 lp 1e-07
+dc temperature_n 27 0 12 24828 l 1e-06 w 4e-06 nf 1.0
+card temperature_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 kt1l 1e-09 ua1 2e-09 uc1 -5e-11
+  ud1 10000000000000.0 at 40000.0 ute -1.3 tvoff 0.002 up 0.1 lp 1e-07
+dc temperature_p 27 0 12 25320 l 1e-06 w 4e-06 nf 1.0
+card stress_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 ku0 2e-08 kvsat 0.3 tku0 0.1
+  kvth0 3e-09 lkvth0 1e-08 wkvth0 2e-08 pkvth0 1e-15 llodvth 1.1 wlodvth 0.9
+  lku0 1e-08 wku0 1e-08 pku0 1e-15 llodku0 1.0 wlodku0 1.0 wlod 1e-08
+  stk2 1e-09 lodk2 1.2 steta0 1e-09 lodeta0 0.8 saref 1.2e-06 sbref 1.5e-06
+dc stress_n 27 0 12 25812 l 1e-06 w 4e-06 nf 3.0 sa 4e-07 sb 9e-07 sd 3e-07
+card stress_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 ku0 2e-08 kvsat 0.3 tku0 0.1
+  kvth0 3e-09 lkvth0 1e-08 wkvth0 2e-08 pkvth0 1e-15 llodvth 1.1 wlodvth 0.9
+  lku0 1e-08 wku0 1e-08 pku0 1e-15 llodku0 1.0 wlodku0 1.0 wlod 1e-08
+  stk2 1e-09 lodk2 1.2 steta0 1e-09 lodeta0 0.8 saref 1.2e-06 sbref 1.5e-06
+dc stress_p 27 0 12 26304 l 1e-06 w 4e-06 nf 3.0 sa 4e-07 sb 9e-07 sd 3e-07
+card well_distance_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 wpemod 1.0 kvth0we 0.002 k2we 0.001
+  web 100.0 wec -50.0 scref 1.1e-06
+dc well_distance_n 27 0 12 26796 l 1e-06 w 4e-06 nf 1.0 sc 2e-06
+card well_integrals_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 wpemod 1.0 kvth0we -0.003 k2we 0.001
+  web 100.0 wec -50.0
+dc well_integrals_p 27 0 12 27288 l 1e-06 w 4e-06 nf 1.0 sca 0.5 scb 0.02 scc 0.004
+card checked_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 paramchk 1.0 a1 0.1 a2 1.2
+  prwg -0.1
+dc checked_n 27 0 12 27780 l 1e-06 w 4e-06 nf 1.0
+card unchecked_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 paramchk 0.0 a1 0.0 a2 1.2
+  prwg -0.1
+dc unchecked_n 27 0 12 28272 l 1e-06 w 4e-06 nf 1.0
+card layout_1_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dmcg 2e-07 dmci 1.5e-07 dmcgt 2e-08
+dc layout_1_n 27 0 12 28764 l 1e-06 w 4e-06 nf 1.0
+card layout_2_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 dmcg 2e-07 dmci 1.5e-07 dwj 1e-08
+dc layout_2_p 27 0 12 29256 l 1e-06 w 4e-06 nf 2.0
+card layout_3_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dmcg 2e-07
+dc layout_3_n 27 0 12 29748 l 1e-06 w 4e-06 nf 3.0
+card layout_4_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 dmcg 2e-07 dmci 1.5e-07
+dc layout_4_n 27 0 12 30240 l 1e-06 w 4e-06 nf 4.0
+card size_offsets_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 xl 1e-08 xw -2e-08 lint 1e-08
+  wint 2e-08 ll 1e-15 lw 2e-15 lwl 1e-21 wl 1e-15 ww 1e-15
+  wwl 1e-21 lln 1.0 lwn 1.05 llc 2e-15 wwc 3e-15 dwj 1e-08
+dc size_offsets_n 27 0 12 30732 l 1e-06 w 4e-06 nf 2.0
+card binning_um_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 binunit 1.0 lvth0 0.02 wvth0 -0.01
+  pvth0 0.003 lk1 0.02 k1 0.5 k2 -0.01 wu0 0.001 lvsat 2000.0
+  pua 1e-11 lcgdl 1e-12 wckappad 0.05 lnsd 1e+19
+dc binning_um_n 27 0 12 31224 l 4e-07 w 1.2e-06 nf 1.0
+card binning_m_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 binunit 2.0 lvth0 -2e-08 wvth0 1e-08
+  pvth0 -3e-15 lnfactor 3e-07 wvoff 1e-09 leta0 1e-08 wdrout 1e-08 lpclm 1e-07
+dc binning_m_p 27 0 12 31716 l 4e-07 w 1.2e-06 nf 1.0
+card dibl_rout_negative_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 pdiblc1 0.1 pdiblc2 -0.05
+dc dibl_rout_negative_n 27 0 12 32208 l 5e-07 w 4e-06 nf 1.0
+card dibl_rout_negative_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 pdiblc1 0.1 pdiblc2 -0.05
+dc dibl_rout_negative_p 27 0 12 32700 l 5e-07 w 4e-06 nf 1.0
+card dibl_rout_zero_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 pdiblc1 0.0 pdiblc2 0.0
+dc dibl_rout_zero_n 27 0 12 33192 l 1e-06 w 4e-06 nf 1.0
+card rdsw_negative_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 binunit 2.0 rdsw 100.0 lrdsw -6e-05
+  rdswmin 20.0 prt 400.0
+dc rdsw_negative_n 27 0 12 33684 l 4e-07 w 4e-06 nf 1.0
+card back_scattering_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 vtl 120000.0 xn 1.5
+dc back_scattering_n 27 0 12 34176 l 2e-07 w 4e-06 nf 1.0
+card always_checked_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 paramchk 0.0 mjs 1.2 mjsws 1.1
+  mjswgd 0.99 tnoia -0.5 rnoib -0.1
+dc always_checked_n 27 0 12 34668 l 1e-06 w 4e-06 nf 1.0
+dc defaults_n 90 0 12 35160 l 1e-06 w 4e-06 nf 1.0
+dc defaults_p 90 0 12 35652 l 1e-06 w 4e-06 nf 1.0
+dc mobility_1_n 90 0 12 36144 l 1e-06 w 4e-06 nf 1.0
+dc mobility_1_p 90 0 12 36636 l 1e-06 w 4e-06 nf 1.0
+dc no_coulomb_n 90 0 12 37128 l 1e-06 w 4e-06 nf 1.0
+dc doping_gamma_n 90 0 12 37620 l 1e-06 w 4e-06 nf 1.0
+dc doping_vbx_p 90 0 12 38112 l 1e-06 w 4e-06 nf 1.0
+dc k1_only_n 90 0 12 38604 l 1e-06 w 4e-06 nf 1.0
+dc k2_only_p 90 0 12 39096 l 1e-06 w 4e-06 nf 1.0
+dc flat_band_n 90 0 12 39588 l 1e-06 w 4e-06 nf 1.0
+dc flat_band_p 90 0 12 40080 l 1e-06 w 4e-06 nf 1.0
+dc both_vfb_vth0_n 90 0 12 40572 l 1e-06 w 4e-06 nf 1.0
+dc oxides_n 90 0 12 41064 l 1e-06 w 4e-06 nf 1.0
+dc oxide_dtox_p 90 0 12 41556 l 1e-06 w 4e-06 nf 1.0
+dc per_cubic_metre_n 90 0 12 42048 l 1e-06 w 4e-06 nf 1.0
+dc source_velocity_n 90 0 12 42540 l 2e-07 w 4e-06 nf 1.0
+dc source_velocity_p 90 0 12 43032 l 2e-07 w 4e-06 nf 1.0
+dc overshoot_n 90 0 12 43524 l 2e-07 w 4e-06 nf 1.0
+dc overshoot_p 90 0 12 44016 l 2e-07 w 4e-06 nf 1.0
+dc pocket_n 90 0 12 44508 l 1e-06 w 4e-06 nf 1.0
+dc early_voltages_n 90 0 12 45000 l 3e-07 w 4e-06 nf 1.0
+dc early_voltages_p 90 0 12 45492 l 3e-07 w 4e-06 nf 1.0
+dc negative_corners_n 90 0 12 45984 l 2.5e-07 w 4e-06 nf 1.0
+dc saturation_up_n 90 0 12 46476 l 1e-06 w 4e-06 nf 1.0
+dc saturation_down_p 90 0 12 46968 l 1e-06 w 4e-06 nf 1.0
+dc bulk_charge_n 90 0 12 47460 l 1e-06 w 4e-06 nf 1.0
+dc narrow_n 90 0 12 47952 l 1e-06 w 4e-07 nf 1.0
+dc ionisation_n 90 0 12 48444 l 4e-07 w 4e-06 nf 1.0
+dc ionisation_p 90 0 12 48936 l 4e-07 w 4e-06 nf 1.0
+dc leakage_n 90 0 12 49428 l 1e-06 w 4e-06 nf 1.0
+dc leakage_p 90 0 12 49920 l 1e-06 w 4e-06 nf 1.0
+dc no_rds_n 90 0 12 50412 l 1e-06 w 4e-06 nf 1.0
+dc rds_channel_p 90 0 12 50904 l 1e-06 w 4e-06 nf 1.0
+dc rds_outside_n 90 1 12 51396 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc rds_outside_p 90 1 12 51912 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc diffusion_squares_n 90 2 12 52428 l 1e-06 w 4e-06 nf 1.0 nrd 2.0 nrs 0.0
+dc body_network_n 90 3 12 52932 l 1e-06 w 4e-06 nf 1.0
+dc gate_network_n 90 4 12 53460 l 1e-06 w 4e-06 nf 2.0
+dc gate_network_p 90 4 12 53976 l 1e-06 w 4e-06 nf 2.0
+dc everything_resistive_n 90 5 12 54492 l 1e-06 w 4e-06 nf 1.0 nrd 1.0 nrs 1.0
+dc split_even_n 90 0 12 55068 l 1e-06 w 4e-06 nf 1.0
+dc split_drain_none_n 90 0 12 55560 l 1e-06 w 4e-06 nf 1.0
+dc split_drain_none_p 90 0 12 56052 l 1e-06 w 4e-06 nf 1.0
+dc no_intrinsic_charge_n 90 0 12 56544 l 1e-06 w 4e-06 nf 1.0
+dc overlap_p 90 0 12 57036 l 1e-06 w 4e-06 nf 1.0
+dc overlap_length_n 90 0 12 57528 l 1e-06 w 4e-06 nf 1.0
+dc charge_shape_n 90 0 12 58020 l 1e-06 w 4e-06 nf 1.0
+dc junctions_n 90 0 12 58512 l 1e-06 w 4e-06 nf 1.0
+dc junctions_p 90 0 12 59004 l 1e-06 w 4e-06 nf 1.0
+dc traps_n 90 0 12 59496 l 1e-06 w 4e-06 nf 1.0
+dc temperature_n 90 0 12 59988 l 1e-06 w 4e-06 nf 1.0
+dc temperature_p 90 0 12 60480 l 1e-06 w 4e-06 nf 1.0
+dc stress_n 90 0 12 60972 l 1e-06 w 4e-06 nf 3.0 sa 4e-07 sb 9e-07 sd 3e-07
+dc stress_p 90 0 12 61464 l 1e-06 w 4e-06 nf 3.0 sa 4e-07 sb 9e-07 sd 3e-07
+dc well_distance_n 90 0 12 61956 l 1e-06 w 4e-06 nf 1.0 sc 2e-06
+dc well_integrals_p 90 0 12 62448 l 1e-06 w 4e-06 nf 1.0 sca 0.5 scb 0.02 scc 0.004
+dc checked_n 90 0 12 62940 l 1e-06 w 4e-06 nf 1.0
+dc unchecked_n 90 0 12 63432 l 1e-06 w 4e-06 nf 1.0
+dc layout_1_n 90 0 12 63924 l 1e-06 w 4e-06 nf 1.0
+dc layout_2_p 90 0 12 64416 l 1e-06 w 4e-06 nf 2.0
+dc layout_3_n 90 0 12 64908 l 1e-06 w 4e-06 nf 3.0
+dc layout_4_n 90 0 12 65400 l 1e-06 w 4e-06 nf 4.0
+dc size_offsets_n 90 0 12 65892 l 1e-06 w 4e-06 nf 2.0
+dc binning_um_n 90 0 12 66384 l 4e-07 w 1.2e-06 nf 1.0
+dc binning_m_p 90 0 12 66876 l 4e-07 w 1.2e-06 nf 1.0
+dc dibl_rout_negative_n 90 0 12 67368 l 5e-07 w 4e-06 nf 1.0
+dc dibl_rout_negative_p 90 0 12 67860 l 5e-07 w 4e-06 nf 1.0
+dc dibl_rout_zero_n 90 0 12 68352 l 1e-06 w 4e-06 nf 1.0
+dc rdsw_negative_n 90 0 12 68844 l 4e-07 w 4e-06 nf 1.0
+dc back_scattering_n 90 0 12 69336 l 2e-07 w 4e-06 nf 1.0
+dc always_checked_n 90 0 12 69828 l 1e-06 w 4e-06 nf 1.0
+columns 6 v(d) v(g) v(s) v(b) rey(dd) imy(dd) rey(gd) imy(gd) rey(sd) imy(sd) rey(bd) imy(bd) rey(dg) imy(dg) rey(gg) imy(gg) rey(sg) imy(sg) rey(bg) imy(bg) rey(db) imy(db) rey(gb) imy(gb) rey(sb) imy(sb) rey(bb) imy(bb)
+ac defaults_n 27 6 8 70320 l 1e-06 w 4e-06 nf 1.0
+ac defaults_p 27 6 8 70544 l 1e-06 w 4e-06 nf 1.0
+ac mobility_1_n 27 6 8 70768 l 1e-06 w 4e-06 nf 1.0
+ac mobility_1_p 27 6 8 70992 l 1e-06 w 4e-06 nf 1.0
+ac rds_outside_n 27 6 8 71216 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+ac rds_outside_p 27 6 8 71440 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+ac gate_network_n 27 6 8 71664 l 1e-06 w 4e-06 nf 2.0
+ac gate_network_p 27 6 8 71888 l 1e-06 w 4e-06 nf 2.0
+ac everything_resistive_n 27 6 8 72112 l 1e-06 w 4e-06 nf 1.0 nrd 1.0 nrs 1.0
+ac split_drain_none_n 27 6 8 72336 l 1e-06 w 4e-06 nf 1.0
+ac split_drain_none_p 27 6 8 72560 l 1e-06 w 4e-06 nf 1.0
+ac overlap_p 27 6 8 72784 l 1e-06 w 4e-06 nf 1.0
+ac junctions_n 27 6 8 73008 l 1e-06 w 4e-06 nf 1.0
+ac junctions_p 27 6 8 73232 l 1e-06 w 4e-06 nf 1.0
+ac well_distance_n 27 6 8 73456 l 1e-06 w 4e-06 nf 1.0 sc 2e-06
+ac unchecked_n 27 6 8 73680 l 1e-06 w 4e-06 nf 1.0
+ac always_checked_n 27 6 8 73904 l 1e-06 w 4e-06 nf 1.0
+columns 7 v(supply) v(g) v(s) v(b) frequency load rd rs rg rbps rbpd rbpb rbsb rbdb id 1overf
+noise defaults_n 27 7 4 74128 l 1e-06 w 4e-06 nf 1.0
+noise defaults_p 27 7 4 74192 l 1e-06 w 4e-06 nf 1.0
+noise mobility_1_n 27 7 4 74256 l 1e-06 w 4e-06 nf 1.0
+noise mobility_1_p 27 7 4 74320 l 1e-06 w 4e-06 nf 1.0
+noise rds_outside_n 27 7 4 74384 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise rds_outside_p 27 7 4 74448 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise gate_network_n 27 7 4 74512 l 1e-06 w 4e-06 nf 2.0
+noise gate_network_p 27 7 4 74576 l 1e-06 w 4e-06 nf 2.0
+noise everything_resistive_n 27 7 4 74640 l 1e-06 w 4e-06 nf 1.0 nrd 1.0 nrs 1.0
+noise split_drain_none_n 27 7 4 74704 l 1e-06 w 4e-06 nf 1.0
+noise split_drain_none_p 27 7 4 74768 l 1e-06 w 4e-06 nf 1.0
+noise overlap_p 27 7 4 74832 l 1e-06 w 4e-06 nf 1.0
+noise junctions_n 27 7 4 74896 l 1e-06 w 4e-06 nf 1.0
+noise junctions_p 27 7 4 74960 l 1e-06 w 4e-06 nf 1.0
+noise well_distance_n 27 7 4 75024 l 1e-06 w 4e-06 nf 1.0 sc 2e-06
+noise unchecked_n 27 7 4 75088 l 1e-06 w 4e-06 nf 1.0
+noise always_checked_n 27 7 4 75152 l 1e-06 w 4e-06 nf 1.0

@@ -1,0 +1,21 @@
+[package]
+name = "sumac-models"
+description = "Built-in circuit elements and semiconductor models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+# The Mozilla Public License 2.0 like the rest of Sumac, and for the BSIM3
+# equations the terms of the University of California as well. No identifier
+# names the two together, so the licence is given as a file, which says both.
+# NOTICE and LICENSE-SKY130 hold the other notices.
+license-file = "LICENSE-BSIM3"
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-expr = { path = "../sumac-expr" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-device = { path = "../sumac-device" }
+sumac-bsim4 = { path = "../sumac-bsim4" }

@@ -1,0 +1,9 @@
+the option rshunt, a resistor from every node to ground
+* ngspice 47 applies it: v(a) = 1 V.
+* Sumac once ignored the option with a warning and then found no solution at
+* v(a). Where a circuit solved without it, only the warning told the two apart.
+I1 0 a 1n
+C1 a 0 1p
+.option rshunt=1e9
+.op
+.end

@@ -1,0 +1,42 @@
+#!/bin/sh
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#
+# through-qemu COMMAND...: for tools/linux-check, in a container for x86-64 on an arm64
+# machine.  Runs a command so that it, and all that it starts, goes through QEMU (the
+# variable QEMU says where that is) and not through what Docker uses, on a Mac Rosetta.
+#
+# The rule for that lives in a user namespace of its own and ends with it (Linux 6.7 or
+# later; the container needs seccomp=unconfined).  The command runs in a second one
+# inside, as the user it was.  That one must be there before the rule is: between the
+# mount and the rule nothing for x86-64 starts at all, and a program under QEMU cannot
+# make a namespace.
+case "${1-}" in
+--rule)
+    user=$2
+    shift 2
+    pipes=$(mktemp -d) && mkfifo "$pipes/ready" "$pipes/go" || exit 3
+    unshare --user --map-user="$user" --map-group="$user" sh "$0" --command "$pipes" "$@" &
+    read -r answer <"$pipes/ready"
+    mount -t binfmt_misc none /proc/sys/fs/binfmt_misc || exit 3
+    # Any program for x86-64: the first 20 bytes of the file, and which bits of them count.
+    printf '%s' ':x86-64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:'"$QEMU"':F' \
+        >/proc/sys/fs/binfmt_misc/register || exit 3
+    echo "$answer" >"$pipes/go"
+    wait $!
+    status=$?
+    rm -r "$pipes"
+    exit $status
+    ;;
+--command)
+    pipes=$2
+    shift 2
+    echo go >"$pipes/ready"
+    read -r answer <"$pipes/go"
+    exec "$@"
+    ;;
+*)
+    exec unshare --user --map-root-user --mount sh "$0" --rule "$(id -u)" "$@"
+    ;;
+esac

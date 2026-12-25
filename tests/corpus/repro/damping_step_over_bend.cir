@@ -1,0 +1,13 @@
+the same with the trapezoidal rule
+* The circuit of bend_trbdf2.cir. vs, rs and c1 have nothing to do with v(lo), but their currents ring. An engine
+* damped that with a step of two stages, for which it did not look at v(lo): one line was wrong by 0.86 V.
+* ngspice 47 has 0.85 V in another place.
+vramp ramp 0 pulse(1.5 0 0 249.5n 249.5n 0.5n 500n)
+vcmd cmd 0 0.23
+blo lo 0 v=0.75*(1+tanh((v(ramp)-v(cmd)-0.009)/0.007))
+vs s 0 pulse(0 1 10n 1n 1n 1u 2u)
+rs s a 0.03
+c1 a 0 470n
+.option method=trap reltol=1e-5 abstol=0.1p vntol=0.1u
+.tran 5n 4.2u 0 10n
+.end

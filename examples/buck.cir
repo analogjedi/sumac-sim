@@ -1,0 +1,48 @@
+* A synchronous buck converter, 5 V to 1.8 V at 2 MHz, switched on without mercy.
+*
+*   sumac run examples/buck.cir --raw buck.raw
+*   python3 examples/look.py buck.raw
+*   python3 examples/look.py buck.raw i(l1)
+*
+* Look for:
+*
+* the start   There is no soft start, so the coil carries 5.94 A after 5 us, and v(out)
+*             overshoots to 2.58 V. Now you know what a soft start is for.
+* the output  36 % of 5 V is 1.8 V. A switch of 20 mohm and the 10 mohm of the coil
+*             stand before a load of 0.9 ohm, so 1.742 V are left.
+* the ripple  of the coil current: (5 - 1.8) V * 180 ns / 1 uH, which is 0.576 A
+* efficiency  v(eta) ends at 0.9675. By hand: the load takes 3.371 W, and 30 mohm at
+*             1.943 A rms turn 0.113 W into heat. That is 0.9675, too.
+*
+* The meter: b1 turns the power that vin delivers into a current for a capacitor, and
+* b2 does so for the load, both from 150 us on, when the start is forgotten. With 1 uF
+* the voltages v(ein) and v(eout) are energies in microjoules. An integral in the deck
+* is taken in the simulator's own steps, and is more accurate than a sum over the rows
+* afterwards: see "Known limits and defects" in docs/manual.md.
+*
+* The run warns that v(sw) jumps. So it does: these switches are ideal, and nothing at
+* that node slows them down. A warning does not change the exit code, which is 0.
+
+vin  vin 0 5
+vg   gate 0 pulse(0 1 0 5n 5n 175n 500n)
+s1   vin sw gate 0 high
+s2   sw 0 gate 0 low
+.model high sw vt=0.5 vh=0 ron=20m roff=10meg
+.model low  sw vt=0.5 vh=0 ron=10meg roff=20m
+
+l1    sw  l   1u
+rl    l   out 10m
+c1    out esr 10u
+resr  esr 0   5m
+rload out 0   0.9
+
+b1  0 ein  i={time > 150u ? -v(vin)*i(vin) : 0}
+b2  0 eout i={time > 150u ? v(out)*v(out)/0.9 : 0}
+c2  ein  0 1u
+c3  eout 0 1u
+b3  eta 0 v={time > 160u ? v(eout)/v(ein) : 0}
+.ic v(ein)=0 v(eout)=0
+
+.tran 20n 200u
+.save v(sw) v(out) i(l1) v(ein) v(eout) v(eta)
+.end

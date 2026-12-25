@@ -1,0 +1,10 @@
+/target
+/cosim/host/target
+**/*.rs.bk
+.DS_Store
+__pycache__/
+# Simulator output. Reference waveforms that tests compare against are kept.
+*.raw
+!/crates/*/tests/**/*.raw
+/tests/kit/_work/
+/tests/referee/_work/

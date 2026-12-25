@@ -1,0 +1,61 @@
+sumac-models is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). Parts of it come from the
+work of others. Their notices and terms are in three files of this crate:
+
+  LICENSE-BSIM3   the BSIM3 equations in src/bsim3.rs, translated from the
+                  code of the UC Berkeley BSIM Research Group as ngspice 47
+                  has it
+  NOTICE          this file: the other models, which follow ngspice 47, and
+                  the reference data of the tests
+  LICENSE-SKY130  the model cards marked SKY130 in the test circuits, which
+                  come from the SkyWater SKY130 process design kit
+
+The other models
+
+The models of diodes, bipolar transistors, switches, resistors, capacitors and
+inductors in this crate follow the equations of the corresponding models of
+ngspice 47 (https://ngspice.sourceforge.io): the same parameters with the same
+meaning, in code written for Sumac. Those models go back to SPICE3 of the
+University of California, Berkeley: "Copyright 1990 Regents of the University
+of California. All rights reserved. Author: 1985 Thomas L. Quarles", for the
+switches 1985 Gordon Jacobs and for noise 1987 Gary W. Ng, with later changes
+by Alan Gillespie, Paolo Nenzi, Dietmar Warning, Jon Engelbert, Arpad Buermen
+and others. src/bsim3.rs limits Newton steps with the functions of the crate
+sumac-bsim4, which restate functions of ngspice; the NOTICE there says so.
+
+Reference data of the tests
+
+The files tests/ngspice/*.raw were computed with ngspice 47 from the circuits
+tests/ngspice/*.cir, which were written for Sumac except for the model cards
+that LICENSE-SKY130 names.
+
+ngspice is distributed under this licence, which its file COPYING calls the
+"Modified BSD" licence:
+
+Copyright 1985 - 2018, Regents of the University of California and others
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

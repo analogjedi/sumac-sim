@@ -1,0 +1,39 @@
+a buck converter whose record steps over the bend of v(lo)
+* The controller is a set of sources without memory, the bridge and its drivers are SKY130 transistors.
+* At 4.13 us an engine went over a whole edge of v(lo) in one step. The library is that of the kit for ngspice.
+.lib "sky130.lib.spice" tt
+.temp 27
+Vdd vdd 0 1.5
+.option method=trap reltol=1e-5 abstol=0.1p vntol=0.1u
+Vref ref 0 pwl(0 0 6u 0.75)
+Vramp ramp 0 pulse(1.5 0 0 249.5n 249.5n 0.5n 500n)
+Gerr 0 comp ref out 1.25m
+Ccomp comp 0 1n
+Rleak comp 0 100meg
+Venable ss 0 pwl(0 1 200n 0)
+Breset comp 0 i=v(comp)*v(ss)*0.1
+Bcmd cmd 0 v=v(ref)+v(comp)+2.5*(v(ref)-v(out))-(4/0.15)*(v(lx)-v(out))
+Bhp hi 0 v=0.5*v(vdd)*(1+tanh((v(ramp)-v(cmd)+0.009)/0.007))
+Bln lo 0 v=0.5*v(vdd)*(1+tanh((v(ramp)-v(cmd)-0.009)/0.007))
+xph0 ha hi vdd vdd sky130_fd_pr__pfet_01v8 w=8.0 l=0.18 m=1 ad=2.4 as=2.4 pd=16.6 ps=16.6
+xnh0 ha hi 0 0 sky130_fd_pr__nfet_01v8 w=4.0 l=0.18 m=1 ad=1.2 as=1.2 pd=8.6 ps=8.6
+xph1 gh ha vdd vdd sky130_fd_pr__pfet_01v8 w=8.0 l=0.18 m=16 ad=2.4 as=2.4 pd=16.6 ps=16.6
+xnh1 gh ha 0 0 sky130_fd_pr__nfet_01v8 w=4.0 l=0.18 m=16 ad=1.2 as=1.2 pd=8.6 ps=8.6
+xpl0 la lo vdd vdd sky130_fd_pr__pfet_01v8 w=8.0 l=0.18 m=1 ad=2.4 as=2.4 pd=16.6 ps=16.6
+xnl0 la lo 0 0 sky130_fd_pr__nfet_01v8 w=4.0 l=0.18 m=1 ad=1.2 as=1.2 pd=8.6 ps=8.6
+xpl1 gl la vdd vdd sky130_fd_pr__pfet_01v8 w=8.0 l=0.18 m=16 ad=2.4 as=2.4 pd=16.6 ps=16.6
+xnl1 gl la 0 0 sky130_fd_pr__nfet_01v8 w=4.0 l=0.18 m=16 ad=1.2 as=1.2 pd=8.6 ps=8.6
+xpowerp sw gh vdd vdd sky130_fd_pr__pfet_01v8 w=10.0 l=0.18 m=300 ad=3.0 as=3.0 pd=20.6 ps=20.6
+xpowern sw gl 0 0 sky130_fd_pr__nfet_01v8 w=10.0 l=0.18 m=150 ad=3.0 as=3.0 pd=20.6 ps=20.6
+Dfree 0 sw clamp
+Drec sw vdd clamp
+.model clamp d(is=10u n=1.03 rs=0.04 cjo=25p eg=0.28 xti=1)
+Cpar sw 0 35p
+Lout sw lx 3.3u
+Rdcr lx out 0.15
+Resr out co 0.03
+Cout co 0 470n
+Iload out 0 pwl(0 0 6u 0.035 36.0u 0.035 36.2u 0.08 72.0u 0.08 72.2u 0.035)
+.save v(out) i(vdd) i(lout) v(sw) v(comp) v(cmd) v(gh) v(gl) v(ha) v(la) v(hi) v(lo) v(ramp) v(co) v(lx) v(ref) v(ss)
+.tran 5n 4.2u 0 10n
+.end

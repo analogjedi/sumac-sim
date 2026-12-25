@@ -1,0 +1,12 @@
+* Two-stage op-amp as a unity-gain buffer: operating point.
+* Expect: out within a few mV of the 0.9 V input, tail near 0.2 V.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "opamp.inc"
+Vdd vdd 0 1.8
+Vin inp 0 0.9
+Ib vdd ib 20u
+X1 inp out out vdd 0 ib opamp
+Cl out 0 2p
+.op
+.end

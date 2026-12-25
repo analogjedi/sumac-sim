@@ -1,0 +1,8 @@
+* a 0.3 ns wide behavioural pulse at 50 ns into an RC of 1 ns; true peak of v(out) and the area
+B1 in 0 V = exp(-((time-50n)/0.3n)*((time-50n)/0.3n))
+R1 in out 1k
+C1 out 0 1p
+R2 in q 1k
+C2 q 0 1u
+.tran 5n 200n
+.end

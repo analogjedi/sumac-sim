@@ -1,0 +1,10 @@
+* clamp operating point: pin is really at 6.9 mV
+Vin in 0 48
+R1 in rail 0.01
+R2 rail 0 1k
+R3 pin x 1
+D1 x rail dclamp
+R4 pin 0 10meg
+.model dclamp d(is=6.427187411113502e-10)
+.op
+.end

@@ -1,0 +1,630 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+//! Solves circuit equations: operating point, DC sweeps, transient,
+//! small-signal and noise analysis.
+//!
+//! [`Simulator`] owns one circuit. Transient analysis is a dialogue: propose a
+//! step, look at it, then commit it or propose a shorter one. That is what makes
+//! exact co-simulation with programs that cannot go back in time possible; for
+//! plain use, [`Simulator::run_transient`] does it all.
+
+mod ac;
+mod cancel;
+mod drive;
+mod equations;
+mod error;
+mod follow;
+mod history;
+mod internals;
+mod noise;
+mod op;
+mod pool;
+mod reduced;
+mod solver;
+mod time;
+mod tran;
+
+pub use ac::frequencies;
+pub use cancel::Cancel;
+pub use error::Error;
+pub use sumac_device::Unknown;
+pub use internals::Internal;
+pub use noise::{NoiseOrigin, NoisePoint, NoiseReport};
+pub use time::{instant, RESOLUTION};
+
+use drive::Drive;
+use equations::Equations;
+use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Options, Sweep, SweepScale, SweepTarget};
+use sumac_device::{lower, DeviceBuilder, System};
+use sumac_num::C64;
+use noise::{area, Generators};
+use op::Dc;
+use pool::Pool;
+use tran::Stepper;
+use std::collections::HashMap;
+
+/// How much work an analysis took.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Transient steps kept, repeated for accuracy, and repeated because
+    /// Newton's method failed.
+    pub accepted: u64,
+    pub rejected: u64,
+    pub diverged: u64,
+    /// Repeated because a growing mode would have been turned round.
+    pub unstable: u64,
+    /// Evaluations of all devices with their derivatives, each followed by a
+    /// matrix factorisation.
+    pub evaluations: u64,
+    /// Evaluations without derivatives, to see whether a solution is one.
+    pub checks: u64,
+    /// Moments at which a node of the circuit changed its voltage in no time, because
+    /// nothing that stores charge holds it.
+    pub jumps: u64,
+    /// Solutions of the linear equations that had to be refined until they satisfied
+    /// them to rounding.
+    pub refined: u64,
+    /// Matrices factored once more, with other pivots, because that was not enough.
+    pub renewed: u64,
+}
+
+/// What a transient analysis should cover.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TranSpec {
+    /// Suggested interval between points; also limits the step, as in SPICE.
+    pub step: f64,
+    pub stop: f64,
+    pub max_step: Option<f64>,
+    /// Start from the initial conditions instead of the operating point.
+    pub uic: bool,
+}
+
+/// What a point of a DC sweep leaves for the next one. See
+/// [`Simulator::dc_point`].
+#[derive(Clone, Debug, Default)]
+pub struct DcState {
+    unknowns: HashMap<String, f64>,
+    /// What each device with a memory remembers.
+    memory: HashMap<String, Vec<f64>>,
+}
+
+/// What every analysis needs.
+pub(crate) struct Core {
+    eq: Equations,
+    opt: Options,
+    drive: Drive,
+    pool: Pool,
+    stats: Stats,
+    cancel: Cancel,
+    /// What the user should know about the transient analysis.
+    warnings: Vec<String>,
+}
+
+pub struct Simulator {
+    circuit: Circuit,
+    core: Core,
+    dc: Dc,
+    /// Last DC solution.
+    x: Vec<f64>,
+    solved: bool,
+    stepper: Option<Stepper>,
+    stop: f64,
+}
+
+impl Simulator {
+    pub fn new(circuit: Circuit, builders: &[&dyn DeviceBuilder]) -> Result<Simulator, Error> {
+        for (what, list) in [(".ic", &circuit.ics), (".nodeset", &circuit.nodesets)] {
+            if let Some(&(node, v)) = list.iter().find(|p| p.0 == 0 || p.0 as usize >= circuit.node_count() || !p.1.is_finite()) {
+                let name = if (node as usize) < circuit.node_count() { circuit.node_name(node) } else { "?" };
+                return Err(Error::Request(format!("{what} cannot set node {node} ('{name}') to {v} V")));
+            }
+        }
+        let names = circuit.devices.iter().map(|d| d.name.clone()).collect();
+        let eq = Equations::new(lower(&circuit, builders)?, names, &circuit.options);
+        let opt = circuit.options.clone();
+        let threads = match opt.threads {
+            0 => eq.useful_threads().min(fast_cores()),
+            n => n,
+        };
+        Ok(Simulator {
+            dc: Dc::new(&eq),
+            x: vec![0.0; eq.len()],
+            solved: false,
+            stepper: None,
+            stop: 0.0,
+            circuit,
+            core: Core {
+                drive: Drive::new(&eq.sys),
+                pool: Pool::new(threads),
+                stats: Stats::default(),
+                cancel: Cancel::new(),
+                warnings: Vec::new(),
+                opt,
+                eq,
+            },
+        })
+    }
+
+    /// Let `cancel` stop whatever this simulator does. A cancelled step leaves
+    /// the committed time and solution as they were.
+    pub fn set_cancel(&mut self, cancel: Cancel) {
+        self.core.cancel = cancel;
+    }
+
+    /// Work done so far by all analyses.
+    pub fn stats(&self) -> Stats {
+        self.core.stats
+    }
+    /// What the user should know about the present transient analysis: initial
+    /// conditions that contradict each other, and the first jump.
+    pub fn warnings(&self) -> &[String] {
+        &self.core.warnings
+    }
+    /// Threads in use.
+    pub fn threads(&self) -> usize {
+        self.core.pool.threads()
+    }
+
+    pub fn circuit(&self) -> &Circuit {
+        &self.circuit
+    }
+    /// The equations being solved: names and kinds of all unknowns.
+    pub fn system(&self) -> &System {
+        &self.core.eq.sys
+    }
+    /// The unknown that holds a device's current, if it has one.
+    pub fn branch(&self, dev: DeviceId) -> Option<Unknown> {
+        self.core.eq.sys.branch.get(&dev).copied()
+    }
+
+    /// Find the operating point. Returns the value of every unknown.
+    pub fn op(&mut self) -> Result<&[f64], Error> {
+        self.solve_dc(false)?;
+        Ok(&self.x)
+    }
+
+    /// The last DC solution: of an operating point, of the present point of a
+    /// sweep, or the one around which a small-signal analysis was made.
+    pub fn solution(&self) -> &[f64] {
+        &self.x
+    }
+
+    fn solve_dc(&mut self, hold_ics: bool) -> Result<(), Error> {
+        let mut b = vec![0.0; self.core.eq.len()];
+        // Only a transient analysis holds initial conditions, and it starts
+        // from the waveforms: a DC value given beside them does not apply.
+        if hold_ics {
+            self.core.drive.at(0.0, &mut b);
+        } else {
+            self.core.drive.dc(&mut b);
+        }
+        let hold = if hold_ics { &self.circuit.ics[..] } else { &[] };
+        let mut x = std::mem::take(&mut self.x);
+        let guess = if self.solved { &[][..] } else { &self.circuit.nodesets };
+        let r = self.dc.solve(&mut self.core, &b, guess, hold, &mut x, self.solved);
+        self.x = x;
+        self.solved = r.is_ok();
+        if r.is_err() {
+            self.x.fill(0.0);
+        }
+        r?;
+        for &(node, v) in hold {
+            let got = self.x[node as usize];
+            if (got - v).abs() > 1e-3 * v.abs() + 1e-5 {
+                let name = self.circuit.node_name(node);
+                return Err(Error::Request(format!("cannot hold v({name}) at {v} V: the circuit fixes it at {got} V")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Solve at every combination of swept values, the first sweep varying
+    /// fastest. `each` receives the swept values and the solution.
+    ///
+    /// Each run of the first sweep is a curve of its own: it starts like an
+    /// operating point, and from there on the circuit remembers the point
+    /// before, such as which way its switches were thrown. ngspice does so for
+    /// voltage-controlled switches with a positive hysteresis; its other
+    /// switches begin a curve with the end of the curve before as their past.
+    pub fn dc_sweep(&mut self, sweeps: &[Sweep], mut each: impl FnMut(&[f64], &[f64])) -> Result<(), Error> {
+        self.dc_sweep_with(sweeps, |sim, at| each(at, &sim.x))
+    }
+
+    /// Like [`Simulator::dc_sweep`], but `each` receives the simulator itself, to
+    /// ask for more than the solution, which [`Simulator::solution`] holds.
+    pub fn dc_sweep_with(
+        &mut self,
+        sweeps: &[Sweep],
+        mut each: impl FnMut(&Simulator, &[f64]),
+    ) -> Result<(), Error> {
+        let mut grid = Vec::new();
+        for s in sweeps {
+            let SweepTarget::Source(dev) = s.target else {
+                return Err(Error::Request("temperature sweeps need the circuit to be rebuilt at each point".into()));
+            };
+            let count = (s.stop - s.start) / s.step;
+            if !(count >= 0.0) || count > 1e8 {
+                return Err(Error::Request(format!("cannot sweep from {} to {} in steps of {}", s.start, s.stop, s.step)));
+            }
+            if self.core.drive.rows(dev).is_none() {
+                let name = &self.circuit.devices[dev as usize].name;
+                return Err(Error::Request(format!("'{name}' is not an independent source")));
+            }
+            grid.push((dev, s.start, s.step, (count + 1e-6).floor() as usize + 1));
+        }
+        let total: usize = grid.iter().map(|g| g.3).product();
+        let mut at = vec![0.0; grid.len()];
+        let mut result = Ok(());
+        for k in 0..total {
+            if k % grid.first().map_or(1, |g| g.3) == 0 {
+                self.forget();
+            }
+            let mut rest = k;
+            for (v, &(dev, start, step, n)) in at.iter_mut().zip(&grid) {
+                *v = start + (rest % n) as f64 * step;
+                rest /= n;
+                self.core.drive.sweep(&self.circuit, dev, Some(*v))?;
+            }
+            result = self.solve_and_remember();
+            if result.is_err() {
+                break;
+            }
+            each(self, &at);
+        }
+        self.forget();
+        for &(dev, ..) in &grid {
+            self.core.drive.sweep(&self.circuit, dev, None)?;
+        }
+        result
+    }
+
+    fn solve_and_remember(&mut self) -> Result<(), Error> {
+        self.solve_dc(false)?;
+        let v = &mut self.dc.values;
+        v.memory.copy_from_slice(&v.new_memory);
+        Ok(())
+    }
+
+    /// The next DC solution is found as if it were the first.
+    fn forget(&mut self) {
+        self.dc.values.memory.fill(0.0);
+        self.solved = false;
+    }
+
+    /// One point of a sweep that also changes the circuit itself, as a
+    /// temperature does. `before` is the state at the point before, which may
+    /// come from another simulator of the same circuit; without it, the point is
+    /// the first of a curve. Returns the solution and the state to go on from.
+    pub fn dc_point(&mut self, sources: &[(DeviceId, f64)], before: Option<&DcState>) -> Result<(&[f64], DcState), Error> {
+        self.forget();
+        if let Some(state) = before {
+            self.resume(state);
+        }
+        for &(dev, value) in sources {
+            self.core.drive.sweep(&self.circuit, dev, Some(value))?;
+        }
+        let result = self.solve_and_remember();
+        for &(dev, _) in sources {
+            self.core.drive.sweep(&self.circuit, dev, None)?;
+        }
+        let state = self.dc_state();
+        self.dc.values.memory.fill(0.0);
+        result?;
+        Ok((&self.x, state))
+    }
+
+    /// Everything by name: another temperature may select other models and with
+    /// them another order of the unknowns.
+    fn dc_state(&self) -> DcState {
+        let sys = &self.core.eq.sys;
+        let unknowns = (0..sys.len()).map(|u| (sys.name(u as Unknown).to_string(), self.x[u])).collect();
+        let name = |dev: DeviceId| self.circuit.devices[dev as usize].name.clone();
+        let memory = self.core.eq.memories().map(|(dev, places)| {
+            (name(dev), places.map(|k| self.dc.values.memory[k]).collect())
+        });
+        DcState { unknowns, memory: memory.collect() }
+    }
+
+    fn resume(&mut self, state: &DcState) {
+        let sys = &self.core.eq.sys;
+        for u in 1..sys.len() {
+            if let Some(&x) = state.unknowns.get(sys.name(u as Unknown)) {
+                self.x[u] = x;
+            }
+        }
+        for (dev, places) in self.core.eq.memories() {
+            if let Some(kept) = state.memory.get(&self.circuit.devices[dev as usize].name) {
+                places.zip(kept).for_each(|(k, &v)| self.dc.values.memory[k] = v);
+            }
+        }
+        self.solved = true;
+    }
+
+    /// Small-signal response at each frequency, around an operating point that is
+    /// solved for this analysis. Whatever ran before has no influence on it: a
+    /// switch whose control lies inside its hysteresis band is as `on` or `off`
+    /// in the netlist say.
+    pub fn ac(
+        &mut self,
+        scale: SweepScale,
+        points: usize,
+        start: f64,
+        stop: f64,
+        mut each: impl FnMut(f64, &[C64]),
+    ) -> Result<(), Error> {
+        let list = frequencies(scale, points, start, stop)?;
+        self.solve_dc(false)?;
+        let n = self.core.eq.len();
+        let (mut re, mut im, mut x) = (vec![0.0; n], vec![0.0; n], vec![C64::ZERO; n]);
+        self.core.drive.dc(&mut re);
+        let mut s = ac::SmallSignal::new(&mut self.core, &self.x, &re);
+        self.core.drive.ac(&mut re, &mut im);
+        for f in list {
+            self.core.cancel.check()?;
+            s.set_frequency(&self.core.eq, f)?;
+            s.respond(&self.core.eq, &re, &im, &mut x, &mut self.core.stats)?;
+            each(f, &x);
+        }
+        Ok(())
+    }
+
+    /// Noise of the voltage `output.0 - output.1`, also referred to the
+    /// independent source `input`. `each` receives every frequency. The operating
+    /// point is the one [`Simulator::ac`] uses.
+    #[allow(clippy::too_many_arguments)]
+    pub fn noise(
+        &mut self,
+        output: (NodeId, NodeId),
+        input: DeviceId,
+        scale: SweepScale,
+        points: usize,
+        start: f64,
+        stop: f64,
+        mut each: impl FnMut(NoisePoint<'_>),
+    ) -> Result<NoiseReport, Error> {
+        let list = frequencies(scale, points, start, stop)?;
+        if start == 0.0 {
+            return Err(Error::Request("noise analysis must start above 0 Hz, where flicker noise is infinite".into()));
+        }
+        let Some(rows) = self.core.drive.rows(input).map(<[_]>::to_vec) else {
+            let name = &self.circuit.devices[input as usize].name;
+            return Err(Error::Request(format!("'{name}' is not an independent source")));
+        };
+        self.solve_dc(false)?;
+        let n = self.core.eq.len();
+        let (mut b, mut y) = (vec![0.0; n], vec![C64::ZERO; n]);
+        self.core.drive.dc(&mut b);
+        let mut s = ac::SmallSignal::new(&mut self.core, &self.x, &b);
+        let sources = Generators::new(&self.core, &self.x)?;
+        let zero = || vec![0.0; sources.origins.len()];
+        let (mut parts, mut before, mut last) = (zero(), zero(), None);
+        let mut report = NoiseReport { parts: zero(), ..Default::default() };
+        for f in list {
+            self.core.cancel.check()?;
+            s.set_frequency(&self.core.eq, f)?;
+            s.influence(&self.core.eq, output, &mut y, &mut self.core.stats)?;
+            sources.parts(&y, f, &mut parts);
+            if let Some(k) = parts.iter().position(|p| !p.is_finite()) {
+                let device = &self.circuit.devices[sources.origins[k].device as usize].name;
+                return Err(Error::NotFinite {
+                    unknown: solver::describe(&self.core.eq.sys, output.0),
+                    device: Some(format!("the noise of {device}")),
+                });
+            }
+            let gain = rows.iter().fold(C64::ZERO, |h, &(row, weight)| h + y[row as usize] * weight).abs();
+            each(NoisePoint { frequency: f, output: parts.iter().sum(), gain, parts: &parts });
+            if let Some((f0, gain0)) = last {
+                let (up0, up) = (1.0 / (gain0 * gain0), 1.0 / (gain * gain));
+                for ((sum, &s0), &s1) in report.parts.iter_mut().zip(&before).zip(&parts) {
+                    *sum += area(f0, s0, f, s1);
+                    // What makes no noise has no equivalent at the input, even
+                    // if nothing gets from there to the output.
+                    if s0 + s1 > 0.0 {
+                        report.input += area(f0, s0 * up0, f, s1 * up);
+                    }
+                }
+            }
+            last = Some((f, gain));
+            std::mem::swap(&mut before, &mut parts);
+        }
+        report.output = report.parts.iter().sum();
+        report.origins = sources.origins;
+        Ok(report)
+    }
+
+    /// Prepare a transient analysis and stop at time 0.
+    pub fn start_transient(&mut self, spec: &TranSpec) -> Result<(), Error> {
+        let ok = |v: f64| v > 0.0 && v.is_finite();
+        if !ok(spec.step) || !ok(spec.stop) || !spec.max_step.is_none_or(ok) {
+            return Err(Error::Request("transient analysis needs positive step and stop times".into()));
+        }
+        self.stepper = None;
+        self.core.warnings.clear();
+        self.core.stats.jumps = 0;
+        self.core.drive.settle();
+        let mut q_shift = Vec::new();
+        if spec.uic {
+            self.x.fill(0.0);
+            self.solved = false;
+            for &(node, v) in &self.circuit.ics {
+                self.x[node as usize] = v;
+            }
+            for &(i, v) in &self.core.eq.sys.inductor_ics {
+                self.x[i as usize] = v;
+            }
+            for &(p, n, v, c) in &self.core.eq.sys.capacitor_ics {
+                // Charge the capacitor as asked, whatever its nodes say.
+                let q = c * (v - (self.x[p as usize] - self.x[n as usize]));
+                q_shift.extend([(p, q), (n, -q)]);
+            }
+            let wrong = (1..self.x.len()).find(|&u| !self.x[u].is_finite());
+            if let Some(u) = wrong.or(q_shift.iter().find(|q| !q.1.is_finite()).map(|q| q.0 as usize)) {
+                let name = solver::describe(&self.core.eq.sys, u as Unknown);
+                return Err(Error::Request(format!("an initial condition at {name} is not a finite number")));
+            }
+            // Nobody can give initial values for nodes inside devices. Zero
+            // would forward bias every well at a supply.
+            let Core { eq, opt, drive, pool, .. } = &mut self.core;
+            let mut b = vec![0.0; eq.len()];
+            drive.at(0.0, &mut b);
+            eq.settle_inside(&mut self.x, &b, &mut self.dc.values, opt.gmin, pool);
+        } else {
+            self.solve_dc(true).map_err(|e| match e {
+                Error::NoConvergence { unknowns, .. } => Error::NoStart { unknowns },
+                other => other,
+            })?;
+        }
+        let max_step = spec.max_step.unwrap_or_else(|| spec.step.min(spec.stop / 50.0));
+        self.stop = spec.stop;
+        let mut s = Stepper::new(&mut self.core, &self.x, &q_shift, spec.step, spec.stop, max_step)?;
+        // What was given need not be a state of the circuit.
+        if spec.uic || !self.circuit.ics.is_empty() {
+            let moved = s.begin(&mut self.core)?;
+            if spec.uic {
+                self.core.warnings.extend(self.contradiction(s.committed(), &moved));
+            }
+        }
+        self.stepper = Some(s);
+        Ok(())
+    }
+
+    /// Whether the state `x` just after time 0 keeps the initial conditions, and if not,
+    /// who is to blame. `moved`: see [`Stepper::begin`].
+    fn contradiction(&self, x: &[f64], moved: &[f64]) -> Option<String> {
+        let opt = &self.core.opt;
+        let kept = |v: f64, given: f64, least: f64| (v - given).abs() <= 10.0 * (opt.reltol * v.abs().max(given.abs()) + least);
+        let across = |of: &[f64], d: &Device| of[d.nodes[0] as usize] - of[d.nodes[1] as usize];
+        let mut lost: Vec<String> = Vec::new();
+        for &(node, v) in &self.circuit.ics {
+            if !kept(x[node as usize], v, opt.vntol) {
+                lost.push(format!("v({}) = {v} V", self.circuit.node_name(node)));
+            }
+        }
+        // Largest charge and flux that a source has had to change.
+        let (mut charge, mut flux) = (0.0f64, 0.0f64);
+        for (dev, d) in (0..).zip(&self.circuit.devices) {
+            let Some(given) = d.params.get("ic") else { continue };
+            match d.kind {
+                Kind::Capacitor if !kept(across(x, d), given, opt.vntol) => {
+                    lost.push(format!("{} with {given} V", d.name));
+                    let c = self.core.eq.sys.capacitor_ics.iter().filter(|c| (c.0, c.1) == (d.nodes[0], d.nodes[1])).map(|c| c.3);
+                    charge = charge.max(c.fold(0.0, f64::max) * (across(x, d) - given).abs());
+                }
+                Kind::Inductor => {
+                    let Some(i) = self.branch(dev) else { continue };
+                    if !kept(x[i as usize], given, opt.abstol) {
+                        lost.push(format!("{} with {given} A", d.name));
+                        flux = flux.max(across(moved, d).abs());
+                    }
+                }
+                _ => {}
+            }
+        }
+        if lost.is_empty() {
+            return None;
+        }
+        let much = |v: f64, all: f64| all > 0.0 && v.abs() > 1e-3 * all;
+        let mut winners = Vec::new();
+        for (dev, d) in (0..).zip(&self.circuit.devices) {
+            let through = self.branch(dev).filter(|_| d.kind != Kind::Inductor).map_or(0.0, |i| moved[i as usize]);
+            if much(through, charge) || d.kind == Kind::ISource && much(across(moved, d), flux) {
+                winners.push(d.name.as_str());
+            }
+        }
+        let by = if winners.is_empty() { "the rest of the circuit".into() } else { winners.join(", ") };
+        Some(format!("initial conditions contradict {by} and are not kept: {}", lost.join(", ")))
+    }
+
+    fn stepper(&self) -> &Stepper {
+        self.stepper.as_ref().expect("no transient analysis has been started")
+    }
+
+    /// Committed time of the transient analysis.
+    pub fn time(&self) -> f64 {
+        self.stepper().time
+    }
+    /// All unknowns at the committed time.
+    pub fn committed(&self) -> &[f64] {
+        self.stepper().committed()
+    }
+    /// End of the proposed step and all unknowns there.
+    pub fn proposed(&self) -> Option<(f64, &[f64])> {
+        self.stepper().proposed()
+    }
+    /// An unknown at time `t` within the proposed step.
+    pub fn interpolate(&self, u: Unknown, t: f64) -> f64 {
+        self.stepper().interpolate(u, t)
+    }
+    /// Solve one step that ends at `limit` or earlier, without committing it.
+    /// Replaces an earlier proposal. Returns the time it reaches. A limit in the
+    /// present [`instant`] is reached as the circuit is now.
+    pub fn propose(&mut self, limit: f64) -> Result<f64, Error> {
+        let s = self.stepper.as_mut().expect("no transient analysis has been started");
+        if !(limit > s.time) {
+            return Err(Error::Request(format!("cannot step from {} back to {limit}", s.time)));
+        }
+        s.propose(&mut self.core, limit)
+    }
+    /// Accept the proposed step. Set `corner` if something outside the circuit
+    /// changes abruptly at this time.
+    pub fn commit(&mut self, corner: bool) {
+        let s = self.stepper.as_mut().expect("no transient analysis has been started");
+        s.commit(&mut self.core, corner);
+    }
+    /// Whether the next step starts afresh, without using what was before.
+    pub fn starts_afresh(&self) -> bool {
+        self.stepper().starts_afresh()
+    }
+    /// Let an external source move to `value` within `ramp` seconds, starting at
+    /// the committed time.
+    pub fn set_external(&mut self, dev: DeviceId, value: f64, ramp: f64) -> Result<(), Error> {
+        let t = self.stepper.as_ref().map_or(0.0, |s| s.time);
+        self.core.drive.set(&self.circuit, dev, value, t, ramp)?;
+        if let Some(s) = &mut self.stepper {
+            s.restart(&self.core.drive);
+        }
+        Ok(())
+    }
+
+    /// Like [`Simulator::set_external`] for several sources that change at the
+    /// same moment, each given as (source, value, ramp). The next step is
+    /// shortened for the corner once, not once per source. It starts afresh even
+    /// if nothing changes: a caller may know that the last points mislead.
+    pub fn set_externals(&mut self, changes: &[(DeviceId, f64, f64)]) -> Result<(), Error> {
+        let t = self.stepper.as_ref().map_or(0.0, |s| s.time);
+        for &(dev, value, ramp) in changes {
+            self.core.drive.set(&self.circuit, dev, value, t, ramp)?;
+        }
+        if let Some(s) = &mut self.stepper {
+            s.restart(&self.core.drive);
+        }
+        Ok(())
+    }
+
+    /// Value of an external source for DC analyses and at the start of the next
+    /// transient analysis. Ends the present one.
+    pub fn preset_external(&mut self, dev: DeviceId, value: f64) -> Result<(), Error> {
+        self.stepper = None;
+        self.core.drive.preset(&self.circuit, dev, value)
+    }
+
+    /// Run a whole transient analysis. `each` receives every committed time,
+    /// starting with 0, and all unknowns.
+    pub fn run_transient(&mut self, spec: &TranSpec, mut each: impl FnMut(f64, &[f64])) -> Result<(), Error> {
+        self.start_transient(spec)?;
+        each(0.0, self.committed());
+        while self.time() < self.stop {
+            self.propose(self.stop)?;
+            self.commit(false);
+            each(self.time(), self.committed());
+        }
+        Ok(())
+    }
+}
+
+/// Processor cores worth using for numerical work.
+fn fast_cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
+}

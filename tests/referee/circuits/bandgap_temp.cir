@@ -1,0 +1,9 @@
+* Bandgap output against temperature.
+* Expect: a shallow curve around 1.2 V, a few tens of ppm/K or better.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "bandgap.inc"
+Vdd vdd 0 1.8
+X1 vref vdd pg a b bandgap
+.dc temp -40 125 5
+.end

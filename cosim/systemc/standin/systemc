@@ -1,0 +1,85 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+// Declarations only, in the shape of IEEE 1666-2011, for checking that
+// sumac_sc.h and the example compile where SystemC is not installed. Nothing
+// here runs, and agreeing with it says nothing about the real library.
+#ifndef SUMAC_SYSTEMC_STANDIN
+#define SUMAC_SYSTEMC_STANDIN
+
+#include <cstdint>
+
+namespace sc_dt {
+template <int W> class sc_uint {
+  public:
+    sc_uint(std::uint64_t v = 0);
+    std::uint64_t to_uint64() const;
+    operator std::uint64_t() const;
+};
+} // namespace sc_dt
+
+namespace sc_core {
+enum sc_time_unit { SC_FS, SC_PS, SC_NS };
+enum sc_starvation_policy { SC_RUN_TO_TIME, SC_EXIT_ON_STARVATION };
+enum sc_status { SC_ELABORATION, SC_RUNNING, SC_STOPPED };
+
+class sc_time {
+  public:
+    sc_time();
+    sc_time(double, sc_time_unit);
+    std::uint64_t value() const;
+    static sc_time from_value(std::uint64_t);
+};
+extern const sc_time SC_ZERO_TIME;
+
+void sc_set_time_resolution(double, sc_time_unit);
+const sc_time &sc_time_stamp();
+void sc_start(const sc_time &, sc_starvation_policy = SC_RUN_TO_TIME);
+void sc_stop();
+sc_status sc_get_status();
+bool sc_pending_activity();
+bool sc_pending_activity_at_current_time();
+sc_time sc_time_to_pending_activity();
+
+template <class T> class sc_signal {
+  public:
+    sc_signal(const char *name);
+    sc_signal(const char *name, const T &initial);
+    void write(const T &);
+    const T &read() const;
+};
+struct sc_event_finder {};
+template <class T> class sc_in {
+  public:
+    void bind(sc_signal<T> &);
+    const T &read() const;
+    sc_event_finder &pos() const;
+};
+template <class T> class sc_out {
+  public:
+    void bind(sc_signal<T> &);
+    const T &read() const;
+    void write(const T &);
+};
+
+struct sc_module_name {
+    sc_module_name(const char *);
+};
+struct sc_sensitive {
+    template <class T> sc_sensitive &operator<<(const T &);
+};
+class sc_module {
+  public:
+    sc_sensitive sensitive;
+    void dont_initialize();
+};
+} // namespace sc_core
+
+#define SC_MODULE(name) struct name : sc_core::sc_module
+#define SC_CTOR(name)                      \
+    typedef name SC_CURRENT_USER_MODULE;   \
+    name(sc_core::sc_module_name)
+#define SC_METHOD(process) (void)&SC_CURRENT_USER_MODULE::process
+
+#endif

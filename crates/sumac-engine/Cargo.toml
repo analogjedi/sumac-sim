@@ -1,0 +1,19 @@
+[package]
+name = "sumac-engine"
+description = "Solves circuit equations: operating point, sweeps, transient and small-signal analysis"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-sparse = { path = "../sumac-sparse" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-device = { path = "../sumac-device" }
+
+[dev-dependencies]
+sumac-models = { path = "../sumac-models" }

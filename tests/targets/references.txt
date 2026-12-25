@@ -1,0 +1,24 @@
+# Voltages of the standard circuit that targets.py holds a simulator against: tt,
+# 27 C, units of 20 fF, the "combined" library of the SkyWater 130 kit as
+# tests/referee/simulators.py repairs it.  Name, value, unit, and in the comment
+# above each what computed it.  Sumac is this repository's engine as it was in
+# December 2026; "older" is the transient engine before it, which is not published;
+# ngspice is ngspice 47.
+
+# The control voltage at which the loop's oscillator runs at 80 MHz.  ngspice,
+# options abstol=1e-13 vntol=1e-7 chgtol=1e-16 trtol=1: 0.8483434 at 1e-5, 0.8483418 at
+# 1e-6.  Sumac: 0.8483454 at 1e-5, 0.8483428 at 1e-6, 0.8483422 at 1e-7.  Older:
+# 0.8483440 at 1e-6.
+vstar 0.848342 V
+
+# The converter's top plate at the end of the three patterns of targets.py.
+# Sumac at 1e-6: 0.8995215606, 0.8925483180, 0.4528243353.  ngspice at 1e-6, usual
+# options: 0.8995215595, 0.8925483176, 0.4528243348.  Older at 1e-6: 16 nV higher.
+end-held 0.899521560 V
+end-minor 0.892548318 V
+end-major 0.452824335 V
+
+# The mean of c over the levels, see targets.py.  A search to 0.00004 LSB with Sumac
+# at 1e-6 gives -0.11851 for the levels of the full run and -0.11848 for the quick
+# ones; one to 0.0001 LSB with ngspice at 1e-6 gives -0.11846 for the quick ones.
+offset -0.1185 LSB

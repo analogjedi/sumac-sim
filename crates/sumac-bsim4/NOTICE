@@ -1,0 +1,66 @@
+sumac-bsim4 is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). Parts of it come from the
+work of others. Their notices and terms are in three files of this crate:
+
+  LICENSE-BSIM4   the BSIM4 equations, translated from the code of the UC
+                  Berkeley BSIM Research Group as ngspice 47 has it
+  NOTICE          this file: the limiting of Newton steps, which restates
+                  functions of ngspice 47, and the reference data of the tests
+  LICENSE-SKY130  the model cards in the reference data, which come from the
+                  SkyWater SKY130 process design kit
+
+Limiting of Newton steps
+
+The functions gate, drain and junction in src/limiting.rs, and gate_plain in
+its tests, restate the functions DEVfetlim, DEVlimvds and DEVpnjlim of ngspice
+47 (https://ngspice.sourceforge.io), file src/spicelib/devices/devsup.c: the
+same decisions with the same constants, written without branches so that
+several transistors are limited at once. drain_reversed applies drain to the
+negated voltages, as the BSIM4 code of ngspice does. That file begins:
+
+    /**********
+    Copyright 1990 Regents of the University of California.  All rights reserved.
+    Author: 1985 Thomas L. Quarles
+    Modified: 2000 AlansFixes
+    **********/
+
+Reference data of the tests
+
+tests/reference/generate.py runs ngspice 47 and writes what it computes to
+tests/reference/*.txt (the bias points and the model cards) and
+tests/reference/*.f64 (the numbers). Each .txt file says so at its head. The
+two files tests/reference/*.patch are changes to src/spicelib/devices/bsim4v5/
+b4v5ld.c of ngspice 47, for building the variants of ngspice that some of the
+reference data and comparisons need; they quote lines of that file, to which
+LICENSE-BSIM4 applies.
+
+ngspice is distributed under this licence, which its file COPYING calls the
+"Modified BSD" licence:
+
+Copyright 1985 - 2018, Regents of the University of California and others
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

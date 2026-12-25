@@ -1,0 +1,531 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+//! Elements described by expressions of voltages, currents and time.
+//!
+//! All of them become one of the three behavioural devices of the circuit: a
+//! voltage, a current or a charge. Parameters are replaced by their values here,
+//! so what is left depends on the simulator's unknowns only.
+
+use crate::elaborate::{Elaborator, Wanted};
+use crate::elements::{Body, Element, NodeRef};
+use crate::elaborate::single_voltage;
+use crate::expr::{fault, Res};
+use crate::models::ModelRef;
+use crate::number::show;
+use crate::scope::{Formula, Scope, Var};
+use sumac_circuit::{Behavior, Device, Kind, Quantity, Source, GROUND};
+use sumac_expr::{BinOp, Expr, Func, Program};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// What an expression describes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gives {
+    Voltage,
+    Current,
+    Charge,
+    /// The current is the voltage across the element divided by the expression.
+    Resistance,
+    /// The current is the expression times the rate at which the voltage across
+    /// the element changes.
+    Capacitance,
+}
+
+pub(crate) struct Live<'d> {
+    pub gives: Gives,
+    pub nodes: [NodeRef; 2],
+    pub formula: Rc<Formula<'d>>,
+    pub m: Option<Rc<Formula<'d>>>,
+    /// Resistors and capacitors can take temperature coefficients from it.
+    pub model: Option<Rc<ModelRef<'d>>>,
+    pub tc1: Option<Rc<Formula<'d>>>,
+    pub tc2: Option<Rc<Formula<'d>>>,
+    pub tce: Option<Rc<Formula<'d>>>,
+    pub temp: Option<Rc<Formula<'d>>>,
+    pub dtemp: Option<Rc<Formula<'d>>>,
+    pub noisy: Option<Rc<Formula<'d>>>,
+}
+
+impl<'d> Live<'d> {
+    pub fn new(gives: Gives, nodes: [NodeRef; 2], formula: Rc<Formula<'d>>) -> Self {
+        Live { gives, nodes, formula, m: None, model: None, tc1: None, tc2: None, tce: None, temp: None, dtemp: None, noisy: None }
+    }
+}
+
+type Symbolic<'d> = Expr<Var<'d>>;
+
+fn sum<V>(mut terms: Vec<Expr<V>>) -> Option<Expr<V>> {
+    // Adding halves keeps long polynomials from nesting deeply.
+    match terms.len() {
+        0 | 1 => terms.pop(),
+        n => {
+            let right = sum(terms.split_off(n / 2))?;
+            Some(Expr::bin(BinOp::Add, sum(terms)?, right))
+        }
+    }
+}
+
+/// `poly(n)` over node pairs or over the currents of voltage sources:
+/// `p0 + p1 x1 + ... + pn xn + p(n+1) x1 x1 + x1 x2 ... + xn xn + x1 x1 x1 ...`
+pub(crate) fn polynomial<'d>(text: &'d str, inputs: &[&'d str], voltages: bool, p: &[Rc<Formula<'d>>]) -> Res<'d, Rc<Formula<'d>>> {
+    let x: Vec<Symbolic<'d>> = if voltages {
+        let voltage = |n: &'d str| Expr::Var(Var::Voltage(n));
+        inputs.chunks(2).map(|pair| Expr::bin(BinOp::Sub, voltage(pair[0]), voltage(pair[1]))).collect()
+    } else {
+        inputs.iter().map(|n| Expr::Var(Var::Current(n))).collect()
+    };
+    // A single coefficient for a single input is a plain gain: SPICE's rule.
+    let offset = (x.len() == 1 && p.len() == 1) as usize;
+
+    let mut terms = Vec::new();
+    // The factors of the current term, as a list that never decreases.
+    let mut factors: Vec<usize> = Vec::new();
+    let mut skipped = 0;
+    for coefficient in p {
+        while skipped < offset {
+            next_term(&mut factors, x.len());
+            skipped += 1;
+        }
+        if factors.len() > 50 {
+            return fault(text, format!("a polynomial of degree {} is not supported", factors.len()));
+        }
+        let c = coefficient.expr.clone();
+        let product = factors.iter().map(|&k| x[k].clone()).reduce(|a, b| Expr::bin(BinOp::Mul, a, b));
+        if coefficient.constant() != Some(0.0) {
+            terms.push(match product {
+                Some(x) => Expr::bin(BinOp::Mul, c, x),
+                None => c,
+            });
+        }
+        next_term(&mut factors, x.len());
+    }
+    let depth = 100 + p.iter().map(|c| c.depth).max().unwrap_or(0);
+    let expr = sum(terms).unwrap_or(Expr::Num(0.0));
+    Ok(Rc::new(Formula { text, expr, live: true, depth }))
+}
+
+/// Steps from `x1 x2` to `x1 x3` and so on, and from the last term of one degree
+/// to the first of the next.
+fn next_term(factors: &mut Vec<usize>, inputs: usize) {
+    match factors.iter().rposition(|&k| k + 1 < inputs) {
+        Some(at) => {
+            let next = factors[at] + 1;
+            factors[at..].fill(next);
+        }
+        None => {
+            factors.push(0);
+            factors.fill(0);
+        }
+    }
+}
+
+/// Straight lines through the points, constant beyond the first and the last.
+pub(crate) fn table<'d>(text: &'d str, x: &Formula<'d>, points: &[Rc<Formula<'d>>]) -> Res<'d, Rc<Formula<'d>>> {
+    let points = points.iter().map(|p| p.expr.clone()).collect();
+    let expr = Expr::Var(Var::Table { x: Box::new(x.expr.clone()), points, extend: false });
+    Ok(Rc::new(Formula { text, expr, live: true, depth: x.depth + 1 }))
+}
+
+/// Splits a current into a part without time derivatives and a charge.
+fn split<'d>(e: Symbolic<'d>, text: &'d str) -> Res<'d, (Option<Symbolic<'d>>, Option<Symbolic<'d>>)> {
+    if !has_derivative(&e) {
+        return Ok((Some(e), None));
+    }
+    let both = |op: BinOp, (a, qa), (b, qb)| {
+        let join = |a: Option<Symbolic<'d>>, b: Option<Symbolic<'d>>| match (a, b) {
+            (a, None) => a,
+            (None, Some(b)) if op == BinOp::Sub => Some(Expr::Neg(Box::new(b))),
+            (None, b) => b,
+            (Some(a), Some(b)) => Some(Expr::bin(op, a, b)),
+        };
+        (join(a, b), join(qa, qb))
+    };
+    match e {
+        Expr::Var(Var::Derivative(q)) if !has_derivative(&q) => Ok((None, Some(*q))),
+        Expr::Neg(a) => {
+            let (rest, charge) = split(*a, text)?;
+            let negative = |e| Expr::Neg(Box::new(e));
+            Ok((rest.map(negative), charge.map(negative)))
+        }
+        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => Ok(both(op, split(*a, text)?, split(*b, text)?)),
+        // A factor may only move inside the derivative if it does not change.
+        Expr::Bin(BinOp::Mul, a, b) if is_fixed(&a) => {
+            let (rest, charge) = split(*b, text)?;
+            let times = |e| Expr::bin(BinOp::Mul, (*a).clone(), e);
+            Ok((rest.map(times), charge.map(times)))
+        }
+        Expr::Bin(op @ (BinOp::Mul | BinOp::Div), a, b) if is_fixed(&b) => {
+            let (rest, charge) = split(*a, text)?;
+            let with = |e| Expr::bin(op, e, (*b).clone());
+            Ok((rest.map(with), charge.map(with)))
+        }
+        _ => fault(text, "ddt() may only be added to other terms or multiplied by a constant"),
+    }
+}
+
+/// Whether `test` holds for a variable anywhere in the expression.
+fn any(e: &Symbolic<'_>, test: &impl Fn(&Var<'_>) -> bool) -> bool {
+    match e {
+        Expr::Num(_) => false,
+        Expr::Var(v) => {
+            test(v)
+                || match v {
+                    Var::Pow(args) => args.iter().any(|a| any(a, test)),
+                    Var::Random { args, .. } => args.iter().any(|a| any(a, test)),
+                    Var::Table { x, points, .. } => any(x, test) || points.iter().any(|a| any(a, test)),
+                    Var::Derivative(a) => any(a, test),
+                    _ => false,
+                }
+        }
+        Expr::Neg(a) | Expr::Not(a) | Expr::Table(a, _) => any(a, test),
+        Expr::Bin(_, a, b) => any(a, test) || any(b, test),
+        Expr::If(c, a, b) => any(c, test) || any(a, test) || any(b, test),
+        Expr::Call(_, args) => args.iter().any(|a| any(a, test)),
+    }
+}
+
+fn has_derivative(e: &Symbolic<'_>) -> bool {
+    any(e, &|v| matches!(v, Var::Derivative(_)))
+}
+
+/// Whether an expression has the same value throughout the simulation.
+fn is_fixed(e: &Symbolic<'_>) -> bool {
+    !any(e, &|v| matches!(v, Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Temperature | Var::Derivative(_)))
+}
+
+/// An input of a program. Devices and the nodes inside other subcircuits may
+/// not exist yet when the expression is read.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Input<'d> {
+    Known(Quantity),
+    Voltage(&'d str),
+    Current(&'d str),
+}
+
+/// Replaces parameters by numbers and names by inputs.
+struct Lowering<'a, 'd> {
+    scope: &'a Scope<'d>,
+    body: &'a Body<'d>,
+    globals: &'a [Option<sumac_circuit::NodeId>],
+    text: &'d str,
+    inputs: Vec<Input<'d>>,
+}
+
+impl<'d> Lowering<'_, 'd> {
+    fn input(&mut self, input: Input<'d>) -> Expr<usize> {
+        let k = self.inputs.iter().position(|i| *i == input).unwrap_or_else(|| {
+            self.inputs.push(input);
+            self.inputs.len() - 1
+        });
+        Expr::Var(k)
+    }
+
+    fn lower(&mut self, e: &Symbolic<'d>) -> Res<'d, Expr<usize>> {
+        let bad = |message: &str| fault(self.text, format!("{message} in '{}'", crate::expr::brief(self.text)));
+        Ok(match e {
+            Expr::Num(v) => Expr::Num(*v),
+            Expr::Var(v) => return self.variable(v, e),
+            Expr::Neg(a) => match self.lower(a)? {
+                Expr::Num(v) => Expr::Num(-v),
+                a => Expr::Neg(Box::new(a)),
+            },
+            Expr::Not(a) => match self.lower(a)? {
+                Expr::Num(v) => Expr::Num((v == 0.0) as u8 as f64),
+                a => Expr::Not(Box::new(a)),
+            },
+            Expr::Bin(op, a, b) => match (self.lower(a)?, self.lower(b)?) {
+                (Expr::Num(a), Expr::Num(b)) => match op.exact(a, b) {
+                    Ok(v) => Expr::Num(v),
+                    Err(message) => return bad(message),
+                },
+                (_, Expr::Num(0.0)) if *op == BinOp::Div => return bad("division by zero"),
+                (a, b) => Expr::bin(*op, a, b),
+            },
+            Expr::If(c, a, b) => match self.lower(c)? {
+                Expr::Num(0.0) => self.lower(b)?,
+                Expr::Num(_) => self.lower(a)?,
+                c => Expr::If(Box::new(c), Box::new(self.lower(a)?), Box::new(self.lower(b)?)),
+            },
+            Expr::Call(f, args) => {
+                let args = args.iter().map(|a| self.lower(a)).collect::<Res<'d, Vec<_>>>()?;
+                let numbers: Option<Vec<f64>> = args.iter().map(number).collect();
+                match numbers.map(|n| f.exact(&n)) {
+                    Some(Ok(v)) => Expr::Num(v),
+                    Some(Err(message)) => return bad(message),
+                    None => Expr::Call(*f, args),
+                }
+            }
+            Expr::Table(..) => return bad("unexpected table"),
+        })
+    }
+
+    fn variable(&mut self, v: &Var<'d>, e: &Symbolic<'d>) -> Res<'d, Expr<usize>> {
+        let m = self.scope.frame().m;
+        Ok(match v {
+            Var::Param { .. } | Var::Random { .. } => Expr::Num(self.scope.eval_expr(e, self.text)?),
+            Var::Voltage(name) => match self.body.find(name).map(|n| self.scope.resolve(n, self.globals)) {
+                Some(Some(GROUND)) => Expr::Num(0.0),
+                Some(Some(node)) => self.input(Input::Known(Quantity::Voltage(node))),
+                _ => self.input(Input::Voltage(name)),
+            },
+            Var::Current(name) => {
+                let i = self.input(Input::Current(name));
+                // Of `m` copies of this subcircuit, each has its own share of
+                // the current, and it is the share that the expression means.
+                if m == 1.0 || m == 0.0 {
+                    i
+                } else {
+                    Expr::bin(BinOp::Div, i, Expr::Num(m))
+                }
+            }
+            Var::Time => self.input(Input::Known(Quantity::Time)),
+            Var::Temperature => self.input(Input::Known(Quantity::Temperature)),
+            Var::Pow(args) => power(self.lower(&args[0])?, self.lower(&args[1])?),
+            Var::Table { x, points, extend } => {
+                let x = self.lower(x)?;
+                let mut list = Vec::with_capacity(points.len() / 2);
+                for pair in points.chunks(2) {
+                    let (Expr::Num(x), Expr::Num(y)) = (self.lower(&pair[0])?, self.lower(&pair[1])?) else {
+                        return fault(self.text, "the points of a table cannot depend on voltages");
+                    };
+                    if let Some(&(before, _)) = list.last().filter(|l: &&(f64, f64)| l.0 >= x) {
+                        let (x, before) = (show(x), show(before));
+                        return fault(self.text, format!("the first coordinates of a table must increase, but {x} follows {before}"));
+                    }
+                    list.push((x, y));
+                }
+                interpolation(x, list, *extend)
+            }
+            Var::Derivative(_) => return fault(self.text, "ddt() can only be used for currents"),
+        })
+    }
+}
+
+fn number(e: &Expr<usize>) -> Option<f64> {
+    match e {
+        Expr::Num(v) => Some(*v),
+        _ => None,
+    }
+}
+
+/// `pow(x, y)` of a behavioural source: for negative `x` the power if `y` is a
+/// whole number, else 0.
+fn power(x: Expr<usize>, y: Expr<usize>) -> Expr<usize> {
+    let zero = || Expr::Num(0.0);
+    let positive = Expr::bin(BinOp::Gt, x.clone(), zero());
+    let whole = match number(&y) {
+        // `^` agrees where the exponent is a whole number.
+        Some(n) if n.fract() == 0.0 => return Expr::bin(BinOp::Pow, x, y),
+        Some(_) => return Expr::If(Box::new(positive), Box::new(Expr::bin(BinOp::Pow, x, y)), Box::new(zero())),
+        None => Expr::bin(BinOp::Eq, y.clone(), Expr::call1(Func::Nint, y.clone())),
+    };
+    let defined = Expr::bin(BinOp::Or, positive, whole);
+    Expr::If(Box::new(defined), Box::new(Expr::bin(BinOp::Pow, x, y)), Box::new(zero()))
+}
+
+fn interpolation(x: Expr<usize>, points: Vec<(f64, f64)>, extend: bool) -> Expr<usize> {
+    let n = points.len();
+    if !extend || n < 2 {
+        return Expr::Table(Box::new(x), points);
+    }
+    let slope = |a: (f64, f64), b: (f64, f64)| Expr::Num((b.1 - a.1) / (b.0 - a.0));
+    let beyond = |limit: f64, f: Func| Expr::Call(f, vec![Expr::bin(BinOp::Sub, x.clone(), Expr::Num(limit)), Expr::Num(0.0)]);
+    let below = Expr::bin(BinOp::Mul, slope(points[0], points[1]), beyond(points[0].0, Func::Min));
+    let above = Expr::bin(BinOp::Mul, slope(points[n - 2], points[n - 1]), beyond(points[n - 1].0, Func::Max));
+    let inside = Expr::Table(Box::new(x.clone()), points);
+    Expr::bin(BinOp::Add, inside, Expr::bin(BinOp::Add, below, above))
+}
+
+fn times(e: Expr<usize>, k: f64) -> Expr<usize> {
+    match e {
+        _ if k == 1.0 => e,
+        Expr::Num(v) => Expr::Num(v * k),
+        e => Expr::bin(BinOp::Mul, Expr::Num(k), e),
+    }
+}
+
+/// Programs made so far. Instances with the same parameters share one, which
+/// saves memory and lets the simulator evaluate them together.
+#[derive(Default)]
+pub(crate) struct Programs(HashMap<u64, Vec<Program>>);
+
+impl Programs {
+    fn get(&mut self, e: Expr<usize>, inputs: usize) -> Program {
+        let same = self.0.entry(fingerprint(&e, inputs as u64)).or_default();
+        if let Some(p) = same.iter().find(|p| p.n_inputs() == inputs && *p.expr() == e) {
+            return p.clone();
+        }
+        same.push(Program::new(e, inputs));
+        same[same.len() - 1].clone()
+    }
+}
+
+fn fingerprint(e: &Expr<usize>, seed: u64) -> u64 {
+    let mix = |h: u64, x: u64| (h ^ x).wrapping_mul(0x9e37_79b9_7f4a_7c15).rotate_left(29);
+    let of = |h: u64, e: &Expr<usize>| fingerprint(e, h);
+    match e {
+        Expr::Num(v) => mix(mix(seed, 1), v.to_bits()),
+        Expr::Var(k) => mix(mix(seed, 2), *k as u64),
+        Expr::Neg(a) => of(mix(seed, 3), a),
+        Expr::Not(a) => of(mix(seed, 4), a),
+        Expr::Bin(op, a, b) => of(of(mix(mix(seed, 5), *op as u64), a), b),
+        Expr::If(c, a, b) => of(of(of(mix(seed, 6), c), a), b),
+        Expr::Call(f, args) => args.iter().fold(mix(mix(seed, 7), *f as u64), of),
+        Expr::Table(x, points) => {
+            points.iter().fold(of(mix(seed, 8), x), |h, p| mix(mix(h, p.0.to_bits()), p.1.to_bits()))
+        }
+    }
+}
+
+impl<'d> Elaborator<'d> {
+    /// The factor by which a value changes with temperature.
+    fn temperature_factor(&self, l: &Live<'d>) -> Res<'d, f64> {
+        let value = |f: &Option<Rc<Formula<'d>>>| f.as_ref().map(|f| self.scope.eval(f)).transpose();
+        let card = |names: &[&str]| match &l.model {
+            Some(m) => self.scope.card_value(m, names),
+            None => Ok(None),
+        };
+        // What is given for the element itself comes first.
+        let or_card = |own: Option<f64>, names: &[&str]| if own.is_some() { Ok(own) } else { card(names) };
+        let tc1 = or_card(value(&l.tc1)?, &["tc1", "tc1r"])?.unwrap_or(0.0);
+        let tc2 = or_card(value(&l.tc2)?, &["tc2", "tc2r"])?.unwrap_or(0.0);
+        let tce = or_card(value(&l.tce)?, &["tce"])?;
+        let tnom = card(&["tnom", "tref"])?;
+        if let Some(m) = l.model.as_ref().filter(|_| tc1 != 0.0 || tc2 != 0.0 || tce.is_some()) {
+            let message = format!("the temperature coefficients of model '{}' count here, although ngspice ignores them", m.name);
+            self.scope.warn(m.name, message);
+        }
+        let t = value(&l.temp)?.unwrap_or(self.scope.temp + value(&l.dtemp)?.unwrap_or(0.0));
+        let dt = t - tnom.unwrap_or(self.circuit.options.tnom);
+        Ok(match tce {
+            Some(tce) => 1.01f64.powf(tce * dt),
+            None => 1.0 + dt * (tc1 + dt * tc2),
+        })
+    }
+
+    pub fn live(&mut self, body: &Body<'d>, e: &Element<'d>, l: &Live<'d>) -> Res<'d, ()> {
+        let own = l.m.as_ref().map_or(Ok(1.0), |m| self.multiplier(m))?;
+        let m = own * self.scope.frame().m;
+        let factor = self.temperature_factor(l)?;
+        if !(factor.is_finite() && (factor * m).is_finite()) {
+            return fault(e.line, format!("the value of '{}' is too large for its temperature and multiplier", e.name));
+        }
+        if let Some(noisy) = &l.noisy {
+            if self.scope.eval(noisy)? != 0.0 {
+                self.scope.warn(noisy.text, "the noise of elements described by expressions is not simulated");
+            }
+        }
+        let text = l.formula.text;
+        let nodes = [self.resolve(l.nodes[0]), self.resolve(l.nodes[1])];
+        let mut low = Lowering { scope: &self.scope, body, globals: &self.global_nodes, text, inputs: Vec::new() };
+
+        // The voltage across the element.
+        let across = |low: &mut Lowering<'_, 'd>| {
+            let mut v = |n: sumac_circuit::NodeId| match n {
+                GROUND => Expr::Num(0.0),
+                n => low.input(Input::Known(Quantity::Voltage(n))),
+            };
+            Expr::bin(BinOp::Sub, v(nodes[0]), v(nodes[1]))
+        };
+        match l.gives {
+            Gives::Voltage => {
+                single_voltage(e, own)?;
+                let v = times(low.lower(&l.formula.expr)?, factor);
+                let inputs = low.inputs;
+                self.behavioral(e, e.name, Kind::BehavioralV, nodes, v, inputs)
+            }
+            Gives::Charge => {
+                let q = times(low.lower(&l.formula.expr)?, factor * m);
+                let inputs = low.inputs;
+                self.behavioral(e, e.name, Kind::BehavioralQ, nodes, q, inputs)
+            }
+            Gives::Resistance => {
+                let r = times(low.lower(&l.formula.expr)?, factor / m);
+                let i = Expr::bin(BinOp::Div, across(&mut low), r);
+                let inputs = low.inputs;
+                self.has_quiet_resistor = true;
+                self.behavioral(e, e.name, Kind::BehavioralI, nodes, if m == 0.0 { Expr::Num(0.0) } else { i }, inputs)
+            }
+            Gives::Current => {
+                let (rest, charge) = split(l.formula.expr.clone(), text)?;
+                let mut part = |of: Expr<Var<'d>>| -> Res<'d, _> {
+                    let value = times(low.lower(&of)?, factor * m);
+                    Ok((value, std::mem::take(&mut low.inputs)))
+                };
+                let rest = rest.map(&mut part).transpose()?;
+                let charge = charge.map(&mut part).transpose()?;
+                let beside = rest.is_some();
+                if let Some((i, inputs)) = rest {
+                    self.behavioral(e, e.name, Kind::BehavioralI, nodes, i, inputs)?;
+                }
+                if let Some((q, inputs)) = charge {
+                    let name = if beside { format!("{}#q", e.name) } else { e.name.to_string() };
+                    self.behavioral(e, &name, Kind::BehavioralQ, nodes, q, inputs)?;
+                }
+                Ok(())
+            }
+            Gives::Capacitance => {
+                let c = times(low.lower(&l.formula.expr)?, factor * m);
+                let inputs = low.inputs;
+                self.capacitance(e, nodes, c, inputs)
+            }
+        }
+    }
+
+    /// `i = c dv/dt`. A capacitor of 1 pF between two nodes of its own sees the
+    /// same voltage and so provides the derivative.
+    fn capacitance(
+        &mut self,
+        e: &Element<'d>,
+        nodes: [sumac_circuit::NodeId; 2],
+        c: Expr<usize>,
+        mut inputs: Vec<Input<'d>>,
+    ) -> Res<'d, ()> {
+        const REFERENCE: f64 = 1e-12;
+        let name = format!("{}{}", self.scope.frame().path, e.name);
+        let copy = self.circuit.helper_node(&format!("{name}#copy"));
+        let plate = self.circuit.helper_node(&format!("{name}#plate"));
+        let [p, n] = nodes;
+        self.add(e, Device::new(format!("{name}#v"), Kind::Vcvs, &[copy, GROUND, p, n]).with("gain", 1.0))?;
+        let sense = Device::new(format!("{name}#i"), Kind::VSource, &[copy, plate]).with_source(Source::dc(0.0));
+        let sense = self.add(e, sense)?;
+        self.add(e, Device::new(format!("{name}#c"), Kind::Capacitor, &[plate, GROUND]).with("c", REFERENCE))?;
+        inputs.push(Input::Known(Quantity::Current(sense)));
+        let rate = Expr::bin(BinOp::Div, Expr::Var(inputs.len() - 1), Expr::Num(REFERENCE));
+        self.behavioral(e, e.name, Kind::BehavioralI, nodes, Expr::bin(BinOp::Mul, c, rate), inputs)
+    }
+
+    fn behavioral(
+        &mut self,
+        e: &Element<'d>,
+        name: &str,
+        kind: Kind,
+        nodes: [sumac_circuit::NodeId; 2],
+        value: Expr<usize>,
+        inputs: Vec<Input<'d>>,
+    ) -> Res<'d, ()> {
+        let program = self.programs.get(value, inputs.len());
+        let mut later = Vec::new();
+        let quantities = inputs.iter().enumerate().map(|(k, input)| match *input {
+            Input::Known(q) => q,
+            Input::Voltage(name) => {
+                later.push((Wanted::InputVoltage(k), name));
+                Quantity::Voltage(GROUND)
+            }
+            Input::Current(name) => {
+                later.push((Wanted::InputCurrent(k), name));
+                Quantity::Current(0)
+            }
+        });
+        let behavior = Behavior { program, inputs: quantities.collect() };
+        let mut d = Device::new(format!("{}{name}", self.scope.frame().path), kind, &nodes);
+        d.behavior = Some(behavior);
+        let id = self.add(e, d)?;
+        for (wanted, name) in later {
+            self.postpone(id, wanted, name);
+        }
+        Ok(())
+    }
+}

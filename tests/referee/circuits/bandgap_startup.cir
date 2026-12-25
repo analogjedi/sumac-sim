@@ -1,0 +1,10 @@
+* Bandgap start-up: the supply ramps from 0 to 1.8 V in 5 us.
+* Expect: the start-up circuit releases the zero-current state and vref
+* settles to its operating point value.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "bandgap.inc"
+Vdd vdd 0 pwl(0 0 1u 0 6u 1.8)
+X1 vref vdd pg a b bandgap
+.tran 100n 30u
+.end

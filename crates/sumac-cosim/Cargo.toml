@@ -1,0 +1,19 @@
+[package]
+name = "sumac-cosim"
+description = "Keeps digital simulators in step with the analog engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-device = { path = "../sumac-device" }
+sumac-engine = { path = "../sumac-engine" }
+
+[dev-dependencies]
+sumac-models = { path = "../sumac-models" }

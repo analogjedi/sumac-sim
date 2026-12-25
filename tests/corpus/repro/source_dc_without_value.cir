@@ -1,0 +1,7 @@
+a voltage source that says DC and gives no value
+* ngspice 47 takes 0 V.
+* Sumac once refused it: "expected a value after 'dc'". xschem writes such sources.
+V1 a 0 DC
+R1 a 0 1k
+.op
+.end

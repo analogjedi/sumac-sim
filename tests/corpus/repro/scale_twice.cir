@@ -1,0 +1,14 @@
+two .option scale cards: the first one counts
+* ngspice 47: the first card holds (scale=1u): i(vd) = -1.22204 mA.
+* Sumac once took the last card (scale=0.01u) without a warning:
+* i(vd) = -0.933392 mA.
+* Found in testbenches that set their own scale beside the SKY130 kit's
+* scale=1.0u (extracted layouts in 10 nm units).
+.option scale=1u
+.option scale=0.01u
+Vd d 0 1.8
+Vg g 0 1.2
+M1 d g 0 0 nm w=500 l=100
+.model nm nmos level=54 version=4.5 tnoimod=1
+.op
+.end

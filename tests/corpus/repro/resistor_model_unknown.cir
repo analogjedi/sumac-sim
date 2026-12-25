@@ -1,0 +1,12 @@
+a resistor model with a parameter ngspice's resistor does not have
+* ngspice 47 warns and ignores sw_et: i(v1) = -0.5 mA.
+* Sumac once refused: "model 'rm' has an unknown parameter 'sw_et'".
+* The ngspice flavour of the SKY130 library does this in
+* sky130_fd_pr__res_high_po (W given as a parameter, model rhead_model), so
+* that resistor could not be simulated with .lib ngspice/sky130.lib.spice.
+V1 a 0 1
+R1 a b rm w=1u l=10u
+R2 b 0 1k
+.model rm r rsh=100 sw_et=0
+.op
+.end

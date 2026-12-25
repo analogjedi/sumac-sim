@@ -1,0 +1,35 @@
+* Switched-capacitor integrator, parasitic-insensitive, 2 MHz, 1.8 V.
+* phi1 samples the input onto Cs, phi2 moves the charge onto Ci, so the
+* output moves by +(vin - 0.9) / 4 per cycle. A reset switch across Ci is
+* closed for the first microsecond.
+* Expect: the integral of a 100 mV, 200 kHz sine around 0.9 V: an inverted
+* cosine of about 40 mV amplitude (80 mV peak to peak) in staircase steps.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "opamp.inc"
+.subckt tgate a b on off vdd
+Xn a on b 0 nfet w=2 l=0.15
+Xp a off b vdd pfet w=4 l=0.15
+.ends tgate
+Vdd vdd 0 1.8
+Vcm vcm 0 0.9
+Vin vin 0 sin(0.9 0.1 200k)
+Ib vdd ib 20u
+* two non-overlapping phases and their complements
+V1 p1 0 pulse(0 1.8 20n 1n 1n 210n 500n)
+V1b p1b 0 pulse(1.8 0 20n 1n 1n 210n 500n)
+V2 p2 0 pulse(0 1.8 270n 1n 1n 210n 500n)
+V2b p2b 0 pulse(1.8 0 270n 1n 1n 210n 500n)
+Vr rst 0 pulse(1.8 0 1u 1n 1n 100 200)
+Vrb rstb 0 pulse(0 1.8 1u 1n 1n 100 200)
+X1 vin a p1 p1b vdd tgate
+X2 a vcm p2 p2b vdd tgate
+Cs a b 1p
+X3 b vcm p1 p1b vdd tgate
+X4 b inn p2 p2b vdd tgate
+Ci inn out 4p
+Xr inn out rst rstb vdd tgate
+Xop vcm inn out vdd 0 ib opamp
+Cl out 0 1p
+.tran 2n 10u
+.end

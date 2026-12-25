@@ -1,0 +1,15 @@
+* Two-stage op-amp, open-loop gain and phase.
+* Lfb closes the loop at DC only and Cfb grounds the inverting input for AC,
+* so v(out) is the open-loop response to the 1 V AC input.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "opamp.inc"
+Vdd vdd 0 1.8
+Vin inp 0 dc 0.9 ac 1
+Ib vdd ib 20u
+X1 inp inn out vdd 0 ib opamp
+Lfb out inn 1e9
+Cfb inn 0 1e3
+Cl out 0 2p
+.ac dec 20 1 1e9
+.end

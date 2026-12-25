@@ -1,0 +1,8 @@
+noise=0 on a resistor instance, as layout extractors write it
+* ngspice 47: v(b) = 0.5 V.
+* Sumac once refused it: "'r1' has no parameter 'noise' (did you mean 'noisy'?)".
+V1 a 0 1
+R1 a b 1k noise=0
+R2 b 0 1k
+.op
+.end

@@ -1,0 +1,14 @@
+model temperature coefficients on a resistor whose value is an expression
+* ngspice 47 ignores them here: i(v1) = -1 mA.
+* Sumac applies them and warns that it does: i(v1) = -0.5 mA.
+* A constant resistor with the same model gets them in both (i(v2) = -0.5 mA).
+* In the combined SKY130 library this is sky130_fd_pr__res_xhigh_po: at 27 C
+* (model tnom = 25) Sumac's current is 0.495 percent above ngspice's.
+V1 a 0 1
+R1 a 0 rm r={1k*(1+0*v(a))}
+V2 b 0 1
+R2 b 0 rm r=1k
+.model rm r tc1=0.01 tnom=27
+.temp 127
+.op
+.end

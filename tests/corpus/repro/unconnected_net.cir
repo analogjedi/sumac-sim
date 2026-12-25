@@ -1,0 +1,13 @@
+a net that only passes between subcircuit ports, with no device on it
+* By hand: three 1 kOhm resistors across 1 V, i(v1) = -3 mA.
+* ngspice 47 makes no node for the net "n" and returns i(v1) = -3 mA.
+* Sumac stopped until that net was left out there too: "no unique solution at v(n) ... a node without a DC path".
+V1 a 0 1
+R1 a 0 1k
+X1 a n half
+X2 a n half
+.subckt half p q
+R1 p 0 1k
+.ends
+.op
+.end

@@ -1,0 +1,41 @@
+* A ring of five inverters on a small BSIM4 card: 2.5 GHz from a clean desk.
+*
+*   sumac run examples/ring.cir --raw ring.raw
+*   python3 examples/look.py ring.raw
+*   python3 examples/look.py ring.raw a
+*
+* An odd number of inverters in a circle cannot agree, and that is the whole idea.
+* Look for: the period of v(a) is 399.4 ps. An edge needs two trips around the ring to
+* come back as it was, so one inverter takes a tenth of that, 39.9 ps. The nodes swing
+* past both rails, by 0.10 V and 0.15 V, because the gates also push the drains
+* directly, through the overlap capacitance.
+*
+* The .ic line is the kick. Every such ring has a quiet answer too, with all nodes at
+* one voltage somewhere in the middle. It is not the one that you want to tape out.
+*
+* The cards are nobody's process: round numbers that behave like 180 nm.
+
+vdd vdd 0 1.8
+
+x1 a b vdd inverter
+x2 b c vdd inverter
+x3 c d vdd inverter
+x4 d e vdd inverter
+x5 e a vdd inverter
+.ic v(a)=0
+
+.subckt inverter in out vdd
+mn out in 0   0   nch w=1u l=0.18u ad=0.5p as=0.5p pd=2u ps=2u
+mp out in vdd vdd pch w=3u l=0.18u ad=1.5p as=1.5p pd=4u ps=4u
+.ends
+
+.model nch nmos (level=54 version=4.5 tnoimod=1
++ toxe=4n vth0=0.42 k1=0.5 u0=0.045 vsat=1.1e5 ndep=4e17 rdsw=120
++ cgso=0.3n cgdo=0.3n cjs=1m cjsws=0.15n)
+.model pch pmos (level=54 version=4.5 tnoimod=1
++ toxe=4n vth0=-0.42 k1=0.5 u0=0.013 vsat=1.1e5 ndep=4e17 rdsw=250
++ cgso=0.3n cgdo=0.3n cjs=1m cjsws=0.15n)
+
+.tran 2p 5n
+.save v(a) v(b) v(c) v(d) v(e) i(vdd)
+.end

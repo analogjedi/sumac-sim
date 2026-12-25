@@ -1,0 +1,20 @@
+[package]
+name = "sumac"
+description = "Load a netlist or build a circuit, simulate it, and keep the results"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-sparse = { path = "../sumac-sparse" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-netlist = { path = "../sumac-netlist" }
+sumac-device = { path = "../sumac-device" }
+sumac-models = { path = "../sumac-models" }
+sumac-bsim4 = { path = "../sumac-bsim4" }
+sumac-engine = { path = "../sumac-engine" }

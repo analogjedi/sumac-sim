@@ -1,0 +1,18 @@
+* Half bridge, 48 V, 0.2 us dead time, ideal diodes (0.26 mV per e-fold) across the switches, 100 uH and 4 ohm.
+* Nothing stores charge at the middle node: when a switch opens on the coil's current, v(x) jumps to a diode.
+Vdd vdd 0 48
+S1 vdd x gh 0 SW
+S2 x 0 gl 0 SW
+D1 x vdd DB
+D2 0 x DB
+L1 x o 100u
+Vm o o1 0
+R1 o1 0 4
+Vgh gh 0 pulse(0 5 0.1u 1e-08 1e-08 4u 10u)
+Vgl gl 0 pulse(0 5 4.319999999999999e-06 1e-08 1e-08 5.560000000000001e-06 10u)
+.model SW sw(vt=2.5 vh=0 ron=10m roff=1e9)
+.model DB D(is=1e-9 n=0.01)
+.options reltol=0.001
+.tran 0.1u 300u
+.save v(x) i(vm) i(vdd)
+.end

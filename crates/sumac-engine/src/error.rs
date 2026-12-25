@@ -1,0 +1,81 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+use sumac_device::BuildError;
+use std::fmt;
+
+/// Why an analysis stopped. Messages name circuit nodes and devices.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Error {
+    Build(BuildError),
+    /// The equations have no unique solution, for example because of a loop of
+    /// voltage sources or a node without a path for direct current.
+    Singular { unknowns: Vec<String> },
+    /// Newton's method failed with every strategy. Lists the unknowns that were
+    /// still moving most.
+    NoConvergence { analysis: &'static str, unknowns: Vec<String> },
+    /// The same for the operating point from which a transient analysis starts. The
+    /// circuit may have none, as many loops with a clock.
+    NoStart { unknowns: Vec<String> },
+    /// The time step became too small to make progress.
+    StepTooSmall { time: f64, unknown: String },
+    /// Devices keep changing their state without any time passing, like a switch
+    /// whose own change moves its control back.
+    Restless { time: f64, unknown: String },
+    /// Where the equations have no continuous solution, the circuit oscillates without any
+    /// time passing: nothing in the loop stores charge.
+    NoRest { time: f64, unknown: String },
+    /// Infinity or not-a-number in the equation of this unknown, and the device
+    /// that returned it, if it was one.
+    NotFinite { unknown: String, device: Option<String> },
+    /// Someone asked for it: see [`Cancel`](crate::Cancel).
+    Cancelled,
+    /// The request itself makes no sense.
+    Request(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Build(e) => e.fmt(f),
+            Error::Singular { unknowns } => write!(
+                f,
+                "no unique solution at {}: look for a loop of voltage sources or inductors, or a node without a DC path to ground",
+                unknowns.join(", ")
+            ),
+            Error::NoConvergence { analysis, unknowns } => {
+                write!(f, "{analysis} did not converge; still changing: {}", unknowns.join(", "))
+            }
+            Error::NoStart { unknowns } => write!(
+                f,
+                "no operating point found to start from; still changing: {}. If the circuit has none, start from given values: \
+                 .ic for the outputs and uic in .tran",
+                unknowns.join(", ")
+            ),
+            Error::StepTooSmall { time, unknown } => {
+                write!(f, "time step too small at t = {time:e} s; hardest to follow: {unknown}")
+            }
+            Error::Restless { time, unknown } => {
+                write!(f, "devices keep switching back and forth at t = {time:e} s; moving most: {unknown}")
+            }
+            Error::NoRest { time, unknown } => write!(
+                f,
+                "the circuit finds no rest at t = {time:e} s and oscillates without any time passing; moving most: {unknown}. \
+                 Nothing that stores charge gives it a frequency: a small capacitor there would"
+            ),
+            Error::NotFinite { unknown, device: Some(d) } => write!(f, "{d} returned an invalid number at {unknown}"),
+            Error::NotFinite { unknown, device: None } => write!(f, "a number at {unknown} is too large or undefined"),
+            Error::Cancelled => f.write_str("cancelled"),
+            Error::Request(m) => f.write_str(m),
+        }
+    }
+}
+impl std::error::Error for Error {}
+
+impl From<BuildError> for Error {
+    fn from(e: BuildError) -> Self {
+        Error::Build(e)
+    }
+}

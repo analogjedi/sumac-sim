@@ -1,0 +1,25 @@
+* RC low-pass, 1 kohm and 1 nF: the circuit whose answers everybody knows.
+*
+*   sumac run examples/rc.cir --raw rc.raw
+*   python3 examples/look.py rc.raw
+*   python3 examples/look.py rc.raw out
+*   python3 examples/look.py rc.raw out 159.155k
+*
+* The time constant is 1 us. Look for:
+*
+* transient  v(out) ends at 0.99326 V, five time constants after the step. The
+*            textbook says 1 - exp(-5) = 0.993262 and is 3 uV too high: it forgot
+*            that the input takes 1 ns to rise.
+* AC         the corner is at 1 / (2 pi R C) = 159.155 kHz, and the sweep is laid
+*            out to meet it: v(out) is 0.707107 there, 45 degrees behind the input.
+* noise      onoise_total is 2.036 uV rms, which is sqrt(k T / C) at 27 C. The
+*            resistor makes all of the noise and has no say in how much.
+
+v1 in 0 pulse(0 1 0 1n 1n 1 2) ac 1
+r1 in out 1k
+c1 out 0 1n
+
+.tran 10n 5u
+.ac dec 20 159.155 159.155meg
+.noise v(out) v1 dec 100 1 10g
+.end

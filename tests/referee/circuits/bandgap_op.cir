@@ -1,0 +1,9 @@
+* Bandgap operating point at 27 C.
+* Expect: vref about 1.2 V, a and b within a few mV of each other near 0.7 V.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "bandgap.inc"
+Vdd vdd 0 1.8
+X1 vref vdd pg a b bandgap
+.op
+.end

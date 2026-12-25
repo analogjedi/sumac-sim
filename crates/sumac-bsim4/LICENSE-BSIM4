@@ -1,0 +1,136 @@
+sumac-bsim4 is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). The terms of the
+University of California below apply as well, to the BSIM4 equations in it.
+The notices for the other parts that come from the work of others are in the
+files NOTICE and LICENSE-SKY130 of this crate.
+
+The BSIM4 equations in this crate (the files in src/) are a modification, a
+translation to Rust, of BSIM4.5.0 and of BSIM4.6.2 with the updates that
+ngspice numbers 4.6.4 and 4.6.5, developed by the UC Berkeley BSIM Research
+Group. They were translated from the files of ngspice 47
+(https://ngspice.sourceforge.io) in src/spicelib/devices/bsim4v5 and
+src/spicelib/devices/bsim4v6. The file that holds most of the equations begins
+as follows in each of the two folders. The other files with equations there
+(b4v5temp.c, b4v5set.c, b4v5check.c, b4v5geo.c and b4v5noi.c, and the same
+five of bsim4v6) carry the same copyright notice and the same lines of
+authors, except that b4v6check.c and b4v6geo.c have no line "Authors: 2008-".
+Each has its own file name and dates of modification, and the two check files
+end with "Modified by Holger Vogt, 12/21/2020." and "Modified by Holger Vogt,
+12/27/2020.".
+
+bsim4v5/b4v5ld.c:
+
+    /**** BSIM4.5.0 Released by Xuemei (Jane) Xi 07/29/2005 ****/
+
+    /**********
+     * Copyright 2005 Regents of the University of California. All rights reserved.
+     * File: b4ld.c of BSIM4.5.0.
+     * Author: 2000 Weidong Liu
+     * Authors: 2001- Xuemei Xi, Mohan Dunga, Ali Niknejad, Chenming Hu.
+     * Project Director: Prof. Chenming Hu.
+     * Modified by Xuemei Xi, 04/06/2001.
+     * Modified by Xuemei Xi, 10/05/2001.
+     * Modified by Xuemei Xi, 11/15/2002.
+     * Modified by Xuemei Xi, 05/09/2003.
+     * Modified by Xuemei Xi, 02/06/2004.
+     * Modified by Xuemei Xi, Mohan Dunga, 07/29/2005.
+     **********/
+
+bsim4v6/b4v6ld.c:
+
+    /**** BSIM4.6.2 Released by Wenwei Yang 07/31/2008****/
+    /**** BSIM4.6.5 Update ngspice 09/22/2009 ****/
+    /**** OpenMP support ngspice 06/28/2010 ****/
+    /**********
+     * Copyright 2006 Regents of the University of California. All rights reserved.
+     * File: b4ld.c of BSIM4.6.2.
+     * Author: 2000 Weidong Liu
+     * Authors: 2001- Xuemei Xi, Mohan Dunga, Ali Niknejad, Chenming Hu.
+     * Authors: 2006- Mohan Dunga, Ali Niknejad, Chenming Hu
+     * Authors: 2007- Mohan Dunga, Wenwei Yang, Ali Niknejad, Chenming Hu
+     * Authors: 2008- Wenwei Yang, Ali Niknejad, Chenming Hu
+     * Project Director: Prof. Chenming Hu.
+     * Modified by Xuemei Xi, 04/06/2001.
+     * Modified by Xuemei Xi, 10/05/2001.
+     * Modified by Xuemei Xi, 11/15/2002.
+     * Modified by Xuemei Xi, 05/09/2003.
+     * Modified by Xuemei Xi, 03/04/2004.
+     * Modified by Xuemei Xi, Mohan Dunga, 07/29/2005.
+     * Modified by Mohan Dunga, 12/13/2006.
+     * Modified by Mohan Dunga, Wenwei Yang, 05/18/2007.
+     * Modified by Wenwei Yang, 07/31/2008.
+     **********/
+
+Each of the two folders holds a file B4TERMS_OF_USE. The two differ in their
+last two lines only. Both follow as they are, first that of bsim4v5, then that
+of bsim4v6.
+
+--------------------------------------------------------------------------------
+
+The terms under which the software is provided  are as the following.
+
+Software is distributed as is, completely without warranty or service
+support. The University of California and its employees are not liable
+for the condition or performance of the software.
+
+The University owns the copyright but shall not be liable for any
+infringement of copyright or other proprietary rights brought by third
+parties against the users of the software.
+
+The University of California hereby disclaims all implied warranties.
+
+The University of California grants the users the right to modify, copy,
+and redistribute the software and documentation, both within the user's
+organization and externally, subject to the following restrictions:
+
+1. The users agree not to charge for the University of California code
+   itself but may charge for additions, extensions, or support.
+
+2. In any product based on the software, the users agree to acknowledge
+   the UC Berkeley BSIM Research Group that developed the software. This
+   acknowledgment shall appear in the product documentation.
+
+3. The users agree to obey all U.S. Government restrictions governing
+   redistribution or export of the software.
+
+4. The users agree to reproduce any copyright notice which appears on
+   the software on any copy or modification of such made available
+   to others.
+
+Chenming Hu, and Jane Xuemei Xi 
+April. 2003
+
+--------------------------------------------------------------------------------
+
+The terms under which the software is provided  are as the following.
+
+Software is distributed as is, completely without warranty or service
+support. The University of California and its employees are not liable
+for the condition or performance of the software.
+
+The University owns the copyright but shall not be liable for any
+infringement of copyright or other proprietary rights brought by third
+parties against the users of the software.
+
+The University of California hereby disclaims all implied warranties.
+
+The University of California grants the users the right to modify, copy,
+and redistribute the software and documentation, both within the user's
+organization and externally, subject to the following restrictions:
+
+1. The users agree not to charge for the University of California code
+   itself but may charge for additions, extensions, or support.
+
+2. In any product based on the software, the users agree to acknowledge
+   the UC Berkeley BSIM Research Group that developed the software. This
+   acknowledgment shall appear in the product documentation.
+
+3. The users agree to obey all U.S. Government restrictions governing
+   redistribution or export of the software.
+
+4. The users agree to reproduce any copyright notice which appears on
+   the software on any copy or modification of such made available
+   to others.
+
+Chenming Hu, and Weidong Liu
+Mar. 2000

@@ -1,0 +1,24 @@
+source currents of 4 mA where less than 1 uA flows
+* A clock pumps charge through five diodes. Beside it two sources feed 1 kilohm each, with corners at 4.9 us and
+* 100 rounding steps of the time later. An engine that took a step of 8.5e-20 s from the one to the other found
+* i(vdd) = -4 mA there: the difference of two voltages that are right to 1e-10 V, over next to no time.
+* ngspice 47 stays below 1 uA from 4.88 us to 4.92 us, as every engine does without vy and ry.
+Vclk clk 0 pulse(0 2.1 0 10n 10n 240n 520n)
+Vdd in 0 1.8
+D1 in b dm
+D2 b c dm
+D3 c d dm
+D4 d e dm
+D5 e out dm
+C1 b clk 1p
+C2 c 0 1p
+C5 out 0 1p
+R5 out 0 1meg
+.model dm d is=1e-15 cjo=1f
+Vz z 0 pwl(0 0 4.9e-06 1 1 1)
+Rz z 0 1k
+Vy y 0 pwl(0 0 4.900000000000084e-06 1 1 1)
+Ry y 0 1k
+.tran 10n 10u
+.save i(vdd) i(vclk)
+.end

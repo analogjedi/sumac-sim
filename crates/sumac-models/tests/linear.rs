@@ -1,0 +1,161 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+//! Resistors, capacitors and the other linear elements.
+
+mod common;
+
+use common::{assert_close, build, raw, sums, system, unknown};
+use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Source, Wave};
+use sumac_device::lower;
+use std::f64::consts::TAU;
+
+const DECK: &str = include_str!("ngspice/passive.cir");
+
+#[test]
+fn values_noise_and_ac_equal_ngspice() {
+    let plots = raw::read(include_bytes!("ngspice/passive.raw"));
+    assert_eq!(plots.len(), 9);
+    for (three, temp) in plots.chunks(3).zip([-40.0, 27.0, 125.0]) {
+        let [op, ac, noise] = three else { unreachable!() };
+        let sys = system(DECK, temp);
+        let mut x = vec![1.0; sys.len()];
+        x[0] = 0.0;
+        let s = sums(&sys, &x, 0.0);
+        let mut small = s.g.clone();
+        for e in &sys.ac_stamps {
+            small[e.row as usize][e.col as usize] += e.g;
+        }
+        for k in 1..=17 {
+            let what = format!("element at n{k}, {temp} C");
+            let u = unknown(&sys, &format!("n{k}")) as usize;
+            let current = -op.real(&format!("i(v{k})"))[0];
+            assert_close(s.f[u], current, 1e-12, 1e-24, &what);
+            let g = -ac.real(&format!("i(v{k})"))[0];
+            assert_close(small[u][u], g, 1e-12, 1e-24, &what);
+            let c = -ac.imaginary(&format!("i(v{k})"))[0] / (TAU * 1e6);
+            assert_close(s.c[u][u], c, 1e-12, 1e-30, &what);
+        }
+
+        // r11 loaded with a quiet 1 kohm resistor.
+        let n21 = unknown(&sys, "n21") as usize;
+        x[n21] = op.real("v(n21)")[0];
+        let source = sys.noise.iter().find(|s| s.from as usize == n21).unwrap();
+        for (f, seen) in noise.real("frequency").into_iter().zip(noise.real("onoise_spectrum")) {
+            let voltage = source.density(&x, f).sqrt() / small[n21][n21];
+            assert_close(voltage, seen, 1e-12, 0.0, &format!("noise at {f} Hz, {temp} C"));
+        }
+    }
+}
+
+fn resistor(name: &str, c: &mut Circuit, ohms: f64) -> Device {
+    let nodes = [c.node("a"), c.node("b")];
+    Device::new(name, Kind::Resistor, &nodes).with("r", ohms)
+}
+
+/// Nothing is lost next to a very small resistance, not even at zero ohms.
+#[test]
+fn shorts_have_a_current_of_their_own() {
+    for ohms in [0.0, 1e-9, 1e-4] {
+        let mut c = Circuit::new("");
+        let r = resistor("r1", &mut c, ohms).with("m", 2.0);
+        c.add(r).unwrap();
+        let sys = build(&c);
+        let i = unknown(&sys, "r1#branch") as usize;
+        let mut x = vec![0.0; sys.len()];
+        (x[1], x[2], x[i]) = (0.3, 0.1, 4e-6);
+        let s = sums(&sys, &x, 0.0);
+        assert_eq!((s.f[1], s.f[2]), (4e-6, -4e-6));
+        assert_close(s.f[i], 0.2 - 4e-6 * ohms / 2.0, 1e-15, 0.0, "branch equation");
+        // Never exactly zero: otherwise a loop of shorts could not be solved.
+        assert!(s.g[i][i] < 0.0 && s.g[i][i] >= -1.0001 * (ohms / 2.0).max(1e-12));
+    }
+    // A small-signal value may be stiff when the other is not.
+    let mut c = Circuit::new("");
+    let r = resistor("r1", &mut c, 100.0).with("ac", 1e-6);
+    c.add(r).unwrap();
+    let sys = build(&c);
+    let i = unknown(&sys, "r1#branch");
+    // Added in their order to the other value, the changes for small signals
+    // leave the small one exactly. One change of 100 - 1e-6 would not: that
+    // difference has the digits of 100 only.
+    let at = |e: &&sumac_device::Stamp| (e.row, e.col) == (i, i);
+    assert!(sys.ac_stamps.iter().all(|e| at(&e)));
+    let dc: f64 = sys.stamps.iter().filter(at).map(|e| e.g).sum();
+    assert_eq!(dc, -100.0);
+    assert_eq!(sys.ac_stamps.iter().fold(dc, |sum, e| sum + e.g), -1e-6);
+}
+
+#[test]
+fn zero_copies_are_no_element() {
+    let mut c = Circuit::new("");
+    let r = resistor("r1", &mut c, 100.0).with("m", 0.0);
+    c.add(r).unwrap();
+    let sys = build(&c);
+    assert!(sys.stamps.is_empty() && sys.noise.is_empty());
+}
+
+#[test]
+fn quiet_resistors_make_no_noise() {
+    let mut c = Circuit::new("");
+    let r = resistor("r1", &mut c, 100.0).with("noisy", 0.0);
+    c.add(r).unwrap();
+    assert!(build(&c).noise.is_empty());
+}
+
+#[test]
+fn mistakes_name_the_culprit() {
+    let card =
+        |kind, params: &[(&str, f64)]| ModelCard { name: "x".into(), kind, params: params.iter().copied().collect() };
+    let on = |kind| Device::new("e1", kind, &[1, 0]);
+    let of = |d: Device, model: Option<ModelCard>| {
+        let mut c = Circuit::new("");
+        c.node("a");
+        let d = match model {
+            Some(m) => {
+                let m = c.add_model(m);
+                d.with_model(m)
+            }
+            None => d,
+        };
+        c.add(d).unwrap();
+        lower(&c, &sumac_models::builders()).err().map(|e| e.to_string())
+    };
+    use Kind::*;
+    let r = |p: &[(&str, f64)]| Some(card(ModelKind::R, p));
+    let k = |p: &[(&str, f64)]| Some(card(ModelKind::C, p));
+    let pulse =
+        |period| Wave::Pulse { v1: 0.0, v2: 1.0, delay: 0.0, rise: 1.0, fall: 1.0, width: 1.0, period, cycles: 0.0 };
+    for (device, model, message) in [
+        (on(Resistor), None, "e1: needs a value for 'r'"),
+        (on(Resistor).with("r", f64::NAN), None, "e1: the resistance is NaN"),
+        (on(Resistor).with("r", 1.0).with("x", 1.0), None, "e1: unknown parameter 'x'"),
+        (on(Resistor).with("r", 1.0).with("m", -1.0), None, "e1: the multiplier m is -1"),
+        (on(Resistor).with("r", 1.0).with("temp", -300.0), None, "e1: the temperature is -300 Celsius"),
+        (on(Resistor), r(&[("tc1", 1.0)]), "e1: has no value, and model 'x' has neither 'rsh' nor 'r'"),
+        (on(Resistor), r(&[("bogus", 1.0)]), "e1: model 'x' has an unknown parameter 'bogus'"),
+        (on(Resistor), r(&[("sw_et", 1.0)]), "e1: parameter 'sw_et' of model 'x': self-heating is not supported"),
+        (on(Resistor), r(&[("rsh", f64::INFINITY)]), "e1: parameter 'rsh' of model 'x' is inf"),
+        (
+            on(Resistor).with("w", 1e-6),
+            r(&[("rsh", 1.0), ("dw", 0.5e-6)]),
+            "e1: the effective length is 0.00001 and the effective width 0",
+        ),
+        (on(Capacitor), None, "e1: needs a value for 'c'"),
+        (on(Capacitor), k(&[("tc1", 1.0)]), "e1: has no value, and model 'x' gives no capacitance"),
+        (on(Capacitor), k(&[("cox", 1.0)]), "e1: needs a length 'l'"),
+        (on(Inductor), None, "e1: needs a value for 'l'"),
+        (on(Inductor).with("l", 1.0), k(&[]), "e1: this kind of element cannot have a model"),
+        (on(Vcvs).with("gain", 1.0), None, "e1: needs 4 nodes, has 2"),
+        (on(VSource), None, "e1: has no value"),
+        (
+            on(VSource).with_source(Source::wave(pulse(0.0))),
+            None,
+            "e1: the waveform's period is 0, but must be positive",
+        ),
+    ] {
+        assert_eq!(of(device, model).as_deref(), Some(message));
+    }
+    assert_eq!(of(on(Resistor).with("l", 1e-6), r(&[("rsh", 1.0), ("dlr", 1e-7)])), None);
+}

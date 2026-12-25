@@ -1,0 +1,12 @@
+last time point: 0 A through a capacitor that carries 4 mA at every time
+* A triangle wave across 1 nF: i(v1) = -C dV/dt, 4 mA in magnitude at every
+* time, by hand. The corner that ends the 20th period is computed as
+* 9.999999999999999e-6 s, one rounding step before the end time 1e-5 s.
+* ngspice 47 ends with one sample there: i(v1) = 4 mA.
+* Sumac once added a sample 1.7e-21 s later with i(v1) = 0 A.
+* kcl_last_point.cir is the same step in a nonlinear circuit: there the
+* currents of that sample come out too large instead.
+V1 a 0 pulse(0 1 0 250n 250n 0 500n)
+C1 a 0 1n
+.tran 10n 10u
+.end

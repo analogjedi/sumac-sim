@@ -1,0 +1,318 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+use crate::system::Unknown;
+use sumac_circuit::DeviceId;
+use std::ops::Range;
+
+/// Where a batch keeps field `f` of instance `i` in its state and output
+/// arrays: instances are grouped into blocks of `block` (the SIMD width), and
+/// within a block each field occupies `block` consecutive numbers. With
+/// `block == 1` this is simply one instance after another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub block: usize,
+    pub fields: usize,
+}
+
+impl Layout {
+    #[inline(always)]
+    pub fn at(self, instance: usize, field: usize) -> usize {
+        (instance / self.block * self.fields + field) * self.block + instance % self.block
+    }
+    /// Array length for `blocks` whole blocks.
+    #[inline(always)]
+    pub fn len(self, blocks: usize) -> usize {
+        blocks * self.block * self.fields
+    }
+}
+
+/// The shape of a batch. Fixed once built.
+#[derive(Clone, Debug)]
+pub struct Topology {
+    /// The circuit device behind each instance, for names and diagnostics.
+    pub devices: Vec<DeviceId>,
+    /// Unknowns each instance connects to: its terminals first, then its own.
+    pub n_local: usize,
+    /// The last `n_private` of those belong to one instance only, so the engine
+    /// may eliminate them locally instead of giving them a row in the matrix.
+    pub n_private: usize,
+    /// Global unknown of each local one: `index[instance * n_local + local]`.
+    /// Different locals of one instance may share a global unknown.
+    pub index: Vec<Unknown>,
+    /// `(row, column)` in local numbering of every Jacobian entry the batch
+    /// writes. Each pair appears once.
+    pub jacobian: Vec<(u8, u8)>,
+    /// SIMD width of the output layout.
+    pub block: usize,
+    /// Numbers of limiting state per instance.
+    pub n_limit: usize,
+    /// Numbers of memory per instance: see [`EvalOut::memory`].
+    pub n_memory: usize,
+    /// Rough evaluation time per instance in nanoseconds, used to decide how
+    /// to split work between threads.
+    pub cost_ns: f64,
+}
+
+impl Topology {
+    pub fn n_inst(&self) -> usize {
+        self.devices.len()
+    }
+    pub fn n_blocks(&self) -> usize {
+        self.n_inst().div_ceil(self.block)
+    }
+    /// Layout of `f` and `q`.
+    pub fn residual_layout(&self) -> Layout {
+        Layout { block: self.block, fields: self.n_local }
+    }
+    /// Layout of `j` and `jc`.
+    pub fn jacobian_layout(&self) -> Layout {
+        Layout { block: self.block, fields: self.jacobian.len() }
+    }
+    pub fn limit_layout(&self) -> Layout {
+        Layout { block: self.block, fields: self.n_limit }
+    }
+    pub fn memory_layout(&self) -> Layout {
+        Layout { block: self.block, fields: self.n_memory }
+    }
+}
+
+/// How to treat junction and channel voltages that jump too far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limiting {
+    /// Evaluate exactly at `x`; do not read or write the limiting state.
+    Off,
+    /// First iteration with no history: evaluate at the device's own starting
+    /// bias, whatever `x` says, and store it as the state.
+    Start,
+    /// Restrict the change since the state, then store the voltages used.
+    On,
+    /// Evaluate exactly at `x`, like `Off`, and store those voltages as the
+    /// state. Used at the predicted start of a time step.
+    Adopt,
+}
+
+/// Everything an evaluation may depend on.
+#[derive(Clone, Copy)]
+pub struct EvalCx<'a> {
+    /// Values of all unknowns; `x[0]` is 0.
+    pub x: &'a [f64],
+    pub time: f64,
+    /// Whether charges are needed. If false, leave `q` and `jc` alone and skip
+    /// the work.
+    pub charges: bool,
+    /// Whether derivatives are needed. If false, leave `j` and `jc` alone and
+    /// skip the work: a model written for `Dual<L, N>` with any `N` only has to
+    /// use `N = 0`. The values must be the same to the last bit. Limiting
+    /// voltages needs the slopes, so without them `Limiting::On` means: evaluate
+    /// junctions and channels exactly at `x` and leave their state alone, but
+    /// let devices with discrete states, such as switches, follow their rules.
+    pub derivatives: bool,
+    pub limiting: Limiting,
+    /// Conductance placed across semiconductor junctions.
+    pub gmin: f64,
+}
+
+/// Results for a range of blocks. Each slice covers exactly that range, in the
+/// layouts given by [`Topology`]. All of it must be written, except as noted on
+/// [`EvalCx`]. Lanes past the last instance are ignored but must be written.
+pub struct EvalOut<'a> {
+    /// Current leaving each local unknown's node into the device.
+    pub f: &'a mut [f64],
+    /// Charge, with the same sign convention.
+    pub q: &'a mut [f64],
+    /// `dF/dx`, one number per entry of [`Topology::jacobian`].
+    pub j: &'a mut [f64],
+    /// `dQ/dx`, for the same entries.
+    pub jc: &'a mut [f64],
+    /// Limiting state: read, then replaced by the voltages used.
+    pub limit: &'a mut [f64],
+    /// What the device remembers from the last accepted solution, such as which
+    /// way a switch with hysteresis was thrown. All zeros at the start of an
+    /// analysis, so zeros must mean "nothing yet".
+    pub memory: &'a [f64],
+    /// What it will remember if this solution is accepted. The engine makes this
+    /// the `memory` of later calls only then, so rejected time steps leave no
+    /// trace.
+    pub new_memory: &'a mut [f64],
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvalFlags {
+    /// Some instance was evaluated noticeably away from `x`, so the iteration
+    /// cannot have converged.
+    pub limited: bool,
+}
+
+impl EvalFlags {
+    pub fn merge(self, o: EvalFlags) -> EvalFlags {
+        EvalFlags { limited: self.limited | o.limited }
+    }
+}
+
+/// A noise current between two local unknowns, with power spectral density
+/// `white + flicker / f^exponent` in A^2/Hz.
+#[derive(Clone, Debug)]
+pub struct NoiseSource {
+    pub from: u8,
+    pub to: u8,
+    pub white: f64,
+    pub flicker: f64,
+    pub exponent: f64,
+    pub label: &'static str,
+}
+
+/// Whether a device has states between which its equations jump, such as a switch
+/// that is open or closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jumps {
+    Never,
+    /// Some changes of state may make the output jump, others not: which, only a
+    /// look at the values can tell.
+    Perhaps,
+    Always,
+}
+
+/// Jumps too small to matter: at most `part` of the output, or of the largest
+/// magnitudes that the unknowns have reached, plus an absolute limit.
+#[derive(Clone, Copy, Debug)]
+pub struct Unnoticed<'a> {
+    pub part: f64,
+    pub largest: &'a [f64],
+    pub voltage: f64,
+    pub current: f64,
+    pub charge: f64,
+}
+
+/// When something first differs, between `from`, where it does not, and `to`: a
+/// moment at which it does, late by at most 1e-12 of the interval. Nothing if it does
+/// not differ at `to`.
+pub fn first_change(from: f64, to: f64, mut differs: impl FnMut(f64) -> bool) -> Option<f64> {
+    if !differs(to) {
+        return None;
+    }
+    let (mut before, mut after) = (from, to);
+    while after - before > 1e-12 * (to - from) {
+        let middle = 0.5 * (before + after);
+        if middle <= before || middle >= after {
+            break;
+        }
+        if differs(middle) {
+            after = middle;
+        } else {
+            before = middle;
+        }
+    }
+    Some(after)
+}
+
+/// Many instances of one device model, evaluated together.
+///
+/// # Limiting
+///
+/// When a device is evaluated at limited voltages `v'` instead of the requested
+/// `v`, it must return the *linearised* values at `v`:
+///
+/// ```text
+/// f = f(v') + G(v') (v - v')        q = q(v') + C(v') (v - v')
+/// ```
+///
+/// Newton's method then needs no special treatment of limiting at all.
+///
+/// # Why the two derivatives stay separate
+///
+/// The engine forms `dF/dx + a dQ/dx` itself, for whatever `a` the integration
+/// method needs. That lets it correct charges after the last Newton update
+/// without evaluating the devices again, and AC analysis needs no extra code.
+///
+/// # Purity
+///
+/// `eval` must be a function of its arguments and of the batch's fixed
+/// parameters. No interior mutability, no caches.
+pub trait DeviceBatch: Send + Sync {
+    fn topology(&self) -> &Topology;
+
+    /// Evaluate the instances in `blocks`. Called concurrently on disjoint
+    /// ranges.
+    fn eval(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags;
+
+    /// Whether the results depend on `cx.x` alone, not on time or memory. The
+    /// engine may then follow the tangent of instances whose voltages barely
+    /// move instead of evaluating them again.
+    fn depends_on_x_only(&self) -> bool {
+        false
+    }
+
+    /// Whether the device has states between which its equations jump.
+    fn jumps(&self) -> Jumps {
+        Jumps::Never
+    }
+
+    /// Like `eval` with [`Limiting::Off`], but every instance stays in the state that
+    /// its memory names, so that the equations are smooth. `new_memory` receives the
+    /// state that `x` asks for. Without memory yet, that one counts.
+    fn eval_held(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags {
+        self.eval(cx, blocks, out)
+    }
+
+    /// The moment after `from`, and not after `to`, at which the first instance has
+    /// to leave the state it is in; `at` gives every unknown as a function of time.
+    /// With `size`, only changes that make the device's output jump count, not those
+    /// between two formulas that meet there.
+    fn first_jump(
+        &self,
+        _at: &dyn Fn(Unknown, f64) -> f64,
+        _from: f64,
+        _to: f64,
+        _memory: &[f64],
+        _size: Option<Unnoticed<'_>>,
+    ) -> Option<f64> {
+        None
+    }
+
+    /// Constant resistances between private unknowns and other nodes, as (private
+    /// unknown, other node, conductance): what remains of the device's
+    /// conductance there whatever the voltages.
+    fn ties(&self, _tie: &mut dyn FnMut(Unknown, Unknown, f64)) {}
+
+    /// Longest time step to try next, in seconds, given the solution just
+    /// accepted, the one before it and the time between them. For devices that
+    /// switch abruptly and should not be stepped over; the engine controls
+    /// ordinary accuracy by itself.
+    fn step_limit(&self, _x: &[f64], _x_before: &[f64], _dt: f64, _memory: &[f64]) -> f64 {
+        f64::INFINITY
+    }
+
+    /// Longest step from `time` on, at most `dt`, over which nothing happens that
+    /// the ends of the step do not show. Only for devices whose equations contain
+    /// the time: the engine sees them at the ends of steps only, so a pulse in
+    /// between would be lost without a word.
+    ///
+    /// Within the step the device's own function of time may leave the straight
+    /// line between its ends by `part` of the range of values it has shown so
+    /// far. That range is kept in `seen`, as least and greatest value of each
+    /// instance; it starts out empty (infinity, minus infinity).
+    fn look_ahead(&self, _x: &[f64], _time: f64, dt: f64, _part: f64, _seen: &mut [[f64; 2]]) -> f64 {
+        dt
+    }
+    /// Whether [`DeviceBatch::look_ahead`] can ever return less than `dt`.
+    fn acts_by_itself(&self) -> bool {
+        false
+    }
+
+    /// Noise sources of one instance at the operating point `cx.x`. Noise
+    /// analysis solves that point for itself, with nothing to remember, so a
+    /// device with a memory takes the state it has there when its memory is empty.
+    fn noise(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut Vec<NoiseSource>) {}
+
+    /// Names of the internal values [`DeviceBatch::internals`] reports.
+    fn internal_names(&self) -> &[&'static str] {
+        &[]
+    }
+    /// Internal values (such as `gm` or `vth`) of one instance at `cx.x`. They
+    /// are functions of the voltages alone: a value that depends on what the
+    /// device remembers, as the conductance of a switch inside its hysteresis band
+    /// does, cannot be reported here and must be left out.
+    fn internals(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut [f64]) {}
+}

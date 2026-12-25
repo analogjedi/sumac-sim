@@ -1,0 +1,28 @@
+* A bandgap reference from -40 to 125 C: the frown that pays for the house.
+*
+*   sumac run examples/bandgap.cir --raw bandgap.raw
+*   python3 examples/look.py bandgap.raw ref
+*
+* The amplifier e1 holds a and c at one voltage. So r1 sees the difference between
+* two base-emitter voltages, one at an eighth of the current density of the other:
+* (k T / q) ln 8. The current that this makes rises with temperature, and what it
+* drops across r2 makes up for the base-emitter voltage of q1, which falls.
+*
+* Look for: v(ref) is 1.2239 V at 40 C, its highest, and 1.2220 V at -40 C, its
+* lowest. That is 1.9 mV in 165 K, or 9.5 ppm/K, before the offset of a real
+* amplifier, the mismatch and the package have had their say.
+*
+* A real one also needs a start-up circuit. With 0 V everywhere no current flows
+* and the amplifier is just as content.
+
+q1  0 0 a pnpv
+q2  0 0 b pnpv 8
+r1  c b 6k
+r2  ref a 53k
+r3  ref c 53k
+e1  ref 0 a c 1meg
+
+.model pnpv pnp (is=2e-18 bf=5 vaf=50 eg=1.17 xti=3)
+
+.dc temp -40 125 5
+.end

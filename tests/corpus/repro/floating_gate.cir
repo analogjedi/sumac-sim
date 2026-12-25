@@ -1,0 +1,12 @@
+a transmission gate whose control net nothing drives
+* ngspice 47 reports "singular matrix", steps gmin and returns v(g) = 0.999 V,
+* v(out) = 0.167 V; nothing in the circuit sets either.
+* Sumac stops: "no unique solution at v(out) ... a node without a DC path".
+Vdd vdd 0 1.8
+M1 out g 0 0 nm w=10u l=1u
+M2 out g vdd vdd pm w=20u l=1u
+R1 out 0 1k
+.model nm nmos level=54 version=4.5 tnoimod=1
+.model pm pmos level=54 version=4.5 tnoimod=1
+.op
+.end

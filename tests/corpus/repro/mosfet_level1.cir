@@ -1,0 +1,10 @@
+a level 1 MOSFET model
+* By hand: id = kp/2 * w/l * (vgs - vto)^2 = 0.5 * 2e-5 * 10 * 1 = 0.1 mA.
+* ngspice 47: i(vd) = -0.1 mA.
+* Sumac refuses it by its level and names the levels that exist.
+Vd d 0 5
+Vg g 0 2
+M1 d g 0 0 nm w=10u l=1u
+.model nm nmos level=1 vto=1 kp=2e-5 lambda=0
+.op
+.end

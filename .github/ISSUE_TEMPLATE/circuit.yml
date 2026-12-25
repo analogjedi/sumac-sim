@@ -1,0 +1,75 @@
+name: A circuit that breaks it
+description: A wrong answer, no answer or a crash. The most useful thing you can send us.
+title: "Circuit: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A circuit that Sumac gets wrong is worth more to us than a compliment.
+
+        The wrong answers we know of are listed in [tests/families/expected.txt](https://github.com/analogjedi/sumac-sim/blob/HEAD/tests/families/expected.txt). If yours looks like one of them and comes from real work, send it anyway: it tells us which to mend first.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: What happened
+      options:
+        - A wrong answer, with exit code 0
+        - It stopped with a message, and there is an answer
+        - It did not come to an end
+        - It crashed, or ended with exit code 3
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: netlist
+    attributes:
+      label: The smallest netlist that shows it
+      description: With every model card it needs. If it reads the SkyWater 130 kit, say which version.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: The command, and what it printed
+      description: Warnings included, the exit code (`echo $?`), and any `SUMAC_` variables that are set.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: "Numbers, please. For example: v(out) = 0.9933 V at 5 us, and Sumac says 0.97 V."
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How you know
+      description: A closed form, a hand calculation, a measurement, or another simulator with its version and its tolerances.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: System, processor and version of Rust.
+      placeholder: macOS 26 on an M3, rustc 1.89
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The one you built, from `git rev-parse HEAD`.
+    validations:
+      required: true
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Permission
+      options:
+        - label: This netlist and its models may be published, here and as a test of Sumac. Nothing in them is under an NDA.
+          required: true

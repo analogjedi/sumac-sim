@@ -1,0 +1,131 @@
+# What this repository's engine achieved on the target circuits, for targets.py to
+# compare with.  Made by
+#     targets.py --record [--quick] --work DIR SUMAC
+# which writes the lines of the subset it ran and leaves the others alone.  Not
+# made to be edited, and no check writes it.  A mark is moved in a commit of its own
+# that says why.
+#
+# subset, circuit, tolerance, measure, value, unit.  Smaller is better.
+# A value fails if it is above factor x mark + floor:
+#
+#   spread      3 x + 0.000313 LSB   one step of the search for a level
+#   offset      3 x + 0.000313 LSB   one step of the search for a level
+#   return      3 x + 1 nV   the last digit of this voltage on which two simulators agree
+#   drift       3 x + 1 nV   the last digit of this voltage on which two simulators agree
+#   end         3 x + 1 nV   the last digit of the reference
+#   vstar       3 x + 1 uV   the reference is known to 1 uV
+#   frequency   3 x + 0.1 reltol   V* is found at a tolerance ten times tighter than the tightest one it judges
+#   jitter      3 x + 4.39 fs   vntol in the ten edges of a period, with random signs
+#   moves       3 x + 65 fs   that over the 16 periods in which the loop answers, and the range of 20 such numbers
+#   steps       1.25 x + 0   a count is exact
+#   evaluations 1.25 x + 0   a count is exact
+
+full converter-A 1e-3 evaluations 10357
+full converter-A 1e-3 offset 4.464e-06 LSB
+full converter-A 1e-3 spread 0.0003125 LSB
+full converter-A 1e-3 steps 3116
+full converter-A 1e-4 evaluations 17967
+full converter-A 1e-4 offset 4.911e-05 LSB
+full converter-A 1e-4 spread 0.0003125 LSB
+full converter-A 1e-4 steps 6221
+full converter-A 1e-5 evaluations 30984
+full converter-A 1e-5 offset 4.911e-05 LSB
+full converter-A 1e-5 spread 0.0003125 LSB
+full converter-A 1e-5 steps 12326
+full converter-A 1e-6 evaluations 56769
+full converter-A 1e-6 offset 4.911e-05 LSB
+full converter-A 1e-6 spread 0.0003125 LSB
+full converter-A 1e-6 steps 24177
+full converter-B 1e-3 evaluations 6410
+full converter-B 1e-3 offset 4.464e-06 LSB
+full converter-B 1e-3 spread 0.0003125 LSB
+full converter-B 1e-3 steps 2131
+full converter-B 1e-4 evaluations 11557
+full converter-B 1e-4 offset 4.911e-05 LSB
+full converter-B 1e-4 spread 0.0003125 LSB
+full converter-B 1e-4 steps 4359
+full converter-B 1e-5 evaluations 21229
+full converter-B 1e-5 offset 4.911e-05 LSB
+full converter-B 1e-5 spread 0.0003125 LSB
+full converter-B 1e-5 steps 8983
+full converter-B 1e-6 evaluations 41610
+full converter-B 1e-6 offset 4.911e-05 LSB
+full converter-B 1e-6 spread 0.0003125 LSB
+full converter-B 1e-6 steps 18314
+full converter-plate 1e-3 drift 0.08243 nV
+full converter-plate 1e-3 end 39.64 nV
+full converter-plate 1e-3 evaluations 18021
+full converter-plate 1e-3 return 33.81 nV
+full converter-plate 1e-3 steps 5900
+full converter-plate 1e-4 drift 0.07011 nV
+full converter-plate 1e-4 end 5.407 nV
+full converter-plate 1e-4 evaluations 34114
+full converter-plate 1e-4 return 5.06 nV
+full converter-plate 1e-4 steps 12760
+full converter-plate 1e-5 drift 0.07249 nV
+full converter-plate 1e-5 end 0.9097 nV
+full converter-plate 1e-5 evaluations 64042
+full converter-plate 1e-5 return 0.8401 nV
+full converter-plate 1e-5 steps 27093
+full converter-plate 1e-6 drift 0.07271 nV
+full converter-plate 1e-6 end 0.5951 nV
+full converter-plate 1e-6 evaluations 126893
+full converter-plate 1e-6 return 0.5396 nV
+full converter-plate 1e-6 steps 55384
+full loop 1e-3 evaluations 812071
+full loop 1e-3 frequency 0.2478 reltol
+full loop 1e-3 jitter 1750 fs
+full loop 1e-3 moves 1.749e+04 fs
+full loop 1e-3 steps 251982
+full loop 1e-4 evaluations 1490974
+full loop 1e-4 frequency 0.3147 reltol
+full loop 1e-4 jitter 64.67 fs
+full loop 1e-4 moves 606.5 fs
+full loop 1e-4 steps 576309
+full loop 1e-5 evaluations 3077012
+full loop 1e-5 frequency 0.5815 reltol
+full loop 1e-5 jitter 6.034 fs
+full loop 1e-5 moves 185 fs
+full loop 1e-5 steps 1350226
+full oscillator 1e-6 evaluations 436614
+full oscillator 1e-6 steps 186356
+full oscillator 1e-6 vstar 0.763 uV
+quick converter-A 1e-3 evaluations 10355
+quick converter-A 1e-3 offset 6.25e-05 LSB
+quick converter-A 1e-3 spread 0.0003125 LSB
+quick converter-A 1e-3 steps 3126
+quick converter-A 1e-4 evaluations 18043
+quick converter-A 1e-4 offset 1.563e-05 LSB
+quick converter-A 1e-4 spread 0.0003125 LSB
+quick converter-A 1e-4 steps 6243
+quick converter-B 1e-3 evaluations 6482
+quick converter-B 1e-3 offset 6.25e-05 LSB
+quick converter-B 1e-3 spread 0.0003125 LSB
+quick converter-B 1e-3 steps 2160
+quick converter-B 1e-4 evaluations 11653
+quick converter-B 1e-4 offset 6.25e-05 LSB
+quick converter-B 1e-4 spread 0.0003125 LSB
+quick converter-B 1e-4 steps 4397
+quick converter-plate 1e-3 drift 0.08243 nV
+quick converter-plate 1e-3 end 39.64 nV
+quick converter-plate 1e-3 evaluations 18021
+quick converter-plate 1e-3 return 33.81 nV
+quick converter-plate 1e-3 steps 5900
+quick converter-plate 1e-4 drift 0.07011 nV
+quick converter-plate 1e-4 end 5.407 nV
+quick converter-plate 1e-4 evaluations 34114
+quick converter-plate 1e-4 return 5.06 nV
+quick converter-plate 1e-4 steps 12760
+quick loop 1e-3 evaluations 812071
+quick loop 1e-3 frequency 0.2421 reltol
+quick loop 1e-3 jitter 1750 fs
+quick loop 1e-3 moves 1.749e+04 fs
+quick loop 1e-3 steps 251982
+quick loop 1e-4 evaluations 1490974
+quick loop 1e-4 frequency 0.2582 reltol
+quick loop 1e-4 jitter 64.67 fs
+quick loop 1e-4 moves 606.5 fs
+quick loop 1e-4 steps 576309
+quick oscillator 1e-5 evaluations 211286
+quick oscillator 1e-5 steps 92326
+quick oscillator 1e-5 vstar 3.375 uV

@@ -1,0 +1,50 @@
+* 31-stage ring oscillator: one NAND (the enable) and 30 inverters, 1.8 V.
+* The ring is held until en rises at 200 ps, so it starts from a unique DC
+* point. Expect: 600 to 700 MHz, a period of 62 stage delays.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.subckt inv in out vdd
+Xp out in vdd vdd pfet w=1.3 l=0.15
+Xn out in 0 0 nfet w=0.65 l=0.15
+.ends inv
+Vdd vdd 0 1.8
+Ven en 0 pulse(0 1.8 200p 50p 50p 100n 200n)
+Xa n31 en n1 vdd nand
+.subckt nand a b out vdd
+Xp1 out a vdd vdd pfet w=1.3 l=0.15
+Xp2 out b vdd vdd pfet w=1.3 l=0.15
+Xn1 out a mid 0 nfet w=1.3 l=0.15
+Xn2 mid b 0 0 nfet w=1.3 l=0.15
+.ends nand
+X1 n1 n2 vdd inv
+X2 n2 n3 vdd inv
+X3 n3 n4 vdd inv
+X4 n4 n5 vdd inv
+X5 n5 n6 vdd inv
+X6 n6 n7 vdd inv
+X7 n7 n8 vdd inv
+X8 n8 n9 vdd inv
+X9 n9 n10 vdd inv
+X10 n10 n11 vdd inv
+X11 n11 n12 vdd inv
+X12 n12 n13 vdd inv
+X13 n13 n14 vdd inv
+X14 n14 n15 vdd inv
+X15 n15 n16 vdd inv
+X16 n16 n17 vdd inv
+X17 n17 n18 vdd inv
+X18 n18 n19 vdd inv
+X19 n19 n20 vdd inv
+X20 n20 n21 vdd inv
+X21 n21 n22 vdd inv
+X22 n22 n23 vdd inv
+X23 n23 n24 vdd inv
+X24 n24 n25 vdd inv
+X25 n25 n26 vdd inv
+X26 n26 n27 vdd inv
+X27 n27 n28 vdd inv
+X28 n28 n29 vdd inv
+X29 n29 n30 vdd inv
+X30 n30 n31 vdd inv
+.tran 10p 20n
+.end

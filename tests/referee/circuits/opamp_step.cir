@@ -1,0 +1,12 @@
+* Two-stage op-amp as a unity-gain buffer: 200 mV steps up and down.
+* Expect: slopes up to about 30 V/us, settling to within 1 mV in 20 ns.
+.lib "sky130.lib.spice" tt
+.include "fets.inc"
+.include "opamp.inc"
+Vdd vdd 0 1.8
+Vin inp 0 pulse(0.8 1.0 50n 1n 1n 200n 600n)
+Ib vdd ib 20u
+X1 inp out out vdd 0 ib opamp
+Cl out 0 2p
+.tran 1n 400n
+.end

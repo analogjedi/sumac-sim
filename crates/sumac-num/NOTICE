@@ -1,0 +1,27 @@
+sumac-num is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). One function in it follows
+the work of others.
+
+The logarithm (the function ln in src/math.rs) evaluates its polynomial as the
+function __ieee754_log of FDLIBM does, in the file e_log.c
+(https://www.netlib.org/fdlibm/e_log.c): the two parts of ln 2 (ln2_hi and
+ln2_lo), the seven coefficients Lg1 to Lg7 and the grouping of the terms (t1,
+t2, hfsq, R) are the same, digit for digit. The reduction of the argument, the
+treatment of zero, negative numbers, infinity and subnormal numbers, and the
+tests were written for Sumac. The exponential function (exp in the same file)
+has the two parts of ln 2 in common with e_exp.c of FDLIBM, which carries the
+same notice with the year 2004, and nothing else.
+
+e_log.c begins with this notice, which is kept here and in src/math.rs:
+
+/* @(#)e_log.c 1.3 95/01/18 */
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice 
+ * is preserved.
+ * ====================================================
+ */

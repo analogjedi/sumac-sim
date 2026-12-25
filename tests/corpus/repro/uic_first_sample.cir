@@ -1,0 +1,8 @@
+with uic, the sample at t = 0 reports 0 V on a 1.8 V source
+* ngspice 47 writes its first sample after its first step: v(a) = 1.8 V.
+* Sumac once wrote a sample at t = 0 with v(a) = 0 V, which V1 forbids.
+V1 a 0 1.8
+R1 a b 1k
+C1 b 0 1n
+.tran 10n 1u uic
+.end

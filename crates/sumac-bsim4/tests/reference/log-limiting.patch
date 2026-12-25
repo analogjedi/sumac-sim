@@ -1,0 +1,76 @@
+Makes the BSIM4.5 code of ngspice 47 append a line to the file named by
+LIMITING_LOG for every evaluation in which it checks a Newton step: model name,
+threshold voltage of the previous iteration, then the voltages it used before,
+those now asked for and those it uses instead. generate.py turns them into
+limiting.txt.
+
+The voltages are Vds, Vgs, Vbs, Vgms, Vdbs, Vsbs, Vdes and Vses, relative to the
+inner source and with the polarity of an NMOS.
+
+Apply in the ngspice source directory with patch -p1. The code is covered by
+LICENSE-BSIM4.
+
+--- a/src/spicelib/devices/bsim4v5/b4v5ld.c
++++ b/src/spicelib/devices/bsim4v5/b4v5ld.c
+@@ -15,6 +15,7 @@
+  **********/
+ 
+ #include "ngspice/ngspice.h"
++#include <stdlib.h>
+ #include "ngspice/cktdefs.h"
+ #include "bsim4v5def.h"
+ #include "ngspice/trandefs.h"
+@@ -228,6 +229,8 @@
+ int ByPass, ChargeComputationNeeded, error, Check, Check1, Check2;
+ 
+  double m;
++ double lim[17];
++ int limits = 0;
+ 
+ ScalingFactor = 1.0e-9;
+ ChargeComputationNeeded =  
+@@ -591,6 +594,24 @@
+ #endif /*NOBYPASS*/
+ 
+                von = here->BSIM4v5von;
++               limits = 1;
++               lim[0] = von;
++               lim[1] = *(ckt->CKTstate0 + here->BSIM4v5vds);
++               lim[9] = vds;
++               lim[2] = *(ckt->CKTstate0 + here->BSIM4v5vgs);
++               lim[10] = vgs;
++               lim[3] = *(ckt->CKTstate0 + here->BSIM4v5vbs);
++               lim[11] = vbs;
++               lim[4] = *(ckt->CKTstate0 + here->BSIM4v5vgms);
++               lim[12] = vgms;
++               lim[5] = *(ckt->CKTstate0 + here->BSIM4v5vdbs);
++               lim[13] = vdbs;
++               lim[6] = *(ckt->CKTstate0 + here->BSIM4v5vsbs);
++               lim[14] = vsbs;
++               lim[7] = *(ckt->CKTstate0 + here->BSIM4v5vdes);
++               lim[15] = vdes;
++               lim[8] = *(ckt->CKTstate0 + here->BSIM4v5vses);
++               lim[16] = vses;
+                if (*(ckt->CKTstate0 + here->BSIM4v5vds) >= 0.0)
+ 	       {   vgs = DEVfetlim(vgs, *(ckt->CKTstate0 + here->BSIM4v5vgs), von);
+                    vds = vgs - vgd;
+@@ -671,7 +692,19 @@
+                            Check = 1;
+                    }
+                }
++          }
++
++          if (limits && getenv("LIMITING_LOG"))
++          {   FILE *log = fopen(getenv("LIMITING_LOG"), "a");
++              char line[1000];
++              int i, n = 0;
++              for (i = 0; i < 17; i++)
++                  n += sprintf(line + n, " %.17g", lim[i]);
++              fprintf(log, "%s%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n", (char *) model->BSIM4v5modName,
++                      line, vds, vgs, vbs, vgms, vdbs, vsbs, vdes, vses);
++              fclose(log);
+           }
++          limits = 0;
+ 
+           /* Calculate DC currents and their derivatives */
+           vbd = vbs - vds;

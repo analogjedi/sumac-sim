@@ -1,0 +1,15 @@
+a current that alternates after everything has come to rest
+* The edge is over at 110 ns, and 1 ns later nothing moves: the currents of all sources are constant, that of ven
+* is 0. An engine whose trapezoidal rule rang reported i(ven) = +-0.33 uA in turn at the 99 points that follow.
+* Reduced from a public bias generator in SKY130 (sbcs-mc in tests/corpus/testbenches.json): +-7 uA of its supply.
+Vdd a 0 3.3
+Ven en 0 pulse(0 3.3 100n 10n 10n)
+R1 a o 100
+D1 o k dd
+R2 k 0 1k
+C1 en o 100f
+C2 en k 100f
+.model dd d is=1e-14 cjo=1p
+.options reltol=1e-3
+.tran 100n 10u
+.end

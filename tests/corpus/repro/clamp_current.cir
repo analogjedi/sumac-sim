@@ -1,0 +1,15 @@
+the current of a rail behind a clamping diode
+* A ramp of current charges 1 nF until an ordinary diode to a 400 V rail carries it.
+* From 1 ms on the rail's source carries the ramp less the 4 uA of the 100 megohm: |i(vr)| = time - 4e-6 A.
+* An engine that let the trapezoidal rule ring there reported it off by 57 % and alternating from point to
+* point, with v(x) right to 21 mV. method=gear and trbdf2 had it right, and so has ngspice 47 (0.0 %).
+I1 0 x pwl(0 0 0.0017888543819998318 0.0017888543819998318)
+C1 x 0 1n
+R1 x 0 100meg
+D1 x r DI
+.model DI D(is=1e-9 n=1)
+Vr r 0 400
+.options reltol=0.001
+.tran 8.94427190999916e-06 0.0017888543819998318
+.save v(x) i(vr)
+.end

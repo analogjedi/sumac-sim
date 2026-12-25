@@ -1,0 +1,13 @@
+* A comparator (tanh, 1 mV per e-fold) with half its output fed back and nothing that stores charge there. At the
+* threshold the solution jumps to the other state: an oscillator of 218.71 us period.
+B1 c 0 V = 2.5 + 2.5*tanh((v(p)-v(n))/0.001)
+Vr ref 0 2.5
+R1 c p 10k
+R2 p ref 10k
+R3 c n 100k
+C3 n 0 1n
+.ic v(n)=0
+.options reltol=0.001
+.tran 2u 0.0022964405929152116 uic
+.save v(n)
+.end

@@ -1,0 +1,182 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+//! The checks every device model must pass, on all transistors of the
+//! reference tables: SKY130 cards and cards that exercise the other options.
+
+mod support;
+use sumac_device::testing::{check_batch, eval_all, Checks};
+use sumac_device::{EvalCx, Limiting};
+use support::*;
+
+/// Place of an inner node among the nodes of the transistor, if it has this one.
+fn inner_node(r: &Rebuilt, name: &str) -> Option<usize> {
+    let t = r.batch().topology();
+    (4..t.n_local).find(|&k| r.system.name(t.index[k]) == format!("m0#{name}"))
+}
+
+/// Move points away from the places where the slope of a charge jumps.
+///
+/// At zero drain voltage source and drain exchange their roles, and BSIM4 is not
+/// symmetric there. At zero junction voltage the capacitance jumps if the given
+/// perimeter is shorter than the gate edge.
+fn step_off_the_kinks(table: &Table, r: &Rebuilt, x: &mut [f64]) {
+    let t = r.batch().topology();
+    let terminal = terminals(r);
+    let last = |n: usize| terminal.iter().rposition(|&k| k == n).unwrap();
+    let (drain, source) = (last(0), last(2));
+    let no_perimeter = table.instance.iter().any(|(n, v)| n == "ps" && *v == 0.0);
+    for unknowns in t.index.chunks(t.n_local) {
+        let mut shift = |a: usize, b: usize, by: f64| {
+            if (x[unknowns[a] as usize] - x[unknowns[b] as usize]).abs() < 2e-4 {
+                for (k, _) in terminal.iter().enumerate().filter(|(_, &n)| n == terminal[a]) {
+                    x[unknowns[k] as usize] += by;
+                }
+            }
+        };
+        shift(drain, source, 1e-3);
+        if no_perimeter {
+            shift(3, source, -1e-3);
+        }
+    }
+}
+
+#[test]
+fn derivatives_conservation_and_determinism() {
+    let mut problems = Vec::new();
+    for t in read("sky130").iter().chain(&read("options")).filter(|t| t.kind == "dc") {
+        let r = Rebuilt::new(t);
+        let mut x = r.solution(t);
+        step_off_the_kinks(t, &r, &mut x);
+        if let Err(e) = check_batch(r.batch(), &x, 1e-12, &Checks::default()) {
+            problems.push(format!("{}: {e}", t.title()));
+        }
+    }
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// On its way Newton's method may ask for anything, and a single NaN would spoil
+/// the whole circuit.
+#[test]
+fn no_voltage_gives_an_infinite_result() {
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let mut problems = Vec::new();
+    for t in read("sky130").iter().chain(&read("version46")).filter(|t| t.kind == "dc") {
+        let r = Rebuilt::new(t);
+        let topology = r.batch().topology();
+        let mut state = vec![0.0; topology.limit_layout().len(topology.n_blocks())];
+        for size in [1.0, 10.0, 100.0].repeat(5) {
+            let x = random.vector(r.system.len(), size);
+            for limiting in [Limiting::Off, Limiting::Start, Limiting::On] {
+                let e = eval_all(r.batch(), &EvalCx { limiting, ..at(&x) }, &state, 1);
+                if [&e.f, &e.q, &e.j, &e.jc, &e.limit].iter().any(|v| v.iter().any(|v| !v.is_finite())) {
+                    problems.push(format!("{}: up to {size} V, limiting {limiting:?}", t.title()));
+                }
+                state = e.limit;
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// The saturation voltage solves a quadratic equation. Its leading coefficient
+/// vanishes without channel resistance and without saturation coefficient `a1`,
+/// and the textbook formula for the root then loses all digits.
+#[test]
+fn saturation_voltage_is_continuous_where_the_quadratic_degenerates() {
+    let mut t = read("options").into_iter().find(|t| t.kind == "dc" && t.card.name == "no_rds_n").unwrap();
+    let mut evaluate = |name: &str, value: f64| {
+        t.card.params.set(name, value);
+        let r = Rebuilt::new(&t);
+        let (x, b) = (r.solution(&t), r.batch());
+        let mut values = vec![0.0; b.internal_names().len()];
+        let column = |n: &str| b.internal_names().iter().position(|c| *c == n).unwrap();
+        let (vdsat, id) = (column("vdsat"), column("id"));
+        let rows = r.instance.iter().map(|&i| {
+            b.internals(&at(&x), i, &mut values);
+            [values[vdsat], values[id]]
+        });
+        rows.collect::<Vec<_>>()
+    };
+    let exact = evaluate("rdsw", 0.0);
+    // So little of either changes the results by less than 1e-10.
+    for (name, value) in [("rdsw", 1e-9), ("rdsw", 1e-12), ("rdsw", 0.0), ("a1", -1e-11), ("a1", 1e-11)] {
+        for (row, (got, want)) in evaluate(name, value).iter().zip(&exact).enumerate() {
+            let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 1e-10 * w.abs());
+            assert!(close, "row {row}: vdsat and id are {got:?} with {name} = {value:e} and {want:?} without");
+        }
+    }
+}
+
+/// Between a terminal of a wide transistor and its channel there are thousands of
+/// siemens. A rounding error of the supply voltage across them is more current
+/// than an operating point may leave unbalanced.
+#[test]
+fn resistors_do_not_magnify_rounding_errors() {
+    let (mut checked, mut problems) = (0, Vec::new());
+    for mut t in read("sky130").into_iter().chain(read("options")).filter(|t| t.kind == "dc") {
+        t.instance.retain(|(name, _)| name != "m");
+        t.instance.push(("m".into(), 1000.0));
+        t.rows.truncate(1);
+        let r = Rebuilt::new(&t);
+        let (b, topology) = (r.batch(), r.batch().topology());
+        let (rl, jl) = (topology.residual_layout(), topology.jacobian_layout());
+        let named = |name: &str| inner_node(&r, name);
+        // Nodes that carry only the current of one resistor, and its other end.
+        let ends = [(Some(0), named("drain")), (Some(1), named("midgate")), (Some(2), named("source"))];
+        for (node, other) in ends.into_iter().chain([(named("gate"), named("midgate"))]) {
+            let (Some(node), Some(other)) = (node, other) else { continue };
+            let unknown = |k: usize| topology.index[k] as usize;
+            let mut x = vec![16.3; r.system.len()];
+            (x[0], x[unknown(node)], x[unknown(other)]) = (0.0, 0.1, 0.1 - 3e-10);
+            let nothing = vec![0.0; topology.limit_layout().len(topology.n_blocks())];
+            let before = eval_all(b, &EvalCx { limiting: Limiting::Adopt, ..at(&x) }, &nothing, 1).limit;
+            for limiting in [Limiting::Off, Limiting::On] {
+                let e = eval_all(b, &EvalCx { limiting, ..at(&x) }, &before, 1);
+                let diagonal = |&(r, c): &(u8, u8)| (r as usize, c as usize) == (node, node);
+                let entry = topology.jacobian.iter().position(diagonal).unwrap();
+                let want = e.j[jl.at(0, entry)] * (x[unknown(node)] - x[unknown(other)]);
+                let got = e.f[rl.at(0, node)];
+                if (got - want).abs() > 1e-8 * want.abs() {
+                    let name = r.system.name(topology.index[node]);
+                    problems.push(format!("{} at {name}: {got:e} A instead of {want:e} A", t.title()));
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "only {checked} resistors");
+    assert!(problems.is_empty(), "{} of {checked} are wrong:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// The current of the drain junction follows from the voltage across it. Where the
+/// junction conducts, its last digit counts, however far away the source is.
+#[test]
+fn a_junction_does_not_notice_the_source_voltage() {
+    let (mut checked, mut problems) = (0, Vec::new());
+    for mut t in read("sky130").into_iter().filter(|t| t.kind == "dc") {
+        t.rows.truncate(1);
+        let r = Rebuilt::new(&t);
+        let topology = r.batch().topology();
+        let of_terminal = terminals(&r);
+        let Some(junction) = inner_node(&r, "dbody") else { continue };
+        let forward = if t.card.kind == sumac_circuit::ModelKind::Nmos { 0.9 } else { -0.9 };
+        // With all body nodes at one voltage only the junction feeds this one.
+        let current = |source: f64| {
+            let mut x = vec![0.0; r.system.len()];
+            for (k, &u) in topology.index.iter().enumerate() {
+                x[u as usize] = [0.1, 0.1, source, 0.1 + forward][of_terminal[k]];
+            }
+            evaluate(r.batch(), &x).f[topology.residual_layout().at(0, junction)]
+        };
+        let (near, far) = (current(0.1), current(16.3));
+        assert!(near.abs() > 1e-9, "{}: the junction does not conduct", t.title());
+        if near != far {
+            problems.push(format!("{}: {near:e} A and {far:e} A", t.title()));
+        }
+        checked += 1;
+    }
+    assert!(checked > 50, "only {checked} junctions");
+    assert!(problems.is_empty(), "{} of {checked} differ:\n{}", problems.len(), problems.join("\n"));
+}

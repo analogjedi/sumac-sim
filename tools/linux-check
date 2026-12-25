@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+"""Run tools/check on Linux: a fresh clone in a container, one exit status.
+
+    tools/linux-check [REVISION] [options] [-- OPTIONS OF tools/check]
+
+    tools/linux-check                            the commit checked out here
+    tools/linux-check main --image rust:1.89-bookworm
+    tools/linux-check --image debian:sid-slim \\
+        --install 'cargo git python3-dev g++ make verilator iverilog ngspice'
+    tools/linux-check -- --quick
+
+Works on any machine with Docker.  It clones REVISION (a branch, tag or commit of
+this repository; default HEAD) into a new container and runs tools/check there as
+an ordinary user, the way a newcomer would.  Only committed work is checked: a
+change that is not committed is not in the clone.
+
+The exit status is that of tools/check (0: nothing failed, 1: a part failed), 2
+for a wrong call, 3 if the container could not be prepared, 130 after Ctrl-C.  As
+with tools/check, a skipped part does not fail the check: read the table.
+
+The logs are copied to --logs, a new folder in CARGO_TARGET_DIR/linux-check (or
+target/linux-check) unless named.  The container and what was built in it are
+removed at the end, also after Ctrl-C and when the terminal is closed; an image
+that had to be pulled stays.
+
+The image must hold cargo, Python 3, git, a C compiler and what Debian and its
+relatives have anyway.  --install adds packages with apt-get, which besides pulling
+the image is the only thing here that needs a network.
+
+--platform linux/amd64 on an arm64 machine: Docker on a Mac runs that with Rosetta,
+which computes wrong numbers ("Processors" in docs/manual.md).  So only the compilers
+run that way, and all that is tested goes through QEMU, which is taken from the image's
+package archive (tools/through-qemu).  Tests take ten to twenty times as long.
+
+The SkyWater 130 kit is found as tools/check finds it, in SUMAC_REFEREE_ROOT or
+the folder that holds the repository, and mounted read-only.  There is no ngspice
+in the container unless --install puts it there, and then SUMAC_NGSPICE is set.
+"""
+import argparse
+import os
+import platform
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+KIT = "deps/open_pdks-sky130A"
+MACHINE = {"arm64": "arm64", "aarch64": "arm64"}.get(platform.machine(), "amd64")
+UNPREPARED = 3
+
+# Runs as root in the container. Everything it needs comes in the environment.
+INSIDE = r"""
+set -eu
+trap 'exit 3' EXIT
+if [ -n "$INSTALL" ]; then
+    apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $INSTALL >/work/install.log 2>&1 ||
+        { tail -n 20 /work/install.log; exit 3; }
+fi
+if [ -n "$EMULATED" ]; then
+    # QEMU for this machine's own processor, in a container for the other one.
+    dpkg --add-architecture arm64
+    apt-get update -qq
+    (cd /work && apt-get download -qq qemu-user-static:arm64 >/work/qemu.log 2>&1 && dpkg-deb -x qemu-user-static_*.deb qemu) ||
+        { tail -n 20 /work/qemu.log; echo "linux-check: the image has no QEMU to offer" >&2; exit 3; }
+    export QEMU=/work/qemu/usr/bin/qemu-x86_64-static
+    export SUMAC_RUNNER="sh /through-qemu"
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$SUMAC_RUNNER"
+    echo "linux-check: what is tested goes through $($QEMU --version | head -n 1)"
+fi
+for program in cargo python3 git cc setpriv; do
+    command -v $program >/dev/null || { echo "linux-check: the image has no $program" >&2; exit 3; }
+done
+ngspice=$(command -v ngspice || true)
+[ -z "$ngspice" ] || export SUMAC_NGSPICE="$ngspice"
+
+# The repository belongs to a user this container does not know, which git
+# refuses to read unless told. The setting stays in the container.
+git config --global --add safe.directory '*'
+git clone -q --no-checkout /source /work/sumac
+cd /work/sumac
+git checkout -q --detach "$COMMIT"
+mkdir -p /work/home
+chown -R 1000:1000 /work
+
+echo "linux-check: $(git log -1 --format='%h %s')"
+echo "linux-check: $(. /etc/os-release; echo "$PRETTY_NAME"), $(uname -m), $(getconf GNU_LIBC_VERSION 2>/dev/null || echo 'another C library')"
+echo "linux-check: $(rustc --version); $(python3 --version); $(cc --version | head -n 1)"
+for program in verilator iverilog; do
+    if command -v $program >/dev/null; then
+        echo "linux-check: $($program -V 2>/dev/null | head -n 1)"
+    else
+        echo "linux-check: no $program"
+    fi
+done
+trap - EXIT
+set +e
+# Tests of refused files prove nothing when root runs them.
+HOME=/work/home setpriv --reuid=1000 --regid=1000 --clear-groups python3 -B tools/check "$@"
+status=$?
+# The build and the tests must leave the clone as it was.
+changed=$(git status --porcelain)
+if [ -n "$changed" ]; then
+    echo "linux-check: the check left files in the source tree:"
+    echo "$changed"
+    [ $status -ne 0 ] || status=1
+fi
+exit $status
+"""
+
+
+def git(*command):
+    done = subprocess.run(["git", "-C", str(REPO), *command], capture_output=True, text=True)
+    if done.returncode != 0:
+        print(f"linux-check: git {' '.join(command)}: {done.stderr.strip()}", file=sys.stderr)
+        sys.exit(2)
+    return done.stdout.strip()
+
+
+def docker(*command):
+    """Run docker and return (whether it worked, what it said)."""
+    done = subprocess.run(["docker", *command], capture_output=True, text=True)
+    return done.returncode == 0, (done.stdout + done.stderr).strip()
+
+
+def mount(source, target):
+    # --mount takes a list separated by commas, and -v one separated by colons.
+    if "," in str(source):
+        print(f"linux-check: docker cannot mount a path with a comma in it: {source}", file=sys.stderr)
+        sys.exit(2)
+    return ["--mount", f"type=bind,source={source},target={target},readonly"]
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                     usage="%(prog)s [REVISION] [options] [-- OPTIONS OF tools/check]")
+    parser.add_argument("revision", nargs="?", default="HEAD", help="branch, tag or commit (default: HEAD)")
+    parser.add_argument("--image", default="rust:1.100-bookworm", help="default: %(default)s")
+    parser.add_argument("--platform", default=f"linux/{MACHINE}",
+                        help="default: %(default)s, this machine's own; another one is emulated, which is slow")
+    parser.add_argument("--install", action="append", default=[], metavar="PACKAGES",
+                        help="install these first with apt-get; one or more, separated by blanks")
+    parser.add_argument("--jobs", type=int, default=4, metavar="N",
+                        help="processors for the container, build jobs and test threads (default: %(default)s)")
+    parser.add_argument("--memory", default="7g", help="memory for the container (default: %(default)s)")
+    parser.add_argument("--logs", type=Path, metavar="FOLDER", help="where to put the logs")
+    # Not left to argparse: whether it keeps the '--' depends on its version.
+    given = sys.argv[1:]
+    cut = given.index("--") if "--" in given else len(given)
+    args = parser.parse_args(given[:cut])
+    if args.jobs < 1:
+        parser.error("--jobs needs a positive number")
+    args.install = " ".join(args.install).split()
+    for package in args.install:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.+:=~-]*", package):
+            parser.error(f"not the name of a package: {package!r}")
+    return args, given[cut + 1:]
+
+
+def main():
+    args, options = arguments()
+    try:
+        works, said = docker("version", "--format", "{{.Server.Version}}")
+    except OSError as error:
+        works, said = False, str(error)
+    if not works:
+        print(f"linux-check: docker does not answer: {said}", file=sys.stderr)
+        return UNPREPARED
+    commit = git("rev-parse", "--verify", "--end-of-options", args.revision + "^{commit}")
+    # In a worktree .git is a file, and the repository is elsewhere.
+    source = Path(REPO, git("rev-parse", "--git-common-dir")).resolve()
+    if args.revision == "HEAD" and git("status", "--porcelain"):
+        print("linux-check: note: there are changes here that are not committed, so they are not checked")
+
+    name = f"sumac-linux-check-{commit[:8]}-{os.getpid()}"
+    base = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target")
+    logs = (args.logs or base / "linux-check" / f"{time.strftime('%Y%m%d-%H%M%S')}-{commit[:8]}").resolve()
+    logs.mkdir(parents=True, exist_ok=True)
+
+    root = Path(os.environ.get("SUMAC_REFEREE_ROOT") or REPO.parent).resolve()
+    command = ["docker", "run", "--init", "--name", name, "--platform", args.platform,
+               "--cpus", str(args.jobs), "--memory", args.memory,
+               # A volume of its own, which goes with the container.
+               "--volume", "/work", *mount(source, "/source"),
+               "--env", f"COMMIT={commit}", "--env", "INSTALL=" + " ".join(args.install),
+               "--env", "SUMAC_REFEREE_ROOT=/reference"]
+    emulated = MACHINE == "arm64" and args.platform.startswith("linux/amd64")
+    command += ["--env", f"EMULATED={'yes' if emulated else ''}"]
+    if emulated:
+        # Docker's own list of system calls forbids new namespaces.
+        command += ["--security-opt", "seccomp=unconfined", *mount(REPO / "tools/through-qemu", "/through-qemu")]
+    if (root / KIT).is_dir():
+        command += mount(root / KIT, f"/reference/{KIT}")
+    else:
+        print(f"linux-check: no SKY130 kit under {root}; set SUMAC_REFEREE_ROOT to include it")
+    command += [args.image, "sh", "-c", INSIDE, "sh", "--jobs", str(args.jobs), *options]
+
+    print(f"linux-check: {commit[:10]} in {args.image}, {args.platform}; logs in {logs}", flush=True)
+    print(f"linux-check: container {name}", flush=True)
+    # Being ended must not leave the container behind, and a terminal that is
+    # closed ends this with a hangup. Under nohup that one stays ignored.
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(ending) != signal.SIG_IGN:
+            signal.signal(ending, lambda number, _: sys.exit(128 + number))
+    try:
+        with open(logs / "console.log", "wb") as log:
+            run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            for line in run.stdout:
+                sys.stdout.write(line.decode(errors="replace"))
+                sys.stdout.flush()
+                log.write(line)
+        status = run.wait()
+        docker("cp", f"{name}:/work/sumac/target/check/.", str(logs))
+        killed, said = docker("inspect", "--format", "{{.State.OOMKilled}}", name)
+        if killed and said == "true":
+            print(f"linux-check: something was killed for lack of memory; try --jobs 2 or more than --memory {args.memory}")
+    except KeyboardInterrupt:
+        status = 130
+    finally:
+        removed, said = docker("rm", "--force", "--volumes", name)
+        if not removed and "No such container" not in said:
+            print(f"linux-check: the container is still there: {said}\n"
+                  f"linux-check: remove it with: docker rm --force --volumes {shlex.quote(name)}", file=sys.stderr)
+    # Docker's own failures: no such image, a mount refused.
+    if status in (125, 126, 127):
+        status = UNPREPARED
+    print(f"linux-check: exit status {status}; logs in {logs}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
