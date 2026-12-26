@@ -6,12 +6,13 @@ Sumac is an open-source circuit simulator for analog, mixed-signal and switching
 Apple silicon and Linux, with a solver, an engine and a netlist reader of its own. It is a kernel: a library with a C
 interface, a Python package and a thin command line. There is no GUI in here, on purpose.
 
-It reads ngspice's dialect and the open SkyWater 130 nm kit, gives the same bits on one thread as on eight, and asks no
-license server for permission. One rule outranks all the others:
+It reads ngspice's dialect and two open foundry kits, SkyWater's for 130 nm and GlobalFoundries' for 180 nm, gives the
+same bits on one thread as on eight and on Linux as on a Mac, and asks no license server for permission. One rule
+outranks all the others:
 
 > **Right, or an honest stop. Never a wrong waveform with exit code 0.**
 
-That is the rule, not yet the record: of 1,706 test cases built to make it lie, 374 still come back wrong with exit
+That is the rule, not yet the record: of 1,706 test cases built to make it lie, 53 still come back wrong with exit
 code 0. [The record](#the-record) says what that means for you.
 
 To try it you need Rust 1.89 or later and a C compiler, which Rust links with. The rest is three lines:
@@ -23,7 +24,8 @@ target/release/sumac run examples/rc.cir --raw rc.raw
 ```
 
 The head of that netlist says which numbers should come out, and `python3 examples/look.py rc.raw out` draws them. A
-bandgap, a ring oscillator and a buck converter are [next to it](examples).
+bandgap, a ring oscillator and a buck converter are [next to it](examples), and three circuits with the transistors of
+the 180 nm kit [one folder down](examples/gf180).
 
 **Or let your agent do it.** Paste this into Claude Code, Codex, Antigravity or whoever else lives in your terminal:
 
@@ -39,7 +41,7 @@ It builds Sumac, checks four circuits against known answers, races ngspice on Sk
 not in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays
 on your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
 
-> **Status: early (0.0.4).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.0.5).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -60,11 +62,20 @@ fast, dependable core that other people, and other programs, build on. The versi
 
 - **A whole simulator, not a wrapper.** Operating point, DC sweep, AC, noise and transient, on a sparse LU, a Newton
   iteration and a time-step control of its own.
-- **Real transistors.** BSIM4 (4.5 and 4.6) and BSIM3 v3.2 with the options that the SkyWater 130 cards use, diodes,
+- **Real transistors.** BSIM4 (4.5 and 4.6) and BSIM3 v3.2 with the options that the cards of both kits use, diodes,
   Gummel-Poon bipolars, switches, controlled and behavioral sources.
-- **The same bits every time.** On one machine the result is bit-identical for any number of threads. If two runs
-  differ in more than the date, the circuit or the build changed, not the weather.
+- **The deck that lies on your desk.** ngspice netlists with their `.control` blocks, `.meas`, `.print` and `.four`, and
+  LTspice's `.step`, whose steps run side by side on all cores.
+- **Two open kits, as they are published.** SkyWater 130 and [GF180MCU](docs/manual.md#gf180mcu), with their corners and
+  their statistics.
+- **The same bits every time.** The result is bit-identical for any number of threads and on every platform below,
+  because the engine brings its own mathematics, down to the sine. If two runs differ in more than the date, the circuit
+  or the version changed, not the weather.
 - **Zero third-party crates.** `cargo build` downloads nothing, because there is nothing to download.
+- **Power converters, isolated ones too.** Forty of them come with the repository, from a buck to a phase-shifted
+  bridge. The far side of an isolated one may hang on a megohm: 1 ohm and 1 gigohm there gave the same output.
+- **Oscillators that start.** A transient analysis asks which small oscillations grow, follows those it finds from far
+  below the tolerance, and says so. An operating point that would not last says so, too.
 - **Mixed-signal through tools that already exist.** Verilog and SystemVerilog models run in Verilator (5.046 or later)
   or Icarus Verilog (13.0 or later), Python models in Python.
 
@@ -72,9 +83,9 @@ fast, dependable core that other people, and other programs, build on. The versi
 
 Honesty is cheaper now than later:
 
-- No `.step`, `.meas` or `.control`. `.step` is refused, the others are skipped with a warning.
-- MOSFETs are BSIM4 and BSIM3 only, without gate leakage, without the non-quasi-static model and without `tnoimod=0`.
-  No level 1 and no VDMOS, so many vendors' power MOSFETs are refused.
+- No `.tf`, `.sens`, `.pz` or `.sp`, neither as a card nor as a command. `plot` draws nothing and says so.
+- MOSFETs are BSIM4 and BSIM3 only, without gate leakage and without the non-quasi-static model. No level 1 and no
+  VDMOS, so many vendors' power MOSFETs are refused.
 - No JFETs, MESFETs, transmission lines, XSPICE code models, VBIC or Verilog-A.
 - No Laplace sources, no `idt()`, no `pwl file=` and no transient noise sources.
 - No periodic steady state and no harmonic balance.
@@ -101,21 +112,34 @@ what Sumac makes of them:
 
 | Outcome | Cases |
 |---|---|
-| Right | 1,303 |
-| Stops, and says why | 29 |
-| Wrong, with exit code 0 | 374 |
+| Right | 1,625 |
+| Stops, and says why | 28 |
+| Wrong, with exit code 0 | 53 |
 
-They were picked because they hurt, so the share says nothing about your circuit. The kind does. Most of the 374 get a
-current or a charge wrong: a plain diode voltage doubler has its output right to about a tenth of a millivolt and takes
-5 % too much charge from its supply. A tighter `--reltol` cures that one. Where the diodes are very sharp or the clock
-has no edges it does not, and can make it worse. So do not trust an efficiency yet. The manual has
-[a meter](docs/manual.md#measure-charge-in-the-netlist) that gets the charge right, and says
-[where else to be careful](docs/manual.md#where-to-be-careful). Mending this is the current work.
+They were picked because they hurt, so the share says nothing about your circuit. The kind does. 38 of the 53 ask for
+`method=gear` or `method=trbdf2` and then get a charge or a current wrong: the lines between their rows do not hold what
+has flowed. With the default method they do, to 0.1 % for each of 32 sources in eight converters, pumps, loops and
+references, so you can read an efficiency from the file. What is wrong with the default method is mostly too short for
+its steps: a pulse of current that comes and goes between two points, or a diode that takes over right after a corner. A
+shorter longest step cures those, a tighter tolerance often does not. The manual says
+[where to be careful](docs/manual.md#where-to-be-careful) and what helps.
+
+**Power circuits** have a list of their own, drawn as designers draw them: [forty](tests/power) converters, rectifiers
+and charge pumps, judged by their means over whole periods. At the default tolerance 38 are right. One is wrong, a charge
+pump of six SkyWater transistors whose supply gives 1.7 % less than it should. One stops, a boost converter with a latch
+made of two sources that read each other, where ngspice stops as well. With `reltol=1e-4` 39 are right and the latch
+still stops. At 1e-5 35 are: two stop, and in three the current of the supply is 0.014 to 0.028 % off, which is more than
+we allow there.
 
 [`tests/families/expected.txt`](tests/families/expected.txt) lists every case by name, with ngspice's verdict beside
 ours, and `families.py` next to it runs them again. (Seven of the 66 families want ngspice or the SkyWater kit, and are
-skipped without. The numbers are a Mac's. On Linux one case more is wrong, `sky: coil n=0.01 0.01`.) We publish our
-wrong answers as a test that you can run. Ask your vendor for theirs.
+skipped without. The numbers are a Mac's, and a PC with Linux gave the same.) We publish our wrong answers as a test
+that you can run. Ask your vendor for theirs.
+
+**All this has a price.** On our nine transient benchmarks this version takes 1.7 to 2.0 times the instructions of 0.0.4
+at the same tolerance (1.2 to 2.9 times, one by one), and its true error is a third to a half of what it was, though not
+smaller in every one. We made it right first. Fast is next, and until then we make no
+claims about speed.
 
 ## How we check it
 
@@ -123,13 +147,24 @@ wrong answers as a test that you can run. Ask your vendor for theirs.
   tolerance, and 7 more for which ngspice gives no reference. The tolerance is a millionth in DC. In AC it is 3 % for
   MOSFETs and 15 % for resistors and bipolars, because ngspice's slopes are not always those of its own DC curves.
   [The table](tests/kit/kit.md).
+- **Every device of the GF180MCU kit** in the same way, with noise and charge: 82 devices, 840 comparisons, none out of
+  tolerance ([the table](tests/kit/gf180.md)). For 70 of them the foundry has published the results of its own HSPICE
+  runs, 814,574 numbers. The transistors for 3.3 and 6 V are within 2e-5 of them in current. The diodes are far off at
+  large forward currents and in their leakage, as they are in ngspice, and [this page](tests/foundry/foundry.md) says
+  why. That is a comparison with another simulator. It says nothing about silicon.
+- **Designs that other people have published:** testbenches from public SkyWater and GF180MCU repositories, run in both
+  simulators at two tolerances. [What came out](tests/corpus/RESULTS.md), and what did not run.
 - **Circuits with known answers:** the right answer follows from their own equations, as for an 8-bit SAR converter and
   a PLL with a transistor ring oscillator.
+- **Forty power circuits** against ngspice with short steps, against what the textbook says with the losses of the parts,
+  and against the law of flux in every coil.
+- **Oscillations that grow:** natural frequencies of random networks, known from exact arithmetic.
 - **Converged references:** transient benchmarks against ngspice runs that were tightened until the answer moved by less
   than 0.1 %. Xyce confirms them for the one form of the kit's library that it can read.
 
-`tools/check --kit` runs all of this but the families. The kit is not in this repository, and without it those parts are
-skipped. Read the table and not only the exit status: a part that was skipped has not failed, and has not passed either.
+`tools/check --kit` runs all of this but the families and the public designs. The kits are not in this repository, and
+without them those parts are skipped. Read the table and not only the exit status: a part that was skipped has not
+failed, and has not passed either.
 
 Not everything in here is new, and [THIRD-PARTY.md](THIRD-PARTY.md) says exactly what is not. The transistor models are
 the BSIM4 and BSIM3 equations of the UC Berkeley BSIM Research Group, restated in Rust: a foundry model is a contract,
@@ -144,7 +179,8 @@ programs:
 
 - **Exit codes that mean something.** 0: a result. 1: your netlist, your files, or an analysis that failed and said why.
   2: wrong usage. 3: our bug. 130: somebody pressed Ctrl-C. Warnings go to standard error and do not change the code.
-- **Machine-readable.** `--stats` writes sizes, times and work done as JSON. Waveforms are SPICE3 raw files.
+- **Machine-readable.** `--json` prints the results as one JSON object, `--stats` writes sizes, times and work done as
+  JSON. Waveforms are SPICE3 raw files.
 - **No license server, no seats.** Run one copy or ten thousand. Nobody will call you about it.
 - **Scriptable to the core.** Python and C drive the same engine as the command line, and can step a transient from your
   own control loop.
@@ -166,14 +202,14 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 | Platform | State |
 |---|---|
 | macOS on Apple silicon | Where it is developed. The full check passes. |
-| Linux, arm64 | The full check passes in a container. On GitHub's Ubuntu 24.04 machines it passes without models in Verilog and without every kit device against ngspice. |
-| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.3 passed it without these two. The errors that our race reaches on the Intel PC are those of an ARM machine in every printed digit. Needs AVX2 and FMA. |
+| Linux, arm64 | Not yet checked for this version. Up to 0.0.4 the full check passed in a container and, without every kit device against ngspice, on GitHub's Ubuntu 24.04 machines. |
+| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA. |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 
 Under Apple's Rosetta it refuses to start: on macOS 26.0 Rosetta gets our arithmetic wrong, and we'd rather not run than
-be wrong. Between two systems the last digits can differ, because part of the mathematics comes from the system's
-library.
+be wrong. The first three rows of the table are built to give the same results to the last bit, and `tools/check` prints
+one line of digest to compare them by.
 
 ## Why Rust?
 

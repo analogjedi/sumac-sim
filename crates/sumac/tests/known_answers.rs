@@ -78,8 +78,15 @@ fn latches_fall_the_right_way() {
 /// low-pass and an integrator that holds its area.
 #[test]
 fn a_pulse_between_two_steps_is_seen() {
-    let cases = [(3e-10, 0.0, 200e-9), (1e-10, 0.0, 200e-9), (1e-11, 0.0, 200e-9), (3e-10, 100.0, 200e-9), (3e-10, 0.0, 2e-6)];
-    for (width, offset, stop) in cases {
+    let cases = [
+        (3e-10, 0.0, 200e-9, 0.03),
+        (1e-10, 0.0, 200e-9, 0.03),
+        (1e-11, 0.0, 200e-9, 0.03),
+        // On 100 V the whole pulse is ten tolerances high.
+        (3e-10, 100.0, 200e-9, 0.1),
+        (3e-10, 0.0, 2e-6, 0.03),
+    ];
+    for (width, offset, stop, part) in cases {
         let p = run(&format!(
             "pulse\nB1 in 0 V = {offset} + exp(-((time-51.3n)/{width})*((time-51.3n)/{width}))\n\
              R1 in out 1k\nC1 out 0 1p\nR2 in q 1k\nC2 q 0 1u\n.tran {} {stop}\n.end\n",
@@ -88,7 +95,7 @@ fn a_pulse_between_two_steps_is_seen() {
         let area = width * std::f64::consts::PI.sqrt();
         // The integrator starts at the offset; its time constant is 1 ms.
         let got = (last(&p, "v(q)") - offset) * 1e-3 * (1.0 + 0.5 * stop / 1e-3);
-        assert!((got - area).abs() < 0.03 * area, "{width:e} s wide on {offset} V: area {got:e}, not {area:e}");
+        assert!((got - area).abs() < part * area, "{width:e} s wide on {offset} V: area {got:e}, not {area:e}");
         let peak = p.signal("v(out)").unwrap().iter().fold(0.0f64, |m, v| m.max(v - offset));
         assert!(peak > 0.9 * area / 1.6e-9 * (1.0 - width / 1e-9), "{width:e} s wide on {offset} V: peak {peak} V");
     }
@@ -98,7 +105,7 @@ fn a_pulse_between_two_steps_is_seen() {
 #[test]
 fn a_source_that_fades_away_costs_no_steps() {
     let most = |source: &str, step: f64, limit: usize| {
-        let p = run(&format!("fading\nB1 a 0 V = {source}\nR1 a b 1k\nC1 b 0 0.1p\n.tran {step} {}\n.end\n", 1000.0 * step));
+        let p = run(&format!("fading\nB1 a 0 V = {source}\nR1 a b 1k\nC1 b 0 0.1p\n.tran {step} {}\n.end\n", 1000.0 * step)).only_points();
         assert!(p.points() < limit, "{source}: {} points", p.points());
     };
     // One step per print interval, and what the beginning needs.

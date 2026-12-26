@@ -5,8 +5,13 @@
 (SUMAC_LIBRARY names the library if it is not in a usual place.)"""
 
 import cmath
+import contextlib
+import io
+import json
 import math
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -185,9 +190,9 @@ class Errors(unittest.TestCase):
     def test_an_error_comes_with_what_was_noticed_before_it(self):
         """The cause is often a card that was skipped or taken for the title."""
         title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n"
-        unclosed = "t\n.meas op x find v(a)\n.subckt s a\nr1 a 0 1\n.end\n"
+        unclosed = "t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n.end\n"
         cases = [
-            (lambda: sumac.loads(unclosed), "never closed", "'.meas'"),
+            (lambda: sumac.loads(unclosed), "never closed", "'.tf'"),
             (lambda: sumac.loads(title).run(), "unknown model 'dd'", "the first line is the title"),
             (lambda: sumac.loads(title).simulation(), "unknown model 'dd'", "the first line is the title"),
         ]
@@ -198,6 +203,64 @@ class Errors(unittest.TestCase):
             self.assertIn(warning, caught.exception.warnings[0])
             if hasattr(BaseException, "add_note"):
                 self.assertIn("\nwarning: ", "".join(traceback.format_exception_only(caught.exception)))
+
+    def test_a_level_that_nothing_fixes_is_a_warning(self):
+        """The answer rests on an imagined past, so a script has to hear of it."""
+        c = sumac.loads("t\nv1 in 0 5\ncc in m 1u\nrm m 0 1meg\ng1 0 out m 0 1m\nc1 out 0 1n\n.op\n.end\n")
+        c.run()
+        self.assertEqual(len(c.warnings), 1)
+        self.assertIn("no direct current fixes the level v(out) = 5 MV", c.warnings[0])
+
+    def test_a_negative_resistance_is_a_warning(self):
+        """No other state is there, and a script may well want one."""
+        c = sumac.loads("t\nv1 a 0 10\nvc c 0 3\nr1 a b 1k\nr2 b 0 r={1k*(1-v(c))}\n.op\n.end\n")
+        self.assertAlmostEqual(float(c.run()["op"]["b"][0]), 20.0)
+        self.assertEqual(len(c.warnings), 1)
+        self.assertIn("the resistance of r2 (-2 kOhm with 20 V across it) is negative", c.warnings[0])
+        # Whoever steps by hand hears of it, too, and once.
+        sim = c.simulation()
+        self.assertEqual(sim.warnings, [])
+        for begin in (sim.op, lambda: sim.start(1e-10, 1e-9)):
+            begin()
+            self.assertAlmostEqual(sim["b"], 20.0)
+            self.assertEqual(sim.warnings, c.warnings)
+        # In a loop they are about the present point, and do not pile up.
+        sim = c.simulation()
+        sim.control("v1", 0.0)
+        for v in (1.0, 2.0, 3.0):
+            sim.control("v1", v)
+            sim.op()
+            [warning] = sim.warnings
+            self.assertIn(f"with {2 * v:g} V across it", warning)
+        sim.control("vc", 0.0)
+        sim.op()
+        self.assertEqual(sim.warnings, [])
+
+    #: At 5 mA/V a tank of 1 nH and 1 pF with 1 kohm across it grows by e in 0.5 ns.
+    TANK = "t\nl1 a 0 1n\nc1 a 0 1p\nr1 a 0 1k\ng1 a 0 a 0 {}\n.op\n.end\n"
+
+    def test_a_state_that_cannot_stand_is_said_to_be_one(self):
+        c = sumac.loads(self.TANK.format("-5m"))
+        c.run()
+        self.assertEqual(len(c.warnings), 1)
+        self.assertIn("the operating point is not stable: v(a) would oscillate at", c.warnings[0])
+        stands, modes = c.simulation().stability()
+        self.assertIs(stands, False)
+        (mode,) = modes
+        self.assertIsInstance(mode, sumac.Growing)
+        self.assertEqual(mode.nodes, ["v(a)"])
+        self.assertAlmostEqual(mode.rate / 2e9, 1.0, places=6)
+        self.assertAlmostEqual(mode.frequency / (math.sqrt(1e21 - 4e18) / (2 * math.pi)), 1.0, places=6)
+        # The same words from a sweep or a block, and from a simulation at its present point.
+        self.assertEqual(c.simulate().warnings, c.warnings)
+        sim = c.simulation()
+        sim.op()
+        self.assertEqual(sim.warnings, c.warnings)
+
+        c = sumac.loads(self.TANK.format("0.5m"))
+        c.run()
+        self.assertEqual(c.warnings, [])
+        self.assertEqual(c.simulation().stability(), (True, []))
 
     def test_a_processor_that_does_not_do_is_named(self):
         """No circuit is made there, and the library has the reason."""
@@ -573,6 +636,211 @@ except KeyboardInterrupt:
         sim.op()
 
 
+DIVIDER = """divider
+v1 in 0 1
+r1 in out {rx}
+r2 out 0 rmod 1k
+.model rmod r(tc1=1m)
+.param rx=1k
+.op
+.dc v1 0 1 0.5
+"""
+
+
+def told(error):
+    return str(error).replace("netlist:", "")
+
+
+class Sweeping(unittest.TestCase):
+    def test_each_step_is_the_run_with_its_values(self):
+        cards = ".step param rx list 1k 3k\n.step v1 2 3 1\n.temp 27 127\n.step rmod(tc1) 1m 2m 1m\n"
+        c = sumac.loads(DIVIDER + cards, threads=4)
+        outcome = c.simulate()
+        self.assertEqual((len(outcome), len(outcome.steps), outcome.warnings), (16, 16, []))
+        self.assertEqual(c.steps(), [step.values for step in outcome])
+        self.assertEqual(outcome[1].values, {"rx": 3e3, "v1": 2.0, "rmod(tc1)": 1e-3, "temp": 27.0})
+        self.assertEqual(list(outcome[1].values), ["rx", "v1", "rmod(tc1)", "temp"])
+        for k, step in enumerate(outcome):
+            own = sumac.loads(DIVIDER, temp=step.values["temp"], params={"rx": step.values["rx"]})
+            own.alter("v1", step.values["v1"])
+            own.alter("rmod(tc1)", step.values["rmod(tc1)"])
+            result = own.run()
+            self.assertEqual((step.index, step.error, step.plot_names), (k, None, ["op1", "dc1"]))
+            self.assertEqual(len(step.result), 2)
+            for mine, its in zip(result, step.result):
+                self.assertEqual(mine.signals, its.signals)
+                for name in mine.signals:
+                    self.assertEqual(list(mine[name]), list(its[name]))
+        # r2 = 1k (1 + 2m * 100) and 3 V.
+        self.assertAlmostEqual(outcome[-1].result["op"]["out"][0], 3 * 1200 / 4200, places=9)
+        with self.assertRaisesRegex(sumac.NetlistError, "asks for one run for each value of 'rx'"):
+            c.run()
+
+    def test_a_circuit_without_a_sweep_has_one_step(self):
+        outcome = sumac.loads(DIVIDER).simulate()
+        self.assertEqual([step.values for step in outcome], [{}])
+        self.assertEqual(outcome[0].result["op"]["out"][0], 0.5)
+        built = low_pass()
+        built.op()
+        self.assertEqual(built.steps(), [{}])
+        self.assertEqual([p.kind for p in built.simulate()[0].result], ["op"])
+        with self.assertRaisesRegex(sumac.StateError, "only a circuit read from a netlist"):
+            built.alter("r1", 1.0)
+
+    def test_values_outlive_the_outcome(self):
+        c = sumac.loads(DIVIDER + ".step param rx list 1k 3k\n")
+        values = c.simulate()[1].result["dc"]["out"]
+        for _ in range(3):
+            c.simulate()
+        self.assertEqual([round(v, 12) for v in values], [0.0, 0.125, 0.25])
+
+    def test_a_step_that_fails_is_raised_with_all_the_others(self):
+        text = DIVIDER.replace("{rx}", "{1k/rx}") + ".step param rx list 1 0 3\n"
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "out.raw")
+            with self.assertRaises(sumac.NetlistError) as caught:
+                sumac.loads(text).simulate(raw=path)
+            with open(path, "rb") as f:
+                titles = re.findall(rb"Title: [^\n]*", f.read())
+        self.assertEqual(told(caught.exception), "step 2 of 3 (rx=0): 3: division by zero in '{1k/rx}'")
+        self.assertEqual(titles, [b"Title: divider [step %d of 3: rx=%d]" % (k, k) for k in (1, 1, 3, 3)])
+        outcome = caught.exception.outcome
+        self.assertEqual([told(step.error) for step in outcome], ["None", "3: division by zero in '{1k/rx}'", "None"])
+        self.assertEqual([step.result is None for step in outcome], [False, True, False])
+        self.assertEqual(outcome[2].result["op"]["out"][0], 0.75)
+        # If none can begin there are no steps.
+        with self.assertRaises(sumac.NetlistError) as caught:
+            sumac.loads(text.replace("list 1 0 3", "list 0 0")).simulate()
+        self.assertIsNone(caught.exception.outcome)
+
+    def test_a_block_runs_in_each_step_and_its_lines_are_data(self):
+        block = ".control\nop\nlet half = v(out)/2\nprint half\nquit\n.endc\n"
+        outcome = sumac.loads(DIVIDER + ".step param rx list 1k 3k\n" + block).simulate()
+        self.assertEqual([step.output for step in outcome], [[(False, "half = 2.500000e-01")], [(False, "half = 1.250000e-01")]])
+        self.assertEqual([(step.quit, step.error) for step in outcome], [(0, None)] * 2)
+        self.assertEqual(outcome[1].result["op"]["half"][0], 0.125)
+        self.assertIn("step 2 of 2: rx=3000\nhalf = 1.250000e-01\n", outcome.text())
+        with self.assertRaisesRegex(sumac.NetlistError, r"1 command of the block failed \(.*:10\)") as caught:
+            sumac.loads(DIVIDER + ".control\nprint nosuch\necho on\n.endc\n").simulate()
+        [step] = caught.exception.outcome
+        self.assertEqual([wrong for wrong, _ in step.output], [True, False])
+        self.assertIn("'nosuch'", step.output[0][1])
+        self.assertIsNone(step.quit)
+
+    def test_a_file_that_cannot_be_written_does_not_cost_the_results(self):
+        c = sumac.loads(DIVIDER + ".step param rx list 1k 3k\n")
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(sumac.FileError) as caught:
+                c.simulate(raw=os.path.join(folder, "none", "out.raw"))
+        self.assertEqual(len(caught.exception.outcome), 2)
+
+    def test_the_example_of_the_manual(self):
+        root = os.path.dirname(ROOT)
+        with open(os.path.join(root, "docs", "sweeps.md"), encoding="utf-8") as f:
+            (example,) = re.findall(r"```python\n(.*?)```", f.read(), re.DOTALL)
+        with tempfile.TemporaryDirectory() as folder:
+            os.mkdir(os.path.join(folder, "examples"))
+            shutil.copy(os.path.join(root, "examples", "sweep.cir"), os.path.join(folder, "examples"))
+            environment = dict(os.environ, PYTHONPATH=ROOT)
+            shown = subprocess.run([sys.executable, "-B", "-c", example], cwd=folder, env=environment, check=True, capture_output=True, text=True)
+            self.assertTrue(os.path.exists(os.path.join(folder, "sweep.raw")))
+        lines = shown.stdout.splitlines()
+        self.assertEqual(len(lines), 8)
+        for k, line in enumerate(lines[:6]):
+            rx, temp, corner, out = map(float, line.split())
+            self.assertEqual((rx, temp), ((1e3, 2e3, 5e3)[k % 3], (27.0, 77.0)[k // 3]))
+            tau = rx * (1 + 2e-3 * (temp - 27)) * C
+            self.assertAlmostEqual(corner * 2 * math.pi * tau, 1, delta=1e-5)
+            self.assertAlmostEqual(out, 1 - math.exp(-25e-6 / tau), delta=1e-3)
+        self.assertEqual(lines[6].count(","), 5)
+        # Twice the capacitance.
+        self.assertAlmostEqual(float(lines[7].strip("[]").split(", ")[0]) * 4 * math.pi * R * C, 1, delta=1e-5)
+
+    def test_progress_counts_the_steps_and_cancel_stops_them(self):
+        seen = []
+        sumac.loads(DIVIDER + ".step param rx 1 20 1\n").simulate(progress=seen.append, interval=0.0)
+        self.assertEqual(seen[-1], (0, 20.0, 20.0, 20))
+        flag = sumac.Cancel()
+        c = sumac.loads(DIVIDER + ".step param rx 1 5000 1\n.tran 1n 1u 0 1n\n", threads=2)
+
+        def stop(progress):
+            seen.append(progress)
+            flag.request()
+
+        with self.assertRaises(sumac.Cancelled) as caught:
+            c.simulate(progress=stop, interval=0.0, cancel=flag)
+        outcome = caught.exception.outcome
+        self.assertEqual(len(outcome), 5000)
+        self.assertIsNone(outcome[0].error)
+        self.assertIsNone(outcome[-1].result)
+        self.assertIn("cancelled", outcome[-1].error)
+
+
+class Measuring(unittest.TestCase):
+    """A ramp of 2 V in 1 ms behind a divider by 2, then by 4/3."""
+
+    RAMP = """ramp
+.param rb=1k
+v1 in 0 pwl(0 0 1m 2) ac 1
+r1 in out 1k
+r2 out 0 {rb}
+.step param rb list 1k 3k
+.tran 0.5m 1m
+.ac lin 1 1k 1k
+.print tran v(out) par('v(in)-v(out)')
+.print ac v(out)
+.meas tran Late when v(out)=1.25
+.meas tran top max v(out) from=0.1m
+.meas tran twice param='2*top'
+.end
+"""
+
+    def test_measurements_are_numbers_with_a_name(self):
+        outcome = sumac.loads(self.RAMP).simulate()
+        self.assertEqual([list(step.measures) for step in outcome], [["late", "top", "twice"]] * 2)
+        late, top = (outcome[1].measures[name] for name in ("late", "top"))
+        self.assertAlmostEqual(float(late), 1 / 1200, places=12)
+        self.assertEqual((late.analysis, late.form, late.at, late.why), ("tran", "when", None, None))
+        self.assertAlmostEqual(top.value, 1.5, places=12)
+        self.assertEqual((top.at, top.start, top.stop, top.trig, top.targ), (1e-3, 1e-4, 1e-3, None, None))
+        failed = outcome[0].measures["late"]
+        self.assertEqual((failed.value, failed.why), (None, "v(out) never reaches 1.25 between 0 s and 1 ms"))
+        with self.assertRaisesRegex(ValueError, "measurement 'late' failed: v.out. never reaches 1.25"):
+            float(failed)
+        self.assertIsNone(outcome.measure("late")[0])
+        for found, right in zip(outcome.measure("TWICE"), [2.0, 3.0]):
+            self.assertAlmostEqual(found, right, places=12)
+        with self.assertRaisesRegex(ValueError, "no measurement 'early'; there are late, top, twice"):
+            outcome.measure("early")
+
+    def test_printed_tables_are_columns(self):
+        tran, ac = sumac.loads(self.RAMP).simulate()[1].tables
+        self.assertEqual((tran.analysis, len(tran), tran.units[0]), ("tran", 3, "s"))
+        self.assertEqual(tran.columns, ["time", "v(out)", "par('v(in)-v(out)')"])
+        self.assertEqual(tran.column("TIME"), [0.0, 5e-4, 1e-3])
+        for found, right in zip(tran.column("v(out)") + tran.column(-1), [0, 0.75, 1.5, 0, 0.25, 0.5]):
+            self.assertAlmostEqual(found, right, places=12)
+        with self.assertRaisesRegex(ValueError, "no column 'v.in.'; there are time, v.out."):
+            tran.column("v(in)")
+        with self.assertRaises(IndexError):
+            tran.column(3)
+        self.assertEqual((ac.analysis, ac.column(0)), ("ac", [1000 + 0j]))
+        self.assertAlmostEqual(ac.column("v(out)")[0], 0.75 + 0j, places=12)
+
+    def test_text_json_and_harmonics(self):
+        deck = "sine\nv1 in 0 sin(0 1 1k)\nr1 in 0 1k\n.tran 1u 2m 0 1u\n.four 1k v(in)\n.end\n"
+        outcome = sumac.loads(deck, name="sine.cir").simulate()
+        (four,) = outcome[0].fourier
+        self.assertEqual((four["signal"], four["fundamental"], len(four["harmonics"])), ("v(in)", 1000.0, 10))
+        self.assertAlmostEqual(four["harmonics"][1]["magnitude"], 1.0, places=5)
+        self.assertLess(four["thd"], 0.01)
+        whole = json.loads(outcome.json())
+        self.assertEqual((whole["deck"], whole["title"], whole["exit"]), ("sine.cir", "sine", 0))
+        self.assertEqual(whole["steps"][0]["fourier"], [four])
+        self.assertTrue(outcome.text().startswith("sine\ntransient analysis: 0 s to 2 ms, "))
+        self.assertIn("Fourier analysis for v(in):", outcome.text())
+
+
 class Overwriting(unittest.TestCase):
     def test_the_netlist_and_its_includes_are_never_written_to(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -655,6 +923,29 @@ class Examples(unittest.TestCase):
 
         voltage, _ = closed_loop.run(report=lambda line: None)
         self.assertAlmostEqual(voltage, closed_loop.TARGET, delta=0.02)
+
+    def test_the_page_on_blocks(self):
+        with open(os.path.join(os.path.dirname(ROOT), "docs", "control.md"), encoding="utf-8") as f:
+            page = f.read()
+        deck = page.split("<<'END'\n")[1].split("END\n")[0]
+        code = page.split("\n```python\n")[1].split("\n```")[0]
+        said = io.StringIO()
+        before = os.getcwd()
+        with tempfile.TemporaryDirectory() as folder:
+            os.chdir(folder)
+            try:
+                with open("low.cir", "w", encoding="utf-8") as f:
+                    f.write(deck)
+                with contextlib.redirect_stdout(said):
+                    exec(code, {})
+            finally:
+                os.chdir(before)
+        rise, last, end = said.getvalue().splitlines()[-3:]
+        self.assertAlmostEqual(float(rise), 5e-6 * math.log(9), delta=1e-10)
+        out, product = map(float, last.split())
+        self.assertAlmostEqual(out, 1 - math.exp(-5), delta=1e-4)
+        self.assertAlmostEqual(product, math.log(9) / (2 * math.pi), delta=1e-5)
+        self.assertEqual(end, "None")
 
 
 if __name__ == "__main__":

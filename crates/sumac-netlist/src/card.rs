@@ -86,10 +86,10 @@ impl<'d> Card<'d> {
         }
     }
 
-    /// Whether `c` stands between two words of the card, given in their order.
-    pub fn separates(&self, c: char, a: &str, b: &str) -> bool {
+    /// What stands between two words of the card, given in their order.
+    pub fn between(&self, a: &str, b: &str) -> &'d str {
         let at = |word: &str| word.as_ptr() as usize - self.text.as_ptr() as usize;
-        self.text[at(a) + a.len()..at(b)].contains(c)
+        &self.text[at(a) + a.len()..at(b)]
     }
 
     /// Takes the pair with this name out of the card. The last one wins.

@@ -24,34 +24,34 @@ full converter-A 1e-3 evaluations 10357
 full converter-A 1e-3 offset 4.464e-06 LSB
 full converter-A 1e-3 spread 0.0003125 LSB
 full converter-A 1e-3 steps 3116
-full converter-A 1e-4 evaluations 17967
+full converter-A 1e-4 evaluations 22725
 full converter-A 1e-4 offset 4.911e-05 LSB
 full converter-A 1e-4 spread 0.0003125 LSB
 full converter-A 1e-4 steps 6221
-full converter-A 1e-5 evaluations 30984
+full converter-A 1e-5 evaluations 41739
 full converter-A 1e-5 offset 4.911e-05 LSB
 full converter-A 1e-5 spread 0.0003125 LSB
 full converter-A 1e-5 steps 12326
-full converter-A 1e-6 evaluations 56769
+full converter-A 1e-6 evaluations 83012
 full converter-A 1e-6 offset 4.911e-05 LSB
 full converter-A 1e-6 spread 0.0003125 LSB
-full converter-A 1e-6 steps 24177
+full converter-A 1e-6 steps 33444
 full converter-B 1e-3 evaluations 6410
 full converter-B 1e-3 offset 4.464e-06 LSB
 full converter-B 1e-3 spread 0.0003125 LSB
 full converter-B 1e-3 steps 2131
-full converter-B 1e-4 evaluations 11557
+full converter-B 1e-4 evaluations 14857
 full converter-B 1e-4 offset 4.911e-05 LSB
 full converter-B 1e-4 spread 0.0003125 LSB
 full converter-B 1e-4 steps 4359
-full converter-B 1e-5 evaluations 21229
+full converter-B 1e-5 evaluations 30022
 full converter-B 1e-5 offset 4.911e-05 LSB
 full converter-B 1e-5 spread 0.0003125 LSB
 full converter-B 1e-5 steps 8983
-full converter-B 1e-6 evaluations 41610
+full converter-B 1e-6 evaluations 64706
 full converter-B 1e-6 offset 4.911e-05 LSB
 full converter-B 1e-6 spread 0.0003125 LSB
-full converter-B 1e-6 steps 18314
+full converter-B 1e-6 steps 27175
 full converter-plate 1e-3 drift 0.08243 nV
 full converter-plate 1e-3 end 39.64 nV
 full converter-plate 1e-3 evaluations 18021
@@ -59,19 +59,19 @@ full converter-plate 1e-3 return 33.81 nV
 full converter-plate 1e-3 steps 5900
 full converter-plate 1e-4 drift 0.07011 nV
 full converter-plate 1e-4 end 5.407 nV
-full converter-plate 1e-4 evaluations 34114
+full converter-plate 1e-4 evaluations 43481
 full converter-plate 1e-4 return 5.06 nV
 full converter-plate 1e-4 steps 12760
 full converter-plate 1e-5 drift 0.07249 nV
 full converter-plate 1e-5 end 0.9097 nV
-full converter-plate 1e-5 evaluations 64042
+full converter-plate 1e-5 evaluations 92741
 full converter-plate 1e-5 return 0.8401 nV
-full converter-plate 1e-5 steps 27093
+full converter-plate 1e-5 steps 34536
 full converter-plate 1e-6 drift 0.07271 nV
 full converter-plate 1e-6 end 0.5951 nV
-full converter-plate 1e-6 evaluations 126893
+full converter-plate 1e-6 evaluations 206847
 full converter-plate 1e-6 return 0.5396 nV
-full converter-plate 1e-6 steps 55384
+full converter-plate 1e-6 steps 85258
 full loop 1e-3 evaluations 812071
 full loop 1e-3 frequency 0.2478 reltol
 full loop 1e-3 jitter 1750 fs
@@ -87,14 +87,14 @@ full loop 1e-5 frequency 0.5815 reltol
 full loop 1e-5 jitter 6.034 fs
 full loop 1e-5 moves 185 fs
 full loop 1e-5 steps 1350226
-full oscillator 1e-6 evaluations 436614
-full oscillator 1e-6 steps 186356
+full oscillator 1e-6 evaluations 700304
+full oscillator 1e-6 steps 235267
 full oscillator 1e-6 vstar 0.763 uV
 quick converter-A 1e-3 evaluations 10355
 quick converter-A 1e-3 offset 6.25e-05 LSB
 quick converter-A 1e-3 spread 0.0003125 LSB
 quick converter-A 1e-3 steps 3126
-quick converter-A 1e-4 evaluations 18043
+quick converter-A 1e-4 evaluations 22714
 quick converter-A 1e-4 offset 1.563e-05 LSB
 quick converter-A 1e-4 spread 0.0003125 LSB
 quick converter-A 1e-4 steps 6243
@@ -102,7 +102,7 @@ quick converter-B 1e-3 evaluations 6482
 quick converter-B 1e-3 offset 6.25e-05 LSB
 quick converter-B 1e-3 spread 0.0003125 LSB
 quick converter-B 1e-3 steps 2160
-quick converter-B 1e-4 evaluations 11653
+quick converter-B 1e-4 evaluations 14979
 quick converter-B 1e-4 offset 6.25e-05 LSB
 quick converter-B 1e-4 spread 0.0003125 LSB
 quick converter-B 1e-4 steps 4397
@@ -113,7 +113,7 @@ quick converter-plate 1e-3 return 33.81 nV
 quick converter-plate 1e-3 steps 5900
 quick converter-plate 1e-4 drift 0.07011 nV
 quick converter-plate 1e-4 end 5.407 nV
-quick converter-plate 1e-4 evaluations 34114
+quick converter-plate 1e-4 evaluations 43481
 quick converter-plate 1e-4 return 5.06 nV
 quick converter-plate 1e-4 steps 12760
 quick loop 1e-3 evaluations 812071
@@ -126,6 +126,6 @@ quick loop 1e-4 frequency 0.2582 reltol
 quick loop 1e-4 jitter 64.67 fs
 quick loop 1e-4 moves 606.5 fs
 quick loop 1e-4 steps 576309
-quick oscillator 1e-5 evaluations 211286
-quick oscillator 1e-5 steps 92326
+quick oscillator 1e-5 evaluations 373255
+quick oscillator 1e-5 steps 115982
 quick oscillator 1e-5 vstar 3.375 uV

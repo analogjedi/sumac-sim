@@ -1,0 +1,29 @@
+LLC half bridge 380 V to 12 V, 10 A at 90 kHz, soft switching, with a centre-tapped secondary
+vbus bus 0 380
+vga ga 0 pulse(0 10 150n 30n 30n 5.2256u 11.1111u)
+vgb gb 0 pulse(0 10 5.70555u 30n 30n 5.2256u 11.1111u)
+sa bus sw ga 0 fet
+sb sw 0 gb 0 fet
+.model fet sw(vt=5 vh=1 ron=0.25 roff=100meg)
+da sw bus body
+db 0 sw body
+.model body d(is=1e-11 n=1.4 rs=40m cjo=200p vj=0.7 m=0.4 tt=120n)
+coss sw 0 200p
+cr sw r 47n ic=-190
+lr r p 60u
+rlr p q 60m
+lp q 0 320u
+l1 s1 sg 1.25u
+l2 sg s2 1.25u
+kp1 lp l1 0.9995
+kp2 lp l2 0.9995
+k12 l1 l2 0.999
+d1 s1 out sch
+d2 s2 out sch
+.model sch d(is=1e-5 n=1.05 rs=4m cjo=1.5n vj=0.5 m=0.45)
+cout out esr 470u ic=11.7
+resr esr sg 4m
+rload out sg 1.2
+rg sg 0 1meg
+.tran 100n 600u uic
+.end

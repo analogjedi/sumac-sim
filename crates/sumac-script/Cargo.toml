@@ -1,0 +1,14 @@
+[package]
+name = "sumac-script"
+description = "The language of ngspice's .control block: statements, variables, plots and commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-post = { path = "../sumac-post" }

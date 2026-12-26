@@ -1,0 +1,18 @@
+Synchronous buck 12 V to 1.2 V, 5 A at 500 kHz, with dead times
+* The body diodes carry the coil's current for 40 ns and 25 ns in every period, and store charge.
+vin in 0 12
+vgh gh 0 pulse(0 5 40n 5n 5n 215n 2u)
+vgl gl 0 pulse(5 0 0 5n 5n 285n 2u)
+s1 in sw gh 0 fet
+s2 sw 0 gl 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=12m roff=10meg)
+d1 sw in body
+d2 0 sw body
+.model body d(is=1e-11 n=1.1 rs=8m cjo=600p vj=0.7 m=0.4 tt=15n)
+l1 sw a 1.5u ic=4.2
+rdcr a out 4m
+cout out esr 200u ic=1.2
+resr esr 0 2m
+rload out 0 0.24
+.tran 10n 100u uic
+.end

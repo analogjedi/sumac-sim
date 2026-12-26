@@ -18,6 +18,7 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from bisect import bisect_left
 from pathlib import Path
@@ -205,6 +206,21 @@ class Judges(unittest.TestCase):
                 good, remark = case.judge(*record)
                 self.assertFalse(good, remark)
 
+    def between_points(self, setting, points, at, signal, amps, **beside):
+        """`points` that are right, and in the middle of the step that ends at or after `at` a
+        row with `amps` more in `signal`, as Sumac writes it where the line would miss a
+        charge.  That is right, but not if it is said to be a point, nor if it adds a charge
+        that has not flowed, nor if a point is off.  What `beside` adds to other signals there
+        is wrong."""
+        t, d = points
+        n = bisect_left(t, at)
+        half = 0.5 * (t[n - 1] + t[n])
+        row = lambda **more: (t[:n] + [half] + t[n:], {name: y[:n] + [0.5 * (y[n - 1] + y[n]) + more.get(name, 0.0)] + y[n:] for name, y in d.items()})
+        right = row(**{signal: amps})
+        others = {f"{name}_off": (*row(**{signal: amps, name: more}), set(t)) for name, more in beside.items()}
+        self.check(setting, (*right, set(t)), a_point=(*right, {*t, half}), nobody_says_what_it_is=right, charge_added=(*row(**{signal: 1e4 * amps}), set(t)),
+                   a_point_off=(*edit(right, signal, lambda s, v: v + amps if s == t[n] else v), set(t)), **others)
+
     def against(self, reference):
         """Until the test ends `reference` is what ngspice says."""
         fake = mock.patch.object(families, "ngspice", lambda *_, **__: reference)
@@ -377,6 +393,13 @@ class Judges(unittest.TestCase):
                    current_off_once=edit(right, "i(vm)", lambda s, v: v + 0.05 if 49.5e-6 < s < 50.5e-6 else v),
                    node_off_once=edit(right, "x", lambda s, v: v + 0.5 if 49.5e-6 < s < 50.5e-6 else v),
                    swings_again=edit(right, "x", lambda s, v: v + 5 if 280e-6 < s < 281e-6 else v))
+        # With a row every 160 ns of the ring, whose period is 2 us, the lowest one is 3 % of the
+        # swing above the trough.
+        t, d = right
+        leaves = next(k for k in range(len(t)) if t[k] > 101.5e-6 and d["x"][k] < 47)
+        keep = [k for k in range(len(t)) if k < leaves or k % 16 == 6 or k == len(t) - 1]
+        self.check("flyback: 48V n=1 jump 0.001", ([t[k] for k in keep], {name: [y[k] for k in keep] for name, y in d.items()}),
+                   too_deep=edit(right, "x", lambda s, v: 12 - 1.03 * (12 - v) if v < 0 else v), too_flat=edit(right, "x", lambda s, v: 12 - 0.97 * (12 - v) if v < 0 else v))
 
     def test_bridge(self):
         # 1 kV against 26 mV of drops: |sin| behind 0.1 H and 10 ohm, half a period at a time.
@@ -557,10 +580,12 @@ class Judges(unittest.TestCase):
                    leaks=edit(right, "i(v1)", lambda s, v: v - 1e-5), node_off_once=edit(right, "out", lambda s, v: v + 0.05 if 2.95e-6 < s < 3.05e-6 else v))
         corners = (0.0, 0.0), (0.5e-6, 0.0), (1.5e-6, 1.0), (2.5e-6, 1.0), (3.5e-6, 0.0), (5e-6, 0.0)
         wave = Lines(*corners[1:5])
-        right = pieces(0.1e-6, *((a, b, {"out": lambda s: wave.lagged(s, 1e-6), "i(v1)": lambda s, c=1e-9 * (v - u) / (b - a): -(c + wave.behind(s, 1e-6) / 1e3)})
-                                 for (a, u), (b, v) in zip(corners, corners[1:])))
+        record = lambda step: pieces(step, *((a, b, {"out": lambda s: wave.lagged(s, 1e-6), "i(v1)": lambda s, c=1e-9 * (v - u) / (b - a): -(c + wave.behind(s, 1e-6) / 1e3)})
+                                             for (a, u), (b, v) in zip(corners, corners[1:])))
+        right = record(0.1e-6)
         self.check("held: edges gear 0.001", right, one_row_off=edit(right, "i(v1)", lambda s, v: v + 1e-4 if 0.95e-6 < s < 1.05e-6 else v),
                    an_edge_lost=edit(right, "i(v1)", lambda s, v: -wave.behind(s, 1e-6) / 1e3 if s < 2e-6 else v))
+        self.between_points("held: edges trap 1e-05", record(2e-9), 4e-6, "i(v1)", 1e-6, out=0.01)
 
     def test_ammeter(self):
         w = math.tau * 1e5
@@ -950,6 +975,7 @@ class Judges(unittest.TestCase):
         self.check("varactor: ramp m=0.5 0.001", right, linear=edit(right, "i(v1)", lambda s, v: -2.5e5 * 0.45e-9 if v else v),
                    late=late(right, 0.5e-6), leaks=edit(right, "i(v1)", lambda s, v: v - 3e-6),
                    one_row_off=edit(right, "i(v1)", lambda s, v: v - 1e-5 if 19.95e-6 < s < 20.05e-6 else v))
+        self.between_points("varactor: ramp m=0.5 0.001", right, 40e-6, "i(v1)", 1e-5)
 
     def test_capjump(self):
         def record(at):
@@ -1079,6 +1105,7 @@ class Judges(unittest.TestCase):
         self.assertAlmostEqual(-min(right[1]["i(v1)"]), 58.6e-3, delta=0.3e-3)
         self.check("bridgeonset: 22nF 0.001", right, begins_too_high=edit(right, "i(v1)", lambda s, v: 1.5 * v if s < 3e-6 else v),
                    charge_lost=edit(right, "i(v1)", lambda s, v: 0.97 * v), load_too_low=edit(right, "p", lambda s, v: 0.97 * v))
+        self.between_points("bridgeonset: 22nF 0.001", right, 60e-6, "i(v1)", 2e-3, p=1.0)
 
     # When something happens
 
@@ -1150,7 +1177,8 @@ class Families(unittest.TestCase):
         told = families.expected()
         self.assertEqual(list(told), list(settings()))
         self.assertLessEqual(max(map(len, told)), 44)
-        self.assertLessEqual(set(told.values()), set(families.RANK))
+        self.assertLessEqual({outcome for outcome, _ in told.values()}, set(families.RANK))
+        self.assertEqual([key for key, (outcome, why) in told.items() if (len(why) > 1) != (outcome in ("WRONG", "CRASH"))], [], "a reason for each WRONG")
         self.assertEqual(sum(len(list(f())) for f in families.FAMILIES.values()), len(settings()), "two settings have one name")
 
     def test_the_longest_step(self):
@@ -1169,6 +1197,26 @@ class Families(unittest.TestCase):
         for rows in (values[:-1], [0.0, 1.1, 2.0], values[::-1]):
             self.assertIsNotNone(families.incomplete("dc V1 0 2 1", rows))
         self.assertIsNone(families.incomplete("op", [0.0]))
+
+    def test_which_rows_are_points(self):
+        """Sumac is asked a second time where the judge wants to know, and an engine that does
+        not know the option is judged by all its rows."""
+        for wants, knows, entries in ((False, True, 2), (True, True, 3), (True, False, 2)):
+            case = families.Case("a", "", "tran 10u 1m", ["x"], 1e-3, None, solved=wants)
+            asked = []
+
+            def execute(command, folder, seconds):
+                asked.append("--points-only" in command)
+                if asked[-1] and not knows:
+                    return 2, "usage"
+                (folder / "out.raw").touch()
+                return 0, ""
+
+            result = lambda raw: ([0.0, 1.0], {"x": [0.0, 1.0]}) if asked[-1] else ([0.0, 0.5, 1.0], {"x": [0.0, 7.0, 1.0]})
+            with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(families, execute=execute, result=result):
+                record = families.sumac("sumac", case, Path(folder), 1)
+            self.assertEqual((asked, len(record), len(record[0])), ([False, True][:1 + wants], entries, 3))
+            self.assertEqual(record[2:], ({0.0, 1.0},)[:entries - 2])
 
     def test_the_four_outcomes(self):
         case = families.Case("a", "", "tran 10u 1m", ["x"], 1e-3, lambda t, d: (d["x"][-1] == 1.0, "said"))
@@ -1212,6 +1260,11 @@ class Families(unittest.TestCase):
         self.assertAlmostEqual(families.trapezoid([0, 1, 1, 2], [0, 1, 3, 3]), 3.5)
         self.assertAlmostEqual(families.trapezoid([0, 1, 1, 2], [0, 1, 3, 3], 0.5, 1.5), 0.375 + 1.5)
         self.assertEqual(families.spread([1, 5, 2, 2, 0], 1), [[1, 1, 2, 0, 0], [5, 5, 5, 2, 2]])
+        dip = lambda s: 3 * (s - 2.3) ** 2 - 1
+        t = [0.0, 1.0, 2.0, 2.0, 4.0, 5.0]
+        self.assertAlmostEqual(families.trough(t, [dip(s) for s in t], 0.0), -1.0)
+        self.assertEqual(families.trough([0, 1, 2, 3], [0, 5, 4, 2], 0), 2, "there is no trough")
+        self.assertEqual(families.trough([0, 1, 2, 3], [0, 2, 2, 2], 0), 2)
         self.assertAlmostEqual(families.simpson(math.sin, 0.0, math.pi, 200), 2.0, 8)
         self.assertAlmostEqual(families.root(lambda x: x * x - 2, 0.0, 2.0), math.sqrt(2), 14)
         y = 1.0

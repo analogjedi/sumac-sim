@@ -4,7 +4,7 @@
 
 //! The model checks are themselves checked: a correct diode must pass, and each
 //! way of getting it wrong must be caught.
-use sumac_device::testing::{check_batch, check_limiting, Checks};
+use sumac_device::testing::{check_batch, check_bend, check_limiting, Checks};
 use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, Topology};
 use sumac_num::{Dual, F64s, Lane, LaneWith, SimdLane};
 use std::ops::Range;
@@ -20,6 +20,7 @@ enum Bug {
     CurrentDependsOnCharges,
     ForgetsToAdopt,
     LimitsWithoutTangent,
+    ClaimsToBeStraighter,
 }
 
 /// Junction with exponential current and square-root charge, two per lane.
@@ -68,6 +69,9 @@ fn junction<L: LaneWith<Dual<L, 1>>>(v: Dual<L, 1>, is: L) -> (Dual<L, 1>, Dual<
 impl DeviceBatch for Diodes {
     fn topology(&self) -> &Topology {
         &self.topo
+    }
+    fn bend(&self, _: usize) -> f64 {
+        0.02585 * if self.bug == Bug::ClaimsToBeStraighter { 1.1 } else { 1.0 }
     }
     fn eval(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags {
         type L = F64s<2>;
@@ -145,6 +149,7 @@ fn a_correct_model_passes() {
     for scale in [1.0, 0.5, -0.7] {
         let x = X.map(|v| v * scale);
         check_batch(&d, &x, 1e-12, &Checks::default()).unwrap();
+        check_bend(&d, &x, 1e-12).unwrap();
     }
     // Both requests are far above the state, so both limit to the same point.
     let state = vec![0.3; 6];
@@ -169,4 +174,6 @@ fn every_kind_of_mistake_is_caught() {
     let d = Diodes::new(index(), Bug::LimitsWithoutTangent);
     let e = check_limiting(&d, &[0.3; 6], &[0.0, 2.0, 0.0, 0.0], &[0.0, 2.5, 0.0, 0.0], 1e-12);
     assert!(e.expect_err("went unnoticed").contains("tangent"));
+    let e = check_bend(&Diodes::new(index(), Bug::ClaimsToBeStraighter), &X, 1e-12);
+    assert!(e.expect_err("went unnoticed").contains("bend length"));
 }

@@ -127,8 +127,8 @@ class Result:
     kind; ``plot.analysis`` tells them apart. A noise analysis gives two plots,
     and one that failed before its first point gives none."""
 
-    def __init__(self, pointer):
-        self._handle = Handle(pointer, "result")
+    def __init__(self, pointer, owner=None):
+        self._handle = Handle(pointer, "result", owner)
         count = ctypes.c_size_t()
         self._handle.call(lib.sumac_result_plot_count, count)
         self.plots = [Plot(self._handle, k) for k in range(count.value)]

@@ -1,9 +1,12 @@
-# SKY130 corpus: results
+# Public designs in ngspice and in Sumac: results
+
+Testbenches from public repositories, for two kits. This part is SkyWater 130;
+[GF180MCU](#gf180mcu) is at the end. Sources are in `MANIFEST.md`. The designs
+are not committed.
 
 Sumac as it was on 2026-12-23, ngspice 47, and for reference an earlier
 engine, which is not published ("old engine"). Run on that day on a 16-core
-Apple Silicon Mac that other work was loading (load average 10 to 940). Sources
-are in `MANIFEST.md`. The designs are not committed.
+Apple Silicon Mac that other work was loading (load average 10 to 940).
 
 The engine has been reworked since, and the table has not been made again. Its
 times are those of single runs of that engine on a busy machine and say nothing
@@ -293,9 +296,11 @@ function named are where the behavior came from on 2026-12-23.
    including nodes that a voltage source holds. Closed. Where: `start_transient` and
    `run_transient` in `crates/sumac-engine/src/lib.rs`. Xyce writes the same
    sample; ngspice writes none before its first step.
-7. **Floating nodes** (`floating_gate.cir`). Sumac stops where ngspice
-   returns an arbitrary voltage. This looks like the better behavior; it is
-   listed because a user moving from ngspice will meet it.
+7. **Floating nodes** (`floating_gate.cir`). Closed. Sumac stopped where
+   ngspice returns an arbitrary voltage. Now the charge of the node decides:
+   it is zero, as after a slow rise of the supply, and a warning says so. ngspice
+   gets the same voltage if its supply does rise slowly, and one that is 0.2 mV
+   away from its `.op`.
 
 ## Differences that were explained
 
@@ -401,3 +406,194 @@ function named are where the behavior came from on 2026-12-23.
   include).
 - Xyce was used only for the `uic` question. It does not read this kit's
   ngspice library.
+
+## GF180MCU
+
+54 testbenches from 32 public repositories, run on 2026-12-25 in ngspice 47 and
+in Sumac (commit 0afee7e), each with one thread, on a busy machine (load
+average 8 to 60). The kit is the foundry's repository of models at commit
+84d7b62, without a change. ROOT holds `deps/gf180mcu/fd_pr`,
+`deps/gf180mcu/designs` and `install/ngspice`:
+
+    python3 -I tests/corpus/run.py --kit gf180 --root ROOT --work WORK --sumac SUMAC
+    python3 -I tests/corpus/report.py WORK/results.json
+
+A row is judged [as above](#how-a-row-is-judged), with these additions:
+
+- ngspice begins a transient at the end of a short artificial one, and says so
+  only in its log, if it finds no operating point. That is another start. Where
+  it happened at reltol 1e-5 and not at the default tolerance, the reference is
+  the default run. ‡ marks these rows.
+- "V err, Sumac with itself" is Sumac's default run against its own run at
+  reltol 1e-5.
+- In a `.noise` deck ngspice gets `set enable_noisy_r`. Without it the kit's
+  polysilicon resistors make no noise there.
+- Three testbenches are there twice, as they come and with one more card: a
+  `.nodeset` (`bulkldo-tran-start`) or a resistor from every node to ground
+  (`mos-rvco-shunt`, `pll-post-shunt`). The other changes to the netlists are
+  the notes in `testbenches.json`. Ten testbenches write the names of an older
+  kit, and nine runs are shorter than their authors have them.
+
+80 rows for 57 entries: 62 agree, 2 differ, 10 differ where ngspice differs
+from itself too, 1 has no operating point at reltol 1e-5 in either, Sumac
+stops in 2 that ngspice runs, and in 3 both stop. At the default tolerance no
+transient that agrees is more than 1 percent from the reference in Sumac; in
+ngspice 8 of the 30 are, by up to 47 percent.
+
+| testbench | analysis | class | V err, default | V err, 1e-5 | V err, ngspice with itself | V err, Sumac with itself | I err, default | I err, 1e-5 | I err, ngspice with itself | ngspice s | Sumac s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| opamp-autosizer#0 | op | agrees | 5e-14 | 5e-14 | 1e-15 | 0 | 2e-14 | 2e-14 | 4e-14 | 0.07 | 0.04 |
+| opamp-autosizer#1 | ac | agrees | 0.0002 | 0.0002 | 2e-14 | 3e-15 | 0.0002 | 0.0002 | 2e-14 | 0.07 | 0.03 |
+| opamp-autosizer#2 | tran | agrees | 9e-05 | 9e-05 | 9e-05 | 0.0001 | 0.1 | 0.004 | 0.1 | 0.09 | 0.02 |
+| sar4-adc#0 | tran | differs (ng too) | 0.02 | 0.02 | 0.08 | 0.01 | 0.02 | 0.007 | 0.04 | 8.43 | 3.53 |
+| sar4-ramp#0 | tran | differs (ng too) | 0.02 | 0.02 | 0.07 | 0.006 | 0.007 | 0.007 | 0.04 | 32.54 | 19.16 |
+| flash-flash#0 | tran | agrees | 0.0001 | 0.0001 | 0.001 | 0.0001 | 0.02 | 0.001 | 0.01 | 11.68 | 2.77 |
+| flash-comparator#0 | tran | agrees | 0.0008 | 0.0009 | 0.003 | 0.001 | 0.06 | 0.01 | 0.09 | 8.31 | 1.23 |
+| flash-buffer#0 | tran | agrees | 9e-05 | 9e-05 | 9e-05 | 9e-05 | 0.002 | 0.002 | 0.001 | 0.11 | 0.04 |
+| flash-buffer#1 | dc | agrees | 1e-09 | 1e-10 | 4e-07 | 1e-09 | 8e-10 | 2e-10 | 4e-07 | 0.09 | 0.03 |
+| flash-encoder#0 | tran | agrees | 0.0005 | 0.0005 | 0.002 | 0.0008 | 0.02 | 0.02 | 0.05 | 5.48 | 1.39 |
+| flash-sr-latch#0 | tran | agrees | 0.0003 | 0.0005 | 0.0007 | 0.0007 | 0.03 | 0.004 | 0.03 | 0.48 | 0.15 |
+| flash-tt-um-tomprus00-flas#0 | tran | agrees | 0.0001 | 0.0001 | 0.02 | 0.0001 | 0.02 | 0.001 | 0.01 | 13.45 | 4.43 |
+| cmp7t#0 | op | agrees | 1e-08 | 5e-12 | 1e-08 | 1e-08 | 8e-10 | 8e-10 | 1e-09 | 0.10 | 0.03 |
+| cmp7t#1 | dc | agrees | 1e-06 | 2e-08 | 5e-05 | 1e-06 | 9e-09 | 9e-09 | 5e-07 | 0.18 | 0.04 |
+| cmp7t#2 | tran | agrees | 0.0001 | 0.0001 | 0.0001 | 0.0001 | 0.01 | 0.007 | 0.006 | 0.11 | 0.05 |
+| buck-driver#0 | tran | agrees | 0.004 | 0.0005 | 0.01 | 0.004 | 0.4 | 0.4 | 0.06 | 8.34 | 2.28 |
+| cmos-vco#0 | tran | agrees | 0.003 | 0.002 | 0.004 | 0.003 | 0.2 | 0.2 | 4 | 1.72 | 1.49 |
+| mos-rvco#0 | tran | Sumac fails ‡ | - | - | 0.5 | - | - | - | 2 | 13.34 | fail |
+| mos-rvco-shunt#0 | tran | differs (ng too) | 0.9 | 0.08 | 0.3 | 1 | 0.09 | 0.04 | 1 | 1.63 | 0.90 |
+| mos-vco#0 | tran | differs (ng too) | 0.04 | 0.2 | 0.04 | 0.2 | 0.2 | 0.01 | 0.01 | 33.57 | 6.90 |
+| mos-cp#0 | tran | agrees | 7e-09 | 7e-09 | 8e-09 | 2e-11 | 3e-08 | 3e-08 | 5e-08 | 0.63 | 0.24 |
+| mos-ota#0 | op | agrees | 9e-13 | 9e-13 | 1e-08 | 0 | 9e-09 | 9e-09 | 3e-08 | 0.09 | 0.05 |
+| mos-ota#1 | dc | agrees | 1e-06 | 1e-06 | 3e-05 | 8e-08 | 9e-08 | 9e-08 | 3e-06 | 0.11 | 0.05 |
+| mos-nolclk#0 | tran | agrees | 2e-12 | 2e-12 | 2e-12 | 2e-12 | 1e-07 | 1e-07 | 1e-08 | 12.01 | 2.00 |
+| csringosc#0 | tran | no operating point ‡ | 0.02 | - | - | - | 0.007 | - | - | 3.23 | 0.85 |
+| pll-post#0 | tran | Sumac fails ‡ | - | - | 0.0006 | - | - | - | 0.9 | 8.95 | fail |
+| pll-post-shunt#0 | tran | agrees | 5e-11 | 5e-11 | 4e-11 | 4e-12 | 2e-05 | 5e-09 | 2e-05 | 10.09 | 0.90 |
+| lpopamp-open-ac#0 | op | agrees | 9e-12 | 9e-12 | 5e-12 | 4e-16 | 2e-08 | 2e-08 | 1e-06 | 4.63 | 1.23 |
+| lpopamp-open-ac#1 | ac | agrees | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 4.57 | 1.22 |
+| lpopamp-tran-step-large#0 | tran | differs (ng too) | 0.004 | 0.02 | 0.1 | 0.01 | 0.04 | 0.03 | 0.4 | 6.46 | 2.00 |
+| lpopamp-tran-sine#0 | tran | agrees | 0.003 | 0.003 | 0.002 | 0.0001 | 0.01 | 0.003 | 0.002 | 30.20 | 5.57 |
+| lpopamp-noise#0 | noise | agrees | 0.0001 | 0.0001 | 1e-10 | 1e-13 | - | - | - | 2.89 | 1.49 |
+| lvlshifter#0 | tran | agrees | 0.0001 | 0.0001 | 0.005 | 0.0002 | 0.003 | 0.002 | 0.6 | 0.12 | 0.03 |
+| ota-proto#0 | op | agrees | 2e-08 | 2e-08 | 2e-08 | 0 | 5e-08 | 5e-08 | 2e-08 | 0.09 | 0.05 |
+| ota-proto#1 | ac | agrees | 0.0005 | 0.0005 | 0.0004 | 0 | 3 | 3 | 6e+01 | 0.11 | 0.07 |
+| cim-ro#0 | tran | agrees | 0.0001 | 0.0001 | 0.0001 | 0.0001 | 0.005 | 0.02 | 0.005 | 28.67 | 3.34 |
+| cim-cim#0 | tran | agrees | 0.006 | 0.006 | 0.5 | 0.004 | 0.03 | 0.02 | 0.03 | 0.12 | 0.05 |
+| cim-sa#0 | tran | agrees | 0.003 | 0.007 | 0.2 | 0.01 | 0.005 | 0.004 | 0.05 | 0.44 | 0.08 |
+| cim-mma#0 | tran | agrees | 0.0001 | 0.0001 | 0.0001 | 0.0001 | 0.01 | 0.01 | 0.0001 | 0.41 | 0.05 |
+| cim-top#0 | op | ngspice fails | - | - | - | - | - | - | - | fail | fail |
+| cim-top#1 | tran | ngspice fails | - | - | - | - | - | - | - | fail | fail |
+| cim-top#2 | tran | ngspice fails | - | - | - | - | - | - | - | fail | fail |
+| mb-pll#0 | tran | differs ‡ | 0.08 | 0.09 | - | 0.003 | 0.3 | 0.3 | - | 3.31 | 1.15 |
+| perceptron#0 | tran | agrees | 5e-08 | 2e-08 | 4e-08 | 5e-08 | 3e-08 | 3e-08 | 6e-08 | 0.95 | 0.12 |
+| perceptron#1 | ac | agrees | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.11 | 0.02 |
+| perceptron#2 | dc | agrees | 7e-06 | 7e-06 | 9e-06 | 2e-08 | 5e-09 | 5e-09 | 9e-09 | 0.31 | 0.02 |
+| perceptron#3 | dc | agrees | 1e-08 | 1e-08 | 5e-06 | 0 | 1e-08 | 1e-08 | 1e-08 | 0.19 | 0.02 |
+| perceptron#4 | dc | agrees | 3e-06 | 3e-06 | 3e-05 | 2e-08 | 1e-08 | 1e-08 | 2e-08 | 0.29 | 0.03 |
+| bulkldo-tran#0 | tran | differs (ng too) | 1 | 1 | 0.02 | 0.0005 | 1 | 1 | 0.02 | 0.14 | 0.03 |
+| bulkldo-tran-start#0 | tran | differs (ng too) | 0.08 | 0.08 | 0.02 | 0.0003 | 0.009 | 0.005 | 0.02 | 0.14 | 0.04 |
+| adc-col#0 | tran | agrees | 0.002 | 0.003 | 0.003 | 0.003 | 0.02 | 0.02 | 0.001 | 7.47 | 1.70 |
+| adc-col#1 | op | agrees | 2e-06 | 2e-06 | 6e-07 | 1e-07 | 1e-08 | 1e-08 | 2e-08 | 0.06 | 0.02 |
+| lna-core#0 | op | agrees | 7e-22 | 7e-22 | 0 | 0 | 1e-08 | 1e-08 | 0 | 0.09 | 0.03 |
+| lna-core#1 | ac | agrees | 0.0002 | 0.0002 | 0 | 0 | 0.0003 | 0.0003 | 0 | 0.06 | 0.02 |
+| avalon-nand#0 | tran | agrees | 6e-14 | 6e-14 | 6e-14 | 6e-14 | 3e-11 | 3e-11 | 0 | 0.06 | 0.02 |
+| bgr-js-post#0 | op | agrees | 1e-10 | 1e-10 | 0 | 0 | 3e-09 | 3e-09 | 0 | 0.11 | 0.04 |
+| bgr-js-post#1 | ac | agrees | 0.0003 | 0.0003 | 0 | 0 | 0.0004 | 0.0004 | 0 | 0.11 | 0.04 |
+| bgr-js-post#2 | dc | agrees | 9e-08 | 9e-08 | 0 | 0 | 9e-09 | 9e-09 | 0 | 5.39 | 0.97 |
+| mosbius-inv#0 | op | agrees | 4e-13 | 4e-13 | 0 | 0 | 2e-10 | 2e-10 | 0 | 0.06 | 0.02 |
+| mosbius-inv#1 | tran | agrees | 0.0001 | 0.0001 | 0.0001 | 0.0001 | 0.002 | 0.002 | 0.0001 | 0.16 | 0.06 |
+| 2am-bgr-startup#0 | tran | agrees | 0.001 | 0.0008 | 0.002 | 0.001 | 0.001 | 0.001 | 0.002 | 0.29 | 0.09 |
+| 2am-bgr-noise#0 | op | agrees | 9e-08 | 5e-08 | 1e-08 | 4e-08 | 2e-08 | 2e-08 | 2e-08 | 0.20 | 0.06 |
+| 2am-bgr-noise#1 | noise | agrees | 0.009 | 0.009 | 0.003 | 7e-05 | - | - | - | 0.30 | 0.06 |
+| 2am-ldo-amp-ac#0 | op | agrees | 3e-09 | 3e-09 | 1e-09 | 2e-12 | 2e-08 | 2e-08 | 1e-08 | 0.24 | 0.07 |
+| 2am-ldo-amp-ac#1 | ac | agrees | 8e-05 | 8e-05 | 4e-07 | 3e-08 | 0.0003 | 0.0003 | 8e-06 | 0.21 | 0.09 |
+| 2am-ldo-startup#0 | tran | differs ‡ | 0.07 | 0.08 | - | 0.01 | 0.3 | 0.3 | - | 5.40 | 1.54 |
+| 2am-opamp-step#0 | tran | agrees | 0.0001 | 0.0001 | 0.0001 | 0.0001 | 0.1 | 0.008 | 0.02 | 0.17 | 0.06 |
+| 2am-sd-ota-ac#0 | op | agrees | 6e-05 | 6e-05 | 5e-05 | 3e-11 | 2e-10 | 2e-10 | 0 | 0.10 | 0.04 |
+| 2am-sd-ota-ac#1 | ac | agrees | 0.008 | 0.008 | 0.01 | 6e-07 | 6e+10 | 6e+10 | 6e-07 | 0.11 | 0.03 |
+| 2am-sd-ota-settle#0 | tran | agrees | 0.003 | 0.0004 | 0.07 | 0.003 | 0.02 | 0.009 | 0.4 | 17.08 | 11.60 |
+| 2am-cp-startup#0 | tran | agrees | 0.0004 | 8e-05 | 8e-05 | 0.0004 | 0.01 | 0.003 | 0.3 | 2.09 | 0.38 |
+| 2am-por-ramp#0 | tran | agrees | 0.0008 | 0.0004 | 0.02 | 0.001 | 0.002 | 0.002 | 0.5 | 7.00 | 3.02 |
+| 2am-idac-cs#0 | dc | agrees, by currents | 1e-15 | 1e-15 | 0 | 0 | 5e-15 | 5e-15 | 0 | 0.06 | 0.02 |
+| 2am-sram-read-snm#0 | dc | agrees | 6e-09 | 1e-10 | 1e-06 | 6e-09 | 8e-09 | 7e-10 | 2e-07 | 0.14 | 0.03 |
+| 2am-sar-cmp#0 | tran | differs (ng too) | 0.001 | 0.4 | 0.4 | 0.4 | 0.03 | 0.09 | 0.1 | 1.57 | 0.28 |
+| 2am-cmp-regen#0 | tran | differs (ng too) | 0.5 | 0.5 | 0.5 | 0.5 | 0.03 | 0.03 | 0.09 | 2.77 | 0.64 |
+| 2am-rcosc#0 | op | agrees | 7e-11 | 7e-11 | 7e-13 | 0 | 2e-10 | 2e-10 | 1e-10 | 0.15 | 0.12 |
+| 2am-rcosc#1 | tran | differs (ng too) | 0.007 | 0.02 | 0.03 | 0.01 | 0.04 | 0.05 | 0.6 | 1.51 | 0.83 |
+| 2am-osc-xtal#0 | tran | agrees | 0.0005 | 0.0004 | 0.04 | 0.0005 | 0.03 | 0.01 | 0.3 | 2.07 | 0.35 |
+| 2am-pll-top#0 | tran | agrees | 0.005 | 0.002 | 0.1 | 0.006 | 0.4 | 0.4 | 0.4 | 13.11 | 12.02 |
+
+‡ ngspice found no operating point and began the transient at the end of a
+short artificial one, at the tolerance named here. The reference is its other
+run, if that one found an operating point: mos-rvco#0 (both), csringosc#0
+(1e-5), pll-post#0 (both), mb-pll#0 (1e-5), 2am-ldo-startup#0 (1e-5).
+
+### The rows that differ: who comes to whom
+
+Both programs were run again with a tenth of the tolerance and a tenth of the
+step, and further where that did not settle it. In no row did Sumac come to
+ngspice's result while ngspice stood still.
+
+| Row | What differs | What was found |
+|---|---|---|
+| `2am-ldo-startup`, `mb-pll` | a regulator's start, 0.076; a PLL's oscillator, 0.085 | The reference is ngspice's default run (‡), and it moves. At reltol 1e-3 with a tenth of the step and at 1e-4 it comes to Sumac's result: `vout_full` after 100 us is 0.2445 V in all of them and 0.3222 V in the run from the artificial start; the PLL's `row12` is 0.0015 apart at 1e-4 with a tenth of the step |
+| `mos-rvco-shunt` | the period of a ring oscillator | Sumac: 13.952 ns at 1e-3, 14.002 at 1e-4, 14.011 at 1e-5. ngspice: 13.342, 13.934 and 13.998. Its default run is 4.7 percent fast |
+| `2am-rcosc`, `mos-vco` | the phase of an oscillator | The period is the same, 24.2677 ns and 194.362 ns. The start is 1.6 ns and 1 ns apart, because a latch begins between its two states, where the first rounding error decides |
+| `2am-sar-cmp`, `2am-cmp-regen` | a comparator's outputs before the first clock, 0.4 and 0.5 | The latch at the output begins at 1.366 V, between its states, and falls to either side. From the first clock on the two agree within 0.003 |
+| `bulkldo-tran` | everything: 0.50 V at the output or -0.32 V | The regulator has two operating points and the deck does not say which. When the supply rises from 0 V both programs end at 0.50 V. With a `.nodeset` for that state (`bulkldo-tran-start`) 0.079 remains on one node, for the reason below |
+| `sar4-adc`, `sar4-ramp`, `bulkldo-tran-start` | glitches, 0.02 and 0.08 | None of the transistors has `pd` and `ps`. ngspice then takes a negative side wall, `0 - w`, in forward bias, and Sumac takes none (`docs/spec/ngspice-numerics.md`, section 10.6). A `pfet_03v3` of 2/0.28 um loses 0.30 of its 0.96 fF that way. With `pd` and `ps` equal to the width in both programs the glitch of the converter's flip-flop is 2.1023 V in both, and the regulator's 0.079 becomes 0.0001. What is left in the converter is ngspice's step: node `d2` at 90.865 ns is 1.697, 1.677 and 1.671 V there with steps of 10, 5 and 1 ps, and 1.667, 1.670 and 1.670 V here |
+| `lpopamp-tran-step-large` | one spike of 13.5 mV, by 0.2 mV | On a bias line, 2 ns wide. ngspice's own two runs are 0.1 apart |
+| `csringosc` | no reference at 1e-5 | ngspice begins at the artificial start, Sumac stops with "no operating point". All currents there are picoamperes, and what rounding leaves in those through its wires of 5 ohm, 1e-17 A, moves a node by 0.1 mV: no iteration meets a tolerance of 3e-5 or less. At 1e-4 the two are 0.14 mV apart on one node |
+
+Three rows agree and still have a cause worth knowing:
+
+- `2am-bgr-noise`: 0.9 percent more noise here at low frequencies. It is the
+  flicker noise that the kit gives its polysilicon resistors, and that ngspice
+  leaves out for a resistor with an equation, `enable_noisy_r` or not. With
+  `kf=0` in those models the two agree within 2e-4.
+- `cim-cim` and `cim-sa`: 0.006 at reltol 1e-5. With a thirtieth of the step
+  ngspice is 0.0001 from Sumac in the second (before: 0.0064), and with a
+  twentieth of the step and a tenth of the tolerance 0.001 in the first.
+- `2am-sd-ota-ac`: a source in series with 1e9 F, the usual way to open a loop
+  for `.ac`. Sumac gives it a current of 440 A where 3 uA flow. That is
+  rounding: the current is what remains of 6e18 siemens times the difference
+  of two voltages that are equal to 16 digits. ngspice loses such currents too.
+  In a circuit of seven elements neither has a correct digit above 1 kHz if
+  the capacitor and the inductor have 1e6 F and 1e6 H or more. The node
+  voltages are right.
+
+### What stops
+
+- `mos-rvco` and `pll-post` stopped in the version of this table with `no
+  unique solution`, and start now. In both a net ends at gates and capacitors
+  and has no path for direct current. In the first the subcircuit of the latch
+  that should drive `q` and `qb` is empty. The second calls the extracted loop
+  with its ports in another order than its definition, so that `vout` hangs on
+  an input. Sumac says so, and lets the charge decide about the voltage of
+  such a net, as after a slow rise of all sources. ngspice finds no operating
+  point (‡) and simulates on from an artificial start, where such a net has
+  another voltage. The rest comes out alike: at reltol 1e-5 the oscillator of
+  `mos-rvco` has a period of 13.944 ns in Sumac and 13.931 ns in ngspice
+  (13.943 and 13.488 at the default), and `vout` of `pll-post` is 1.326 and
+  1.324 V, while its node `vpad` lies 1.4 V apart. `.options rshunt=1e15` lets
+  both programs begin at the same operating point: `pll-post-shunt` agrees
+  within 5e-11, `mos-rvco-shunt` is in the table above.
+- `cim-top` calls a circuit of 45 ports with 53 nodes. Sumac says so, ngspice
+  47 ends with a segmentation fault.
+- As published, three testbenches are inside a subcircuit that nothing calls.
+  Both programs ran them as an empty circuit without a word. Sumac now stops
+  and says that the circuit has no elements.
+- Sumac has no `portnum=` on a source, and refuses an `.ic` for a node that
+  does not exist. ngspice 47 stops at `m=` on a MOS capacitor and, with its
+  solver KLU, in `lvlshifter`, `2am-pll-top` and at some `.nodeset` cards. The
+  notes in `testbenches.json` say which of the decks were changed for that.
+
+### Not compared
+
+- Of the 71 repositories in the manifest 39 gave no testbench. 18 of them have
+  no netlist at all, only drawings, layouts or digital designs.
+- Two testbenches of buck converters need the standard cells with nine tracks,
+  of which no complete copy was found.
+- No large circuit: the most devices are 3,184 (`lpopamp`), the most unknowns
+  2,057 (`2am-pll-top`). Nine runs were cut to what ngspice does in a minute.
+- Two noise analyses only. More is in `tests/kit/gf180.md`, device by device.

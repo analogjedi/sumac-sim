@@ -4,10 +4,13 @@
 
 //! A circuit and everything that may differ between runs of it.
 
+use crate::changes::Changes;
 use crate::{Error, ErrorKind, Inputs};
-use sumac_circuit::{Analysis, Circuit, Device, DeviceId, Integration, Kind, Source, Sweep, SweepTarget, Wave};
-use sumac_netlist::{BinWidth, Deck, Dialect, Variant};
+use sumac_circuit::{Analysis, Circuit, Device, DeviceId, Integration, Kind, Source, SweepTarget, Wave};
+use sumac_netlist::{BinWidth, Deck, Dialect, Steps, Variant};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// More than any machine has to offer, and few enough to be started.
 const MOST_THREADS: usize = 256;
@@ -25,15 +28,17 @@ impl LoadOptions {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Origin {
-    Deck(Box<Deck>),
+    /// Shared by the runs of a sweep: it is read once and never changed.
+    Deck(Arc<Deck>),
     Built(Box<Circuit>),
 }
 
 /// A circuit, from a netlist or built by the program, and the settings chosen
-/// for it. Nothing is evaluated until a circuit is asked for.
-#[derive(Debug)]
+/// for it. Nothing is evaluated until a circuit is asked for. A copy shares the
+/// text of the netlist and has its own settings.
+#[derive(Clone, Debug)]
 pub struct Design {
     origin: Origin,
     inputs: Inputs,
@@ -43,6 +48,10 @@ pub struct Design {
     options: Vec<(String, f64)>,
     /// Sources to be controlled from outside, with their starting values.
     externals: Vec<(String, Option<f64>)>,
+    /// Values put in the place of the netlist's: `r1`, `m1[w]`, `rm(tc1)`.
+    pub(crate) changes: Changes,
+    /// What to record instead of what the netlist says, in the words of `.save`.
+    pub(crate) saves: Option<Vec<String>>,
 }
 
 impl Design {
@@ -51,17 +60,27 @@ impl Design {
             Origin::Deck(deck) => Inputs::new(deck.files()),
             Origin::Built(_) => Inputs::default(),
         };
-        Design { origin, inputs, temp: None, seed: None, params: Vec::new(), options: Vec::new(), externals: Vec::new() }
+        Design {
+            origin,
+            inputs,
+            temp: None,
+            seed: None,
+            params: Vec::new(),
+            options: Vec::new(),
+            externals: Vec::new(),
+            changes: Changes::default(),
+            saves: None,
+        }
     }
 
     /// Read a netlist file and everything it includes.
     pub fn load(path: &Path, how: &LoadOptions) -> Result<Design, Error> {
-        Ok(Design::new(Origin::Deck(Box::new(with_room(|| Deck::load(path, &how.dialect()))??))))
+        Ok(Design::new(Origin::Deck(Arc::new(with_room(|| Deck::load(path, &how.dialect()))??))))
     }
     /// Read a netlist held in memory. `name` is used in messages, and relative
     /// includes are looked for in its directory.
     pub fn parse(text: &str, name: &Path, how: &LoadOptions) -> Result<Design, Error> {
-        Ok(Design::new(Origin::Deck(Box::new(with_room(|| Deck::parse(text, name, &how.dialect()))??))))
+        Ok(Design::new(Origin::Deck(Arc::new(with_room(|| Deck::parse(text, name, &how.dialect()))??))))
     }
     pub fn from_circuit(circuit: Circuit) -> Design {
         Design::new(Origin::Built(Box::new(circuit)))
@@ -74,7 +93,24 @@ impl Design {
         new.params = std::mem::take(&mut self.params);
         new.options = std::mem::take(&mut self.options);
         new.externals = std::mem::take(&mut self.externals);
+        new.changes = std::mem::take(&mut self.changes);
+        new.saves = self.saves.take();
         *self = new;
+    }
+
+    /// The netlist, if the circuit was read from one.
+    pub(crate) fn deck(&self) -> Option<&Deck> {
+        match &self.origin {
+            Origin::Deck(deck) => Some(deck),
+            Origin::Built(_) => None,
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        match &self.origin {
+            Origin::Deck(deck) => deck.title(),
+            Origin::Built(c) => &c.title,
+        }
     }
 
     /// The files the circuit was read from.
@@ -113,8 +149,8 @@ impl Design {
     }
 
     /// Override one solver setting: `reltol vntol abstol chgtol gmin trtol tnom
-    /// itl1 itl2 itl4 threads method` (0 trapezoidal, 1 Gear), or `temp` and
-    /// `seed`.
+    /// itl1 itl2 itl4 threads method` (0 trapezoidal, 1 Gear) and `stability` (0, 1 or 2), or
+    /// `temp` and `seed`.
     pub fn set_option(&mut self, name: &str, value: f64) -> Result<(), Error> {
         let name = name.to_ascii_lowercase();
         match name.as_str() {
@@ -141,12 +177,51 @@ impl Design {
 
     /// The flat circuit, at `temp` if given (as a temperature sweep needs).
     pub fn circuit_at(&self, temp: Option<f64>) -> Result<Circuit, Error> {
+        self.work_out(temp, None)
+    }
+
+    /// The circuit for one analysis, in the words of its card without the dot:
+    /// `["tran", "1n", "10u"]`. It takes the place of the netlist's analyses, and sources that
+    /// leave out times get them from it.
+    pub fn circuit_for(&self, words: &[&str]) -> Result<Circuit, Error> {
+        let read = |c: &Circuit| sumac_netlist::analysis(words, c).map_err(Error::argument);
+        let mut timing = None;
+        if words.first().is_some_and(|w| w.eq_ignore_ascii_case("tran")) {
+            // It names nothing of the circuit.
+            if let Analysis::Tran { step, stop, .. } = read(&Circuit::default())? {
+                timing = Some((step, stop));
+            }
+        }
+        let mut c = self.work_out(None, timing)?;
+        c.analyses = vec![read(&c)?];
+        c.warnings.extend(words.split_first().and_then(|(name, rest)| sumac_netlist::left_out(name, &rest.join(" "))));
+        Ok(c)
+    }
+
+    /// What a run of the netlist gets from this design.
+    fn variant(&self, temp: Option<f64>, timing: Option<(f64, f64)>) -> Variant {
+        let (params, changes, saves) = (self.params.clone(), self.changes.list.clone(), self.saves.clone());
+        Variant { temp, params, seed: self.seed, changes, saves, timing }
+    }
+
+    /// What the netlist is to be run over, without what this design has a value for.
+    pub(crate) fn loops(&self) -> Result<Steps, Error> {
+        match &self.origin {
+            Origin::Deck(deck) => Ok(with_room(|| deck.steps(&self.variant(self.temp, None)))??),
+            Origin::Built(_) => Ok(Steps::default()),
+        }
+    }
+
+    /// The option `threads`, if it was set for this design.
+    pub(crate) fn threads(&self) -> Option<usize> {
+        self.options.iter().find(|o| o.0 == "threads").map(|o| o.1 as usize)
+    }
+
+    fn work_out(&self, temp: Option<f64>, timing: Option<(f64, f64)>) -> Result<Circuit, Error> {
+        sumac_num::math::usual_rounding().map_err(Error::unsupported)?;
         let temp = temp.or(self.temp);
         let mut c = match &self.origin {
-            Origin::Deck(deck) => {
-                let variant = Variant { temp, params: self.params.clone(), seed: self.seed };
-                with_room(|| deck.elaborate(&variant))??
-            }
+            Origin::Deck(deck) => with_room(|| deck.elaborate(&self.variant(temp, timing)))??,
             Origin::Built(c) => {
                 if let Some((name, _)) = self.params.first() {
                     return Err(Error::state(format!(
@@ -195,12 +270,27 @@ impl Design {
     }
 }
 
-/// Run a part of the netlist reader on a thread of its own. It recurses as
-/// deeply as the netlist is nested, and a stack overflow on a caller's small
-/// thread would end the whole process.
+/// The stack of a thread that reads a netlist, in bytes. It recurses as deeply as the netlist is
+/// nested.
+pub(crate) const STACK: usize = 32 << 20;
+
+thread_local! {
+    static ROOM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Say that this thread has been started with a stack of [`STACK`].
+pub(crate) fn has_room() {
+    ROOM.set(true);
+}
+
+/// Run a part of the netlist reader on a thread of its own, unless this one has room for it. A
+/// stack overflow on a caller's small thread would end the whole process.
 fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Error> {
+    if ROOM.get() {
+        return Ok(work());
+    }
     std::thread::scope(|scope| {
-        let thread = std::thread::Builder::new().stack_size(32 << 20).spawn_scoped(scope, work);
+        let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
         let thread = thread.map_err(|e| Error::io("cannot start a thread to read the netlist", e))?;
         Ok(thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     })
@@ -236,6 +326,8 @@ fn apply(o: &mut sumac_circuit::Options, name: &str, v: f64) -> Result<(), Error
         "itl2" => o.itl2 = count()?,
         "itl4" => o.itl4 = count()?,
         "threads" => o.threads = whole(name, v)? as usize,
+        "stability" if v == 0.0 || v == 1.0 || v == 2.0 => o.stability = v as usize,
+        "stability" => return Err(Error::argument("option 'stability' is 0 (never ask), 1 or 2 (whatever it takes)")),
         "method" if v == 0.0 => o.method = Integration::Trapezoidal,
         "method" if v == 1.0 => o.method = Integration::Gear2,
         "method" if v == 2.0 => o.method = Integration::TrBdf2,
@@ -301,16 +393,15 @@ fn check(c: &Circuit) -> Result<(), Error> {
             }
         }
     }
+    let source = |target: SweepTarget| match target {
+        SweepTarget::Source(d) => Some(d),
+        SweepTarget::Temperature => None,
+    };
     for analysis in &c.analyses {
         let (nodes, devices): (Vec<u32>, Vec<u32>) = match analysis {
             Analysis::Noise { output, input, .. } => (vec![output.0, output.1], vec![*input]),
-            Analysis::Dc { sweeps } => {
-                let source = |s: &Sweep| match s.target {
-                    SweepTarget::Source(d) => Some(d),
-                    SweepTarget::Temperature => None,
-                };
-                (Vec::new(), sweeps.iter().filter_map(source).collect())
-            }
+            Analysis::Dc { sweeps } => (Vec::new(), sweeps.iter().filter_map(|s| source(s.target)).collect()),
+            Analysis::DcList { sweeps } => (Vec::new(), sweeps.iter().filter_map(|s| source(s.target)).collect()),
             _ => continue,
         };
         if nodes.iter().any(|&n| n as usize >= c.node_count()) || devices.iter().any(|&d| d as usize >= c.devices.len())

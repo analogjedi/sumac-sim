@@ -4,21 +4,23 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Runs the testbenches of testbenches.json in ngspice and Sumac and compares.
 
-    python3 -I tests/corpus/run.py --root ROOT --work DIR --sumac EXE [--old EXE] [ID...]
+    python3 -I tests/corpus/run.py [--kit sky130|gf180] --root ROOT --work DIR --sumac EXE [--old EXE] [ID...]
 
-ROOT holds deps/ (the kit and the downloads) and install/ (ngspice).  Every
-simulator run gets a fresh directory, a time limit, and a macOS sandbox that
-denies the network and writes outside that directory and the temporary folders.
+ROOT holds deps/ (the kits and the downloads) and install/ (ngspice).  Every
+simulator run gets a fresh directory, a limit for its time and one for its
+files, and a macOS sandbox that denies the network and writes outside that
+directory and the temporary folders.
 """
 import argparse
 import json
 import math
 import re
+import resource
 import shutil
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,14 +29,20 @@ import clean      # noqa: E402
 import measure    # noqa: E402
 import rawfile    # noqa: E402
 
-SPICEINIT = "set ngbehavior=hsa\nset skywaterpdk\nset ng_nomodcheck\nset num_threads=1\noption noinit\n"
+SPICEINIT = "set ngbehavior=hsa\nset ng_nomodcheck\nset num_threads=1\noption noinit\n"
+# Where ROOT has the designs for a kit and its models, and what reads the netlists.
+KITS = {"sky130": ("deps/sky130-designs", "deps/open_pdks-sky130A/sky130A", clean.Deck),
+        "gf180": ("deps/gf180mcu/designs", "deps/gf180mcu/fd_pr/models/ngspice", clean.Gf180)}
+LONGEST_FILE = 2_000_000_000         # bytes; a run that does not come to an end stops there
 
 
 def prepare(args, bench):
     """(cards, analyses, nodes, sources, plotted nodes, notes) of a testbench."""
-    design = args.root / "deps/sky130-designs" / bench["design"]
-    deck = clean.Deck(design, args.root / "deps/open_pdks-sky130A/sky130A",
-                      bench.get("includes"), bench.get("substitute"), args.work / "stdcells")
+    designs, models, reader = KITS[bench.get("kit", "sky130")]
+    design = args.root / designs / bench["design"]
+    deck = reader(design, args.root / models, bench.get("includes"), bench.get("substitute"), args.work / "stdcells")
+    if bench.get("models"):               # the design's own runner adds them to the netlist
+        deck.models()
     for card in bench.get("add", []):
         deck.add(card, design / bench["path"])
     deck.read(design / bench["path"])
@@ -69,8 +77,14 @@ def deck_text(cards, analysis, save, reltol):
 
 def spiceinit(text):
     """ngspice's start-up file for a deck.  KLU is its faster solver for the
-    large decks, but ngspice 47 refuses a noise analysis with it."""
-    return SPICEINIT if re.search(r"(?im)^\.noise\b", text) else SPICEINIT + "option klu\n"
+    large decks, but ngspice 47 refuses a noise analysis with it.  Without
+    `enable_noisy_r` it has no noise of a resistor with an equation."""
+    start = SPICEINIT + ("set skywaterpdk\n" if "sky130" in text else "")
+    return start + ("set enable_noisy_r\n" if re.search(r"(?im)^\.noise\b", text) else "option klu\n")
+
+
+def limit_files():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (LONGEST_FILE, LONGEST_FILE))
 
 
 def simulate(command, rundir, text, limit):
@@ -88,7 +102,7 @@ def simulate(command, rundir, text, limit):
         try:
             code = subprocess.run(["/usr/bin/sandbox-exec", "-p", profile, *command], cwd=rundir,
                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                  timeout=limit).returncode
+                                  timeout=limit, preexec_fn=limit_files).returncode
         except subprocess.TimeoutExpired:
             return "timeout", limit, f"no result after {limit} s"
     seconds = time.perf_counter() - start
@@ -123,11 +137,20 @@ def stored(rundir, text, limit, program=None):
 def substituted(rundir):
     """How many operating points ngspice replaced by the end of a short
     transient ("Transient op"), in which the sources have their time-zero
-    values.  Such a point is not a solution of an .op, .dc or .ac card."""
+    values.  Such a point is not a solution of an .op, .dc or .ac card, and a
+    transient that begins there may take another way."""
     try:
         return (rundir / "log.txt").read_text(errors="replace").count("Transient op started")
     except OSError:
         return 0
+
+
+def reference(kind, runs, waves):
+    """The run of ngspice that the others are compared with: the one at the
+    tight tolerance, unless its transient began at a point that is no operating
+    point and that of the default run did not."""
+    astray = {tag: kind == "tran" and runs[tag].get("substituted", 0) > 0 for tag in ("ng5", "ng") if tag in waves}
+    return min(astray, key=astray.get, default=None)
 
 
 def load(rundir, analysis):
@@ -234,7 +257,7 @@ def one(args, bench):
     sims = {"ng": [str(args.root / "install/ngspice/bin/ngspice"), "-b", "-r", "out.raw", "deck.cir"]}
     for tag, exe in (("fu", args.sumac), ("old", args.old)):
         if exe:
-            sims[tag] = [str(exe), "run", "deck.cir", "--raw", "out.raw", "--stats", "stats.json"]
+            sims[tag] = [str(exe), "run", "deck.cir", "--raw", "out.raw", "--stats", "stats.json", "--threads", "1"]
     for k, analysis in enumerate(analyses):
         name = f"{bench['id']}#{k}"
         kind = analysis.split()[0]
@@ -263,11 +286,14 @@ def one(args, bench):
                         status, message = "bad output", str(e)
                 r["runs"][tag + label] = {"status": status, "seconds": round(seconds, 2),
                                           "message": message}
-                if tag == "ng" and status == "ok" and kind != "tran" and substituted(rundir):
+                if tag == "ng" and status == "ok" and substituted(rundir):
                     r["runs"][tag + label]["substituted"] = substituted(rundir)
         if analysis.startswith("tran") and analysis.split()[-1] == "uic":
             waves = {tag: settled(w, number(analysis.split()[2]) * 1e-3) for tag, w in waves.items()}
-        ref = waves.get("ng5") or waves.get("ng")
+        if "fu" in waves and "fu5" in waves:         # how far a tighter tolerance moves Sumac's result
+            errors = compare(kind, waves["fu"], waves["fu5"], list(waves["fu5"][1]))
+            r["runs"]["fu"]["itself"] = worst(errors, 1, {n for n in errors if not is_current(n)})
+        ref = waves.get(reference(kind, r["runs"], waves))
         if ref:
             signals = [n for n in ref[1]]
             for tag, wave in waves.items():
@@ -340,6 +366,7 @@ def summary(r):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument("--kit", choices=KITS, default="sky130")
     p.add_argument("--root", type=Path, required=True)
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--sumac", type=Path, required=True)
@@ -355,7 +382,7 @@ def main():
     args = p.parse_args()
     args.root, args.work = args.root.resolve(), args.work.resolve()
     benches = [b for b in json.loads(args.benches.read_text())
-               if not args.ids or b["id"] in args.ids]
+               if b.get("kit", "sky130") == args.kit and (not args.ids or b["id"] in args.ids)]
     if args.clean_only:
         for b in benches:
             try:
@@ -365,8 +392,9 @@ def main():
                 print(f"{b['id']}: REFUSED {e}")
         return
     args.work.mkdir(parents=True, exist_ok=True)
-    with ThreadPoolExecutor(args.jobs) as pool:
-        results = [r for rs in pool.map(lambda b: one(args, b), benches) for r in rs]
+    # Processes, not threads: comparing two long waveforms takes as long as running them.
+    with ProcessPoolExecutor(args.jobs) as pool:
+        results = [r for rs in pool.map(one, [args] * len(benches), benches) for r in rs]
     name = "results.json" if not args.ids else f"results-{args.ids[0]}.json"
     (args.work / name).write_text(json.dumps(results, indent=1, default=str) + "\n")
 

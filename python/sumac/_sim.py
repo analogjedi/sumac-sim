@@ -6,10 +6,22 @@
 import array
 import ctypes
 import math
+import typing
 
 from ._control import Cancel, run_interruptible
 from ._handle import Handle, encode
 from ._lib import lib
+
+
+class Growing(typing.NamedTuple):
+    """A small deviation from a state that grows until the circuit has left it."""
+
+    #: In Hz, and 0 if it does not oscillate.
+    frequency: float
+    #: It grows by a factor of e in ``1 / rate`` seconds.
+    rate: float
+    #: The signals that move most, at most three, first the one that moves farthest.
+    nodes: list
 
 
 class Simulation:
@@ -81,6 +93,18 @@ class Simulation:
         self.stop = float(stop)
 
     @property
+    def warnings(self):
+        """What was noticed about the netlist, and since the last ``op`` or ``start``."""
+        count = ctypes.c_size_t()
+        self._handle.call(lib.sumac_sim_warning_count, count)
+        found = []
+        for k in range(count.value):
+            text = ctypes.c_char_p()
+            self._handle.call(lib.sumac_sim_warning, k, text)
+            found.append(text.value.decode("utf-8", "replace"))
+        return found
+
+    @property
     def time(self):
         t = ctypes.c_double()
         self._handle.call(lib.sumac_sim_time, t)
@@ -146,6 +170,25 @@ class Simulation:
         """Move a controlled source to ``value`` along a ramp of ``ramp``
         seconds starting now. Discards a proposed step."""
         self._handle.call(lib.sumac_sim_set_source, encode(source), value, ramp)
+
+    def stability(self):
+        """Whether the circuit can stay in the state that it is in, as a pair.
+
+        The first is True, False or, if the question took more work than it may
+        (see option ``stability``), None. The second has a :class:`Growing` for
+        each small deviation that grows, the fastest first. Asks at the committed
+        time, or at the operating point, which is solved if nothing has been.
+        """
+        verdict, count = ctypes.c_int(), ctypes.c_size_t()
+        # Another thread does the work, which must find the lock free.
+        self._call_long(lib.sumac_sim_stability, verdict, count)
+        modes = []
+        with self._handle.alone():
+            for k in range(count.value):
+                frequency, rate, nodes = ctypes.c_double(), ctypes.c_double(), (ctypes.c_char_p * 3)()
+                self._handle.call(lib.sumac_sim_growing, k, frequency, rate, nodes)
+                modes.append(Growing(frequency.value, rate.value, [n.decode() for n in nodes if n is not None]))
+        return {0: True, 1: False}.get(verdict.value), modes
 
     @property
     def counts(self):

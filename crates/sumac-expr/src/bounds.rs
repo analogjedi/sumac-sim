@@ -10,6 +10,8 @@
 
 use crate::ast::{BinOp, Func};
 use crate::functions::{operator, unary, unary_slope};
+use sumac_num::math::{ln, max, min};
+use sumac_num::real::{cos, pow, sin};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 /// Limits of a value and of its slope by the input that runs.
@@ -31,15 +33,15 @@ fn mul(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     // Zero times infinity: no slope at all, however steep the other factor.
     let p = |x: f64, y: f64| if x == 0.0 || y == 0.0 { 0.0 } else { x * y };
     let all = [p(a[0], b[0]), p(a[0], b[1]), p(a[1], b[0]), p(a[1], b[1])];
-    [all.iter().copied().fold(f64::INFINITY, f64::min), all.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
+    [all.iter().copied().fold(f64::INFINITY, min), all.iter().copied().fold(f64::NEG_INFINITY, max)]
 }
 fn hull(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
-    [a[0].min(b[0]), a[1].max(b[1])]
+    [min(a[0], b[0]), max(a[1], b[1])]
 }
 /// Limits of |x|.
 fn sizes(a: [f64; 2]) -> [f64; 2] {
     let (l, h) = (a[0].abs(), a[1].abs());
-    [if a[0] <= 0.0 && a[1] >= 0.0 { 0.0 } else { l.min(h) }, l.max(h)]
+    [if a[0] <= 0.0 && a[1] >= 0.0 { 0.0 } else { min(l, h) }, max(l, h)]
 }
 
 impl Bounds {
@@ -103,6 +105,10 @@ impl Bounds {
         for (a, b) in points.iter().zip(&points[1..]).filter(|(a, b)| b.0 >= self.low && a.0 <= self.high) {
             let s = if b.0 > a.0 { [(b.1 - a.1) / (b.0 - a.0); 2] } else { JUMP };
             slope = hull(slope, s);
+            if b.0 <= self.high {
+                // Where the line ends, which may be one bit beside the next point.
+                v = hull(v, [a.1 + (b.1 - a.1); 2]);
+            }
         }
         for p in points.iter().filter(|p| p.0 >= self.low && p.0 <= self.high) {
             v = hull(v, [p.1; 2]);
@@ -147,7 +153,7 @@ impl Bounds {
                 if a.high > 0.0 && n != b.low {
                     return None;
                 }
-                let at = |x: f64, n: f64| x.powf(n);
+                let at = |x: f64, n: f64| pow(x, n);
                 let limits = |n: f64| {
                     if n == 0.0 {
                         [1.0, 1.0]
@@ -180,8 +186,10 @@ impl Bounds {
                 if (a.low / m).trunc() == (a.high / m).trunc() {
                     return Some(Bounds::new([operator(op, a.low, m), operator(op, a.high, m)], a.slope));
                 }
-                let lowest = if a.low < 0.0 { -m } else { 0.0 };
-                Bounds::new([lowest, if a.high > 0.0 { m } else { 0.0 }], JUMP)
+                // A quotient that is rounded up to a whole number leaves a little less than nothing.
+                let less = |x: f64| x.abs() * f64::EPSILON;
+                let low = if a.low < 0.0 { -m } else { -less(a.high) };
+                Bounds::new([low, if a.high > 0.0 { m } else { less(a.low) }], JUMP)
             }
         })
     }
@@ -194,11 +202,11 @@ impl Bounds {
         let by_size = || {
             let s = sizes(x.v());
             let (a, b) = (at(s[0]), at(s[1]));
-            [a.min(b), a.max(b)]
+            [min(a, b), max(a, b)]
         };
         let by_order = || {
             let (a, b) = (at(x.low), at(x.high));
-            [a.min(b), a.max(b)]
+            [min(a, b), max(a, b)]
         };
         Some(match f {
             Func::Exp => rising(by_order()),
@@ -210,10 +218,7 @@ impl Bounds {
             Func::Asin | Func::Atanh => {
                 rising(if x.low > -1.0 && x.high < 1.0 { by_size() } else { [0.0, f64::INFINITY] })
             }
-            Func::Acos => {
-                let y = x.unary(Func::Asin)?.neg();
-                Bounds::new([y.low + FRAC_PI_2, y.high + FRAC_PI_2], y.slope)
-            }
+            Func::Acos => Bounds::new([unary(f, x.high), unary(f, x.low)], x.unary(Func::Asin)?.neg().slope),
             Func::Cosh => {
                 let s = sizes(x.v());
                 Bounds::new([unary(f, s[0]), unary(f, s[1])], mul(by_order(), x.slope))
@@ -226,14 +231,14 @@ impl Bounds {
                 let on = if x.low >= 0.0 { [1.0; 2] } else if x.high <= 0.0 { FLAT } else { [0.0, 1.0] };
                 rising(on)
             }
-            Func::Sin => Bounds::new(wave(f64::sin, FRAC_PI_2, x), mul(wave(f64::cos, 0.0, x), x.slope)),
-            Func::Cos => Bounds::new(wave(f64::cos, 0.0, x), mul(wave(|x| -x.sin(), -FRAC_PI_2, x), x.slope)),
+            Func::Sin => Bounds::new(wave(sin, FRAC_PI_2, x), mul(wave(cos, 0.0, x), x.slope)),
+            Func::Cos => Bounds::new(wave(cos, 0.0, x), mul(wave(|x| -sin(x), -FRAC_PI_2, x), x.slope)),
             Func::Tan => {
-                let poles = |x: f64| ((x + FRAC_PI_2) / PI).floor();
-                if poles(x.low) != poles(x.high) {
+                let y = rising(FLAT);
+                // In less than half a turn it falls across a pole and nowhere else.
+                if !(x.high - x.low < 3.0) || y.low > y.high {
                     return None;
                 }
-                let y = rising(FLAT);
                 let s = sizes(y.v());
                 Bounds::new(y.v(), mul([1.0 + s[0] * s[0], 1.0 + s[1] * s[1]], x.slope))
             }
@@ -248,7 +253,7 @@ impl Bounds {
     pub(crate) fn binary_func(f: Func, a: Bounds, b: Bounds) -> Option<Bounds> {
         Some(match f {
             Func::Min => {
-                let v = [a.low.min(b.low), a.high.min(b.high)];
+                let v = [min(a.low, b.low), min(a.high, b.high)];
                 let slope = if a.high < b.low { a.slope } else if b.high < a.low { b.slope } else { hull(a.slope, b.slope) };
                 Bounds::new(v, slope)
             }
@@ -260,10 +265,10 @@ impl Bounds {
                 }
                 let n = b.low;
                 let s = sizes(a.v());
-                let size = [s[0].powf(n), s[1].powf(n)];
-                let steep = [n * s[0].powf(n - 1.0), n * s[1].powf(n - 1.0)];
+                let size = [pow(s[0], n), pow(s[1], n)];
+                let steep = [n * pow(s[0], n - 1.0), n * pow(s[1], n - 1.0)];
                 if f == Func::Pwrs {
-                    let at = |x: f64| x.abs().powf(n).copysign(x);
+                    let at = |x: f64| pow(x.abs(), n).copysign(x);
                     Bounds::new([at(a.low), at(a.high)], mul(steep, a.slope))
                 } else {
                     let sign = if a.high <= 0.0 { [-1.0; 2] } else { [-1.0, 1.0] };
@@ -285,12 +290,12 @@ impl Bounds {
 /// `a^b` for positive `a`.
 fn power(a: Bounds, b: Bounds) -> Option<Bounds> {
     let corners = |b: [f64; 2]| {
-        let all = [a.low.powf(b[0]), a.low.powf(b[1]), a.high.powf(b[0]), a.high.powf(b[1])];
-        [all.iter().copied().fold(f64::INFINITY, f64::min), all.iter().copied().fold(f64::NEG_INFINITY, f64::max)]
+        let all = [pow(a.low, b[0]), pow(a.low, b[1]), pow(a.high, b[0]), pow(a.high, b[1])];
+        [all.iter().copied().fold(f64::INFINITY, min), all.iter().copied().fold(f64::NEG_INFINITY, max)]
     };
     let y = corners(b.v());
     let by_a = mul(b.v(), corners([b.low - 1.0, b.high - 1.0]));
-    let by_b = if b.slope == FLAT { FLAT } else { mul(mul([a.low.ln(), a.high.ln()], y), b.slope) };
+    let by_b = if b.slope == FLAT { FLAT } else { mul(mul([ln(a.low), ln(a.high)], y), b.slope) };
     Some(Bounds::new(y, add(mul(by_a, a.slope), by_b)))
 }
 
@@ -302,5 +307,5 @@ fn wave(f: impl Fn(f64) -> f64, crest: f64, x: Bounds) -> [f64; 2] {
     let (a, b) = (f(x.low), f(x.high));
     // Whether `phase` plus whole turns lies between.
     let passes = |phase: f64| ((x.high - phase) / TAU).floor() >= ((x.low - phase) / TAU).ceil();
-    [if passes(crest + PI) { -1.0 } else { a.min(b) }, if passes(crest) { 1.0 } else { a.max(b) }]
+    [if passes(crest + PI) { -1.0 } else { min(a, b) }, if passes(crest) { 1.0 } else { max(a, b) }]
 }

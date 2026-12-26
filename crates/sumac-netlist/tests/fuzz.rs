@@ -10,7 +10,7 @@
 
 mod common;
 
-use sumac_netlist::{BinWidth, Deck, Dialect, Variant};
+use sumac_netlist::{BinWidth, Change, Deck, Dialect, Over, Steps, Variant};
 use std::path::{Path, PathBuf};
 
 /// Decks that together use everything the reader knows.
@@ -104,13 +104,36 @@ run
 .probe v(a)
 .op
 ",
+    "swept
+.param rx=1k n=2 run=1 w=3
+.option seed={run}
+v1 in 0 dc 1 pulse(0 1 1n 0 0 1n 2n) ac 1
+r1 in out {rx}
+r2 out 0 rm {agauss(1k,10,3)}
+q1 in out 0 qn
+.model rm r tc1=1m
+.model qn npn bf=100
+.step param rx list 1k 2k {w*3k}
+.step dec param n 1 10 3
+.step oct v1 1 4 2
+.step rm(tc1) 1m 2m 0.5m
+.step r rm(tc2) list 0 1u
+.step lin npn qn(vaf) 50 10 -20
+.step q1[area] 1 2 1
+.step param run 1 3 1
+.temp 27 85
+.tran 5n
+.tran 0 5n uic
+.dc dec v1 0.1 1 3
+.dc v1 list 1 2 3 temp 0 50 25
+",
 ];
 
 /// Things that mean something to the reader.
 const PIECES: &[&str] = &[
     "(", ")", "{", "}", "'", "\"", "=", ",", "+", "-", "*", "/", "**", "^", "\\", "\\\\", "?", ":", "$", ";", "//", "\n", "\n+ ", " ", "\t", "\r\n",
     ".", ".subckt ", ".ends", "\n.ends\n", ".model ", ".param ", "\n.if (1)\n", "\n.else\n", "\n.endif\n", ".lib ", ".include ", ".end", "\n.control\n",
-    "v(", "i(", "ddt(", "poly(", "table", "agauss(", "temper", "time", "1e", "1e308", "-1e308", "0", "-0", "1e-320", "meg", "99999999999999999999",
+    "\n.step ", " list ", " dec ", "param ", "temp ", "1 2 1", "v(", "i(", "ddt(", "poly(", "table", "agauss(", "temper", "time", "1e", "1e308", "-1e308", "0", "-0", "1e-320", "meg", "99999999999999999999",
     "m=", "m=0", "nf=0", "l=", "w=1e30", "x1", "r1 a a 1", "0x", "é", "µ", "\u{0}", "\u{b}", "&&", "||", "==", "!", "%", "<", ">=", "#", "@", "[", "]",
 ];
 
@@ -169,12 +192,29 @@ fn damage(text: &mut String, r: &mut Random) {
     }
 }
 
-/// Reads and expands a deck, and checks the place of an error. Returns whether
-/// there was a circuit.
+/// What the user gives for step `index` of a sweep.
+fn given(steps: &Steps, index: usize) -> Variant {
+    let mut variant = Variant::default();
+    for (over, value) in steps.at(index) {
+        assert!(value.is_finite(), "{over}={value}");
+        match over {
+            Over::Temp => variant.temp = Some(value),
+            Over::Param(name) => variant.params.push((name.clone(), value)),
+            Over::Value(target) => variant.changes.push(Change { target: target.clone(), value }),
+        }
+    }
+    variant
+}
+
+/// Reads and expands a deck, for the first and the last step if it is swept, and checks the
+/// place of an error. Returns whether there was a circuit.
 fn survives(text: &str, path: &Path, dialect: &Dialect) -> bool {
     let result = Deck::parse(text, path, dialect).and_then(|d| {
-        let one = d.elaborate(&Variant::default())?;
-        let again = d.elaborate(&Variant::default())?;
+        let steps = d.steps(&Variant::default())?;
+        assert!((1..=100_000).contains(&steps.count()), "{}", steps.count());
+        d.elaborate(&given(&steps, steps.count() - 1))?;
+        let one = d.elaborate(&given(&steps, 0))?;
+        let again = d.elaborate(&given(&steps, 0))?;
         assert_eq!(one.devices.len(), again.devices.len());
         Ok(one)
     });
@@ -233,7 +273,8 @@ fn all(few: usize, one: impl Fn(usize) -> String + Sync, run: impl Fn(&str, usiz
 #[test]
 fn the_seeds_are_valid() {
     for text in SEEDS {
-        let c = Deck::parse(text, Path::new("seed.cir"), &Dialect::default()).and_then(|d| d.elaborate(&Variant::default()));
+        let read = |d: Deck| d.elaborate(&given(&d.steps(&Variant::default())?, 0));
+        let c = Deck::parse(text, Path::new("seed.cir"), &Dialect::default()).and_then(read);
         c.unwrap_or_else(|e| panic!("{e}\n{text}"));
     }
 }

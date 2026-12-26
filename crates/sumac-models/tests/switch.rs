@@ -8,7 +8,7 @@ mod common;
 
 use common::{assert_close, build, noise, raw, read, sums, sums_after, unknown, voltages, Sums};
 use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params};
-use sumac_device::testing::{check_batch, Checks};
+use sumac_device::testing::{check_batch, check_bend, Checks};
 use sumac_device::{lower, System};
 
 const DECK: &str = include_str!("ngspice/switch.cir");
@@ -207,6 +207,7 @@ fn passes_the_checks_every_model_must_pass() {
         if [0.3, 0.5, 0.7].iter().all(|t| (c - t).abs() > 1e-3) {
             for b in &sys.batches {
                 check_batch(b.as_ref(), &x, 1e-12, &Checks::default()).unwrap();
+                check_bend(b.as_ref(), &x, 1e-12).unwrap();
             }
         }
     }

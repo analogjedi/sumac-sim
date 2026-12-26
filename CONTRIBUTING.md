@@ -25,7 +25,9 @@ or with a model card that you made up.
 The rules are in [docs/architecture.md](docs/architecture.md#rules-for-contributors). The ones that people meet first:
 
 - [The contract](docs/architecture.md#the-engines-contract) outranks everything: right, or an honest stop.
-- No fast-math and no unordered floating-point sums. The result has the same bits for any number of threads.
+- No fast-math, no unordered floating-point sums, and none of the system's mathematics: `real::sin(x)` in place of
+  `x.sin()`. The result has the same bits for any number of threads and on every platform, and a test looks for calls
+  that would change that.
 - A new device model passes `sumac_device::testing::check_batch` at many bias points and agrees with a reference at
   identical voltages.
 - Copy no code whose license does not allow it, and none under the GPL. Learn the behavior, cite the paper, write your
@@ -43,9 +45,10 @@ tools/check
 ```
 
 The first command builds and runs the workspace tests, the second runs everything, and `--kit` adds the comparison of
-every SkyWater 130 device with ngspice. It needs Python 3 besides Rust, and the first run takes some minutes, most of
-them compiling. What needs Verilator, Icarus Verilog, ngspice or the SkyWater kit is skipped where they are missing, and
-[the manual](docs/manual.md) says where it looks for them. Paste the table into the pull request, skipped parts and all.
+every device of the SkyWater 130 and GF180MCU kits with ngspice. It needs Python 3 besides Rust, and the first run takes
+some minutes, most of them compiling. What needs Verilator, Icarus Verilog, ngspice or a kit is skipped where they are
+missing, and [the manual](docs/manual.md) says where it looks for them. Paste the table into the pull request, skipped
+parts and all.
 
 The families of hard circuits are run by a program of their own. For one family, here a charge pump:
 

@@ -7,7 +7,7 @@
 
 use crate::handle::*;
 use crate::sim::SumacSim;
-use sumac::circuit::{Analysis, Wave};
+use sumac::circuit::{longest_step, Analysis, Wave};
 use sumac::Simulation;
 use std::ffi::{c_char, c_double, c_int, CString};
 
@@ -36,6 +36,8 @@ impl Asked {
         });
         let transients = circuit.analyses.iter().filter_map(|a| match *a {
             Analysis::Tran { step, stop, start, max_step, uic } => {
+                // A card without a step: what a run of it goes by.
+                let step = if step == 0.0 { longest_step(start, stop) } else { step };
                 Some(Transient { step, stop, start, max_step: max_step.unwrap_or(0.0), uic })
             }
             _ => None,
@@ -45,6 +47,16 @@ impl Asked {
             transients: transients.collect(),
             warnings: sim.warnings().iter().map(|w| text(w.as_str())).collect(),
         }
+    }
+
+    /// Take what is said now. The numbers in a warning change from one operating point to the
+    /// next, so a list of all that was ever said would grow in a loop. The warnings about the
+    /// netlist come first and never change: their strings stay where they are.
+    fn look_again(&mut self, sim: &Simulation) {
+        let now: Vec<_> = sim.warnings().iter().chain(sim.notes()).map(|w| text(w.as_str())).collect();
+        let same = self.warnings.iter().zip(&now).take_while(|(a, b)| a == b).count();
+        self.warnings.truncate(same);
+        self.warnings.extend(now.into_iter().skip(same));
     }
 }
 
@@ -103,12 +115,14 @@ pub unsafe extern "C" fn sumac_sim_tran(
 #[no_mangle]
 pub unsafe extern "C" fn sumac_sim_warning_count(sim: *mut SumacSim, count: *mut usize) -> c_int {
     call(sim, |s| {
+        s.asked.look_again(&s.sim);
         *out(count, "count")? = s.asked.warnings.len();
         Ok(())
     })
 }
 
-/// The string lives as long as the simulation.
+/// The string lives as long as the simulation if it is about the netlist, and else until
+/// [`sumac_sim_warning_count`] is called again.
 #[no_mangle]
 pub unsafe extern "C" fn sumac_sim_warning(
     sim: *mut SumacSim,

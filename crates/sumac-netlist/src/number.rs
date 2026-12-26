@@ -14,10 +14,17 @@ pub(crate) enum Place {
     Expression,
 }
 
-/// A number for messages: `2`, not `2.0`, and `2e-9`, not `0.000000002`.
-pub(crate) fn show(v: f64) -> String {
+/// The shortest text that reads back as the same number: `2`, not `2.0`, and `2e-9`, not
+/// `0.000000002`. For messages, and for whatever is to be typed again.
+pub fn show(v: f64) -> String {
     let text = format!("{v:?}");
     text.strip_suffix(".0").map(str::to_string).unwrap_or(text)
+}
+
+/// What a netlist means by a plain number such as `1.8`, `-10u`, `2meg` or `1kohm`. For values
+/// that come from elsewhere and have to be the same to the last bit.
+pub fn number(text: &str) -> Option<f64> {
+    signed(&text.trim().to_ascii_lowercase(), Place::Value)
 }
 
 /// Length of the word at the start of `s` that a number has to fill.

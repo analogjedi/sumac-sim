@@ -1,0 +1,14 @@
+Inverting buck-boost 12 V to -12 V drawn with ideal parts: no capacitance at the switch node
+* A diode with n=0.05 is what a designer writes who wants no drop. Nothing but the coil slows the node down.
+vin in 0 12
+vg g 0 pulse(0 5 0 20n 20n 2.5u 5u)
+s1 in sw g 0 hs
+.model hs sw(vt=2.5 vh=0.5 ron=20m roff=10meg)
+d1 out sw ideal
+.model ideal d(is=1e-12 n=0.05 rs=10m)
+l1 sw 0 22u
+cout out 0 100u
+rload out 0 12
+.ic v(out)=-11.5
+.tran 50n 500u uic
+.end

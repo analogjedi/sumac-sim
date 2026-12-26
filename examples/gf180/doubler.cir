@@ -1,0 +1,55 @@
+* A charge pump of GF180MCU's 6 V transistors: 3 V in, nearly 6 V out.
+*
+*   sumac run examples/gf180/doubler.cir --raw doubler.raw
+*   python3 examples/look.py doubler.raw
+*   python3 examples/look.py doubler.raw out
+*
+* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice.
+*
+* While c1 is low, xn1 charges the capacitor at a from the input. Then c1 lifts a to twice the
+* input, and xp1 lets the charge out. The other half does the same half a period later, and
+* each half works the switches of the other.
+*
+* Look for:
+*
+* the output  5.67 V in the mean, with 42 mV of ripple. By hand: two capacitors of 19.5 pF that
+*             are emptied in turn, each once in 100 ns, act like 1 / (2 f C) = 2.56 kohm. The
+*             load takes 113 uA, which leaves 5.71 V of the 6 V. The last 40 mV are the price
+*             of real switches.
+* the meter   v(ein) ends at 6.92 and v(eout) at 6.43 (a volt means a nanojoule): what the
+*             sources give and what the load gets in the last 10 us, 93 % of it. No doubler
+*             that puts out 5.67 V can do better than 5.67 / 6, which is 94.5 %.
+*
+* The meter is an integral in the deck: b1 turns the power of the three sources into a current
+* for a capacitor of 1 nF, and b2 does so for the load, when the start is forgotten.
+*
+* A finer tolerance than the usual 1e-3 costs little and pays here: every period leaves a small
+* error in the charge, and after a hundred of them it can be seen.
+
+.include "$GF180/design.spice"
+.lib "$GF180/sm141064.spice" typical
+.lib "$GF180/sm141064.spice" mimcap_typical
+.options reltol=1e-4
+
+vin in 0 3
+vc1 c1 0 pulse(0 3 0 1n 1n 49n 100n)
+vc2 c2 0 pulse(3 0 0 1n 1n 49n 100n)
+
+xc1 a c1 cap_mim_1f0_m4m5_noshield c_width=140u c_length=140u
+xc2 b c2 cap_mim_1f0_m4m5_noshield c_width=140u c_length=140u
+xn1 in  b a 0   nfet_06v0 w=20u l=0.7u  ad=9.6p as=9.6p pd=40.96u  ps=40.96u
+xn2 in  a b 0   nfet_06v0 w=20u l=0.7u  ad=9.6p as=9.6p pd=40.96u  ps=40.96u
+xp1 out b a out pfet_06v0 w=50u l=0.55u ad=24p  as=24p  pd=100.96u ps=100.96u
+xp2 out a b out pfet_06v0 w=50u l=0.55u ad=24p  as=24p  pd=100.96u ps=100.96u
+cl  out 0 100p
+rl  out 0 50k
+
+b1 0 ein  i={time > 10u ? -v(in)*i(vin) - v(c1)*i(vc1) - v(c2)*i(vc2) : 0}
+b2 0 eout i={time > 10u ? v(out)*v(out)/50k : 0}
+c1 ein  0 1n
+c2 eout 0 1n
+.ic v(ein)=0 v(eout)=0
+
+.tran 1n 20u
+.save v(out) v(a) v(b) i(vin) v(ein) v(eout)
+.end

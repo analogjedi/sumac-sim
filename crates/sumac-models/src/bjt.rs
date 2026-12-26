@@ -7,11 +7,11 @@
 use crate::card::constants::{CELSIUS, K, Q};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape, NOWHERE};
-use crate::junction::{self, at_temperature, critical_voltage, silicon_gap, thermal_voltage, Depletion};
+use crate::junction::{self, at_temperature, critical_voltage, hold, silicon_gap, thermal_voltage, Depletion};
 use crate::{error, only};
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
 use sumac_device::{BuildError, DeviceBuilder, System, UnknownKind};
-use sumac_num::{Dual, Lane, LaneWith, MaskOps};
+use sumac_num::{real, Dual, Lane, LaneWith, MaskOps};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
@@ -93,7 +93,7 @@ impl DeviceBuilder for Bjt {
                 continue;
             }
             let pnp = d.model.is_some_and(|m| circuit.models[m as usize].kind == ModelKind::Pnp);
-            let (structure, params) = parameters(circuit, d, cards.of(d)?, m, pnp)?;
+            let (structure, params) = parameters(circuit, d, cards.of(d)?, m, pnp, &mut sys.warnings)?;
             let mut unknowns = d.nodes.clone();
             for (present, name, kind) in [
                 (structure.rc, "collector", UnknownKind::Voltage),
@@ -274,7 +274,14 @@ parameters! {
     }
 }
 
-fn parameters(c: &Circuit, d: &Device, card: &Card, m: f64, pnp: bool) -> Result<(Structure, Params<f64>), BuildError> {
+fn parameters(
+    c: &Circuit,
+    d: &Device,
+    card: &Card,
+    m: f64,
+    pnp: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(Structure, Params<f64>), BuildError> {
     let choice = |name: &str, default: f64, allowed: &[f64]| match card.or(name, default) {
         v if allowed.contains(&v) => Ok(v),
         v => Err(error(d, format!("model '{}' has {name}={v}, which is not supported", card.name))),
@@ -331,11 +338,11 @@ fn parameters(c: &Circuit, d: &Device, card: &Card, m: f64, pnp: bool) -> Result
         i if i > 1e-4 => i * is,
         i => i,
     };
-    let growth = (t / tnom - 1.0) * card.or("eg", 1.11) / vt + card.or("xti", 3.0) * (t / tnom).ln();
+    let growth = (t / tnom - 1.0) * card.or("eg", 1.11) / vt + card.or("xti", 3.0) * real::ln(t / tnom);
     let current = |i: f64, n: f64, coefficient: &str| match tlev {
-        3.0 if i > 0.0 => i.powf(polynomial(coefficient)),
+        3.0 if i > 0.0 => real::pow(i, polynomial(coefficient)),
         3.0 => 0.0,
-        _ => i * (growth / n).exp(),
+        _ => i * real::exp(growth / n),
     };
     let (nf, nr) = (positive(d, card, "nf", 1.0)?, positive(d, card, "nr", 1.0)?);
     let junctions = card.get("ibe").zip(card.get("ibc"));
@@ -351,7 +358,7 @@ fn parameters(c: &Circuit, d: &Device, card: &Card, m: f64, pnp: bool) -> Result
         }
     };
     let beta_growth = match tlev {
-        0.0 => (t / tnom).powf(card.or("xtb", 0.0)),
+        0.0 => real::pow(t / tnom, card.or("xtb", 0.0)),
         1.0 => 1.0 + card.or("xtb", 0.0) * dt,
         _ => 1.0,
     };
@@ -370,15 +377,17 @@ fn parameters(c: &Circuit, d: &Device, card: &Card, m: f64, pnp: bool) -> Result
     };
 
     let fc = card.or("fc", 0.5).min(0.9999);
-    let layer = |x: &str, default_m: f64, size: f64, fc: f64| {
+    let mut layer = |x: &str, default_m: f64, size: f64, fc: f64| {
         let get = |prefix: &str, default: f64| card.or(&format!("{prefix}{x}"), default);
         let m = (get("mj", default_m) * polynomial(&format!("tmj{x}"))).min(0.999);
-        let (potential, c) = (get("vj", 0.75), get("cj", 0.0) * size);
+        let (own, c) = (get("vj", 0.75), get("cj", 0.0) * size);
         let (potential, c) = if tlevc == 0.0 {
-            at_temperature(t, tnom, silicon_gap, potential, c, m)
+            at_temperature(t, tnom, silicon_gap, own, c, m)
         } else {
-            (potential - get("tvj", 0.0) * dt, c * (1.0 + get("ct", 0.0) * dt))
+            (own - get("tvj", 0.0) * dt, c * (1.0 + get("ct", 0.0) * dt))
         };
+        let name = format!("vj{x}");
+        let potential = if c == 0.0 { potential } else { hold(potential, [&card.name, &name], own, t, warnings) };
         Depletion::new(c, potential, m, fc).map_err(|e| error(d, format!("{e} (model '{}', cj{x})", card.name)))
     };
     let be = layer("e", 0.33, area, fc)?;
@@ -458,7 +467,7 @@ fn parameters(c: &Circuit, d: &Device, card: &Card, m: f64, pnp: bool) -> Result
         critical_substrate: critical_voltage(is_substrate / m, vte_substrate),
         multiplier: m,
         four_kt: 4.0 * K * t,
-        flicker: card.or("kf", 0.0) * m.powf(1.0 - af),
+        flicker: card.or("kf", 0.0) * real::pow(m, 1.0 - af),
         flicker_exponent: af,
     };
     Ok((structure, params))
@@ -500,7 +509,7 @@ fn crowding<L: Lane, const V: usize>(x: Dual<L, V>) -> Dual<L, V> {
     let one = L::splat(1.0);
     let x = x.max(constant(0.0));
     let root = (x * L::splat(A) + one).sqrt() + one;
-    let r = x * L::splat((A / (B * PI)).powi(2)) / root.sq();
+    let r = x * L::splat((A / (B * PI)).sq()) / root.sq();
     let series = ZETA.iter().rev().fold(constant(0.0), |sum, &z| sum * r + L::splat(z));
     let s = (series + (constant(1.0) - r).recip()) * L::splat(2.0);
     (constant(1.0) - r * s) * s * L::splat(3.0 / (PI * PI))
@@ -551,6 +560,24 @@ impl<const V: usize, const B: usize> Model<V, B, 2> for Transistor {
         "vbe", "vbc", "ic", "ib", "ie", "is", "gm", "gpi", "gmu", "go", "gx", "cpi", "cmu", "cbx", "csub", "qbe",
         "qbc", "qbx", "qsub",
     ];
+    const CHARGE_ONLY: &'static [usize] = &[EXTERNAL];
+
+    /// Half the shortest e-fold: the charge in the base multiplies currents that are
+    /// exponentials themselves, and decides about the resistance of the base.
+    fn bend(&self, p: &Params<f64>) -> f64 {
+        0.5 * junction::shortest([
+            (true, p.vte_forward),
+            (true, p.vte_reverse),
+            (p.is_leak_e > 0.0, p.vte_leak_e),
+            (p.is_leak_c > 0.0, p.vte_leak_c),
+            (p.is_substrate > 0.0, p.vte_substrate),
+            (p.transit_growth != 0.0 && p.inv_transit_voltage != 0.0, 1.0 / p.inv_transit_voltage.abs()),
+            (true, p.be.bend()),
+            (true, p.bc.bend()),
+            (true, p.external.bend()),
+            (true, p.substrate.bend()),
+        ])
+    }
 
     #[inline(always)]
     fn flows<L: LaneWith<Dual<L, V>>>(

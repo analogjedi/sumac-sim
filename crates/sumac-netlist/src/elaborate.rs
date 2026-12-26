@@ -11,6 +11,8 @@
 //! References to devices and to nodes in other places are looked up at the very
 //! end, when all of them exist.
 
+use crate::alter::Changes;
+use crate::analysis;
 use crate::behavior::Programs;
 use crate::card::Pair;
 use crate::deck::{Condition, Index};
@@ -86,7 +88,13 @@ pub(crate) struct Initial<'d> {
 }
 
 pub(crate) fn elaborate(index: &Index, dialect: &Dialect, variant: &Variant) -> Result<Circuit, Error> {
-    let mut e = Elaborator::new(index, dialect);
+    // They stand among the words of the deck, so they have to last as long.
+    let numbers: Vec<String> = variant.changes.iter().map(|c| show(c.value)).collect();
+    work_out(index, dialect, variant, &numbers)
+}
+
+fn work_out<'d>(index: &'d Index, dialect: &Dialect, variant: &'d Variant, numbers: &'d [String]) -> Result<Circuit, Error> {
+    let mut e = Elaborator::new(index, dialect, Changes::new(&variant.changes, numbers));
     match e.run(variant) {
         Ok(()) => {
             let mut circuit = e.circuit;
@@ -103,14 +111,14 @@ pub(crate) fn elaborate(index: &Index, dialect: &Dialect, variant: &Variant) -> 
 }
 
 impl<'d> Elaborator<'d> {
-    fn new(index: &'d Index, dialect: &Dialect) -> Self {
+    pub fn new(index: &'d Index, dialect: &Dialect, changes: Changes<'d>) -> Self {
         let mut globals = HashMap::new();
         for g in &index.globals {
             let next = globals.len() as u32;
             globals.entry(index.text(*g)).or_insert(next);
         }
         Elaborator {
-            scope: Scope::new(index),
+            scope: Scope::new(index, changes),
             circuit: Circuit::new(index.title.clone()),
             scale: 1.0,
             per_finger: dialect.bin_width == BinWidth::PerFinger,
@@ -128,7 +136,8 @@ impl<'d> Elaborator<'d> {
         }
     }
 
-    fn run(&mut self, variant: &Variant) -> Res<'d, ()> {
+    /// Puts the top level on the stack of instances and works out the options.
+    pub fn settle(&mut self, variant: &Variant) -> Res<'d, ()> {
         // Options may depend on parameters, and parameters on the temperature
         // and on random numbers, both of which options can set.
         self.scope.temp = variant.temp.unwrap_or(self.circuit.options.temp);
@@ -142,7 +151,7 @@ impl<'d> Elaborator<'d> {
             self.options(variant)?;
             let o = &self.circuit.options;
             if o.temp == self.scope.temp && o.seed == self.scope.seed {
-                break;
+                return Ok(());
             }
             rounds += 1;
             if rounds > 2 {
@@ -150,11 +159,23 @@ impl<'d> Elaborator<'d> {
             }
             (self.scope.temp, self.scope.seed) = (o.temp, o.seed);
         }
-        self.read_timing()?;
+    }
+
+    fn run(&mut self, variant: &'d Variant) -> Res<'d, ()> {
+        self.settle(variant)?;
+        let swept = self.swept()?;
+        self.check_swept(&swept, variant)?;
+        match variant.timing {
+            Some((step, stop)) => self.timing = Some(Timing { step: Some(step).filter(|s| *s != 0.0), stop }),
+            None => self.read_timing()?,
+        }
         self.expand(Vec::new())?;
+        self.check_changes(&swept)?;
         self.look_up()?;
         self.drop_unconnected_nets();
-        self.controls()
+        self.controls(variant.saves.as_deref())?;
+        self.check_used(&swept);
+        Ok(())
     }
 
     /// A net may lead from port to port without ever meeting a device. It is no
@@ -220,7 +241,7 @@ impl<'d> Elaborator<'d> {
 
     /// Which branch of `.if` applies to the instance on top of the stack. One
     /// more than there are means none.
-    fn decide(&self, c: &'d Condition, ctx: &Context<'d>) -> Res<'d, usize> {
+    pub fn decide(&self, c: &'d Condition, ctx: &Context<'d>) -> Res<'d, usize> {
         for (k, (condition, _)) in c.branches.iter().enumerate() {
             match condition {
                 Some(text) => {
@@ -289,17 +310,33 @@ impl<'d> Elaborator<'d> {
         let last = self.scope.frames.len() - 1;
         self.scope.frames[last].nodes = nodes;
 
+        let plain = self.scope.changes.none_for_devices();
         for e in &body.elements {
-            match &e.form {
-                Form::Simple(s) => self.simple(e, s)?,
-                Form::Live(l) => self.live(&body, e, l)?,
-                Form::Call(c) => self.call(e, c)?,
+            let new = if plain { Vec::new() } else { self.scope.changes.of_device(&format!("{}{}", self.scope.frame().path, e.name)) };
+            if new.is_empty() {
+                self.element(&body, e)?;
+            } else {
+                let changed = elements::read_again(&self.scope, &ctx, &body, e, new);
+                changed.and_then(|e| self.element(&body, &e)).map_err(|mut f| {
+                    if self.scope.changes.wrote(f.at) {
+                        f.at = e.line;
+                    }
+                    f
+                })?;
             }
         }
         for card in ctx.blocks.iter().flat_map(|b| &b.cards) {
             self.initial_conditions(&body, self.scope.index.text(*card))?;
         }
         Ok(())
+    }
+
+    fn element(&mut self, body: &Body<'d>, e: &Element<'d>) -> Res<'d, ()> {
+        match &e.form {
+            Form::Simple(s) => self.simple(e, s),
+            Form::Live(l) => self.live(body, e, l),
+            Form::Call(c) => self.call(e, c),
+        }
     }
 
     /// The node a name stands for in the instance on top of the stack.
@@ -584,17 +621,8 @@ impl<'d> Elaborator<'d> {
 
     // ---- When all devices and nodes exist
 
-    /// A device by the name used inside the instance at `path`. Accepts the way
-    /// ngspice writes it, `v.x1.v2` for `x1.v2`.
     pub fn find_device(&self, path: &str, name: &str) -> Option<DeviceId> {
-        let find = |n: &str| self.circuit.find_device(n);
-        let inside = |n: &str| if path.is_empty() { None } else { find(&format!("{path}{n}")) };
-        inside(name).or_else(|| if path.is_empty() || name.contains('.') { find(name) } else { None }).or_else(|| {
-            let (letter, rest) = name.split_once('.')?;
-            let leaf = rest.rsplit('.').next()?;
-            let matches = letter.len() == 1 && leaf.starts_with(letter);
-            matches.then(|| inside(rest).or_else(|| find(rest))).flatten()
-        })
+        analysis::find_device(&self.circuit, path, name)
     }
 
     pub fn find_node(&self, path: &str, name: &str) -> Option<NodeId> {
@@ -606,27 +634,13 @@ impl<'d> Elaborator<'d> {
         }
     }
 
-    /// A message for a name that does not exist, with the closest one that does.
     pub fn unknown<T>(&self, path: &str, name: &'d str, node: bool) -> Res<'d, T> {
-        // Compare with the names that could be written in the same place.
-        let near = |full: &'_ str| full.strip_prefix(path).filter(|n| n.contains('.') == name.contains('.')).map(str::len);
-        let hint = if node {
-            let names = (0..self.circuit.node_count() as NodeId).map(|n| self.circuit.node_name(n));
-            did_you_mean(name, names.filter_map(|n| near(n).map(|len| &n[n.len() - len..])))
-        } else {
-            let names = self.circuit.devices.iter().map(|d| d.name.as_str());
-            // The first letter says what it is, so that is rarely the mistake.
-            let same_kind = |n: &&str| n.chars().next() == name.chars().next();
-            did_you_mean(name, names.filter_map(|n| near(n).map(|len| &n[n.len() - len..])).filter(same_kind))
-        };
-        let what = if node { "nothing is connected to a node" } else { "there is no element" };
-        let instance = (!path.is_empty()).then(|| path[..path.len() - 1].to_string());
-        let mut f = Fault::new(name, format!("{what} '{name}'{hint}"));
-        f.instance = instance;
-        Err(f)
+        analysis::unknown(&self.circuit, path, name, node)
     }
 
     fn look_up(&mut self) -> Res<'d, ()> {
+        // Where each pair of coils is coupled.
+        let mut coupled = HashMap::new();
         for p in std::mem::take(&mut self.postponed) {
             if let Wanted::InputVoltage(k) = p.wanted {
                 let Some(node) = self.find_node(&p.path, p.name) else { return self.unknown(&p.path, p.name, true) };
@@ -641,7 +655,17 @@ impl<'d> Elaborator<'d> {
                     if self.circuit.devices[target as usize].kind != Kind::Inductor {
                         return fault(p.name, format!("'{}' is not an inductor", p.name));
                     }
-                    self.circuit.devices[p.device as usize].controls[k] = target;
+                    let coils = &mut self.circuit.devices[p.device as usize].controls;
+                    coils[k] = target;
+                    // With its second coil the pair is complete.
+                    let (a, b) = (coils[0], target);
+                    let before = if k == 1 { coupled.insert((a.min(b), a.max(b)), p.name) } else { None };
+                    if let Some(before) = before {
+                        let [name, a, b] = [p.device, a, b].map(|id| &self.circuit.devices[id as usize].name);
+                        let place = self.scope.index.place(before);
+                        let message = format!("'{name}' couples '{a}' and '{b}', which are coupled at {place} already");
+                        return fault(p.name, message);
+                    }
                 }
                 Wanted::Control(k) => {
                     let source = match self.circuit.devices[target as usize].kind {

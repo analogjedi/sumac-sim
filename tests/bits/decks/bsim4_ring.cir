@@ -1,0 +1,22 @@
+A ring of BSIM4 inverters behind a gate that starts it, and a load of the other version
+.include bsim4.inc
+.subckt inv a y vdd
+Mn y a 0 0 nmos_a w=1.7u l=0.18u as=0.6p ad=0.6p ps=2.9u pd=2.9u
+Mp y a vdd vdd pmos_a w=4.1u l=0.18u as=1.4p ad=1.4p ps=5.1u pd=5.1u
+.ends
+Vdd vdd 0 1.8
+Ven en 0 pwl(0 0 0.2n 0 0.25n 1.8)
+Mn1 n1 en t 0 nmos_a w=2.7u l=0.18u
+Mn2 t n5 0 0 nmos_a w=2.7u l=0.18u
+Mp1 n1 en vdd vdd pmos_a w=3.9u l=0.18u
+Mp2 n1 n5 vdd vdd pmos_a w=3.9u l=0.18u
+X2 n1 n2 vdd inv
+X3 n2 n3 vdd inv
+X4 n3 n4 vdd inv
+X5 n4 n5 vdd inv
+X6 n5 out vdd inv m=3
+M7 load out 0 0 nmos_b w=3.3u l=0.15u
+R7 vdd load 3.3k
+C7 load 0 5f
+.tran 10p 2.2n
+.end

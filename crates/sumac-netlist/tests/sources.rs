@@ -34,6 +34,14 @@ fn dc_and_ac_values() {
     assert_eq!(read("1 ac"), (Some(1.0), 1.0, 0.0));
     assert_eq!(read("ac 3"), (None, 3.0, 0.0));
     assert_eq!(read("AC 1 DC 2"), (Some(2.0), 1.0, 0.0));
+    for text in ["ac 2 acphase 90", "acphase=90 ac=2", "acmag 2 acphase 90", "acphase 90 ac 2", "acmag=2 acphase=90", "ac acmag 2 acphase 90"] {
+        assert_eq!(read(text), (None, 2.0, 90.0), "{text}");
+    }
+    assert_eq!(read("1 acphase 45"), (Some(1.0), 1.0, 45.0));
+    // A parameter with such a name is a value.
+    let c = circuit("v1 a 0 acmag ac acmag acphase\n.param acmag=3 acphase=30\n.tran 1n 1u");
+    let s = device(&c, "v1").source.as_ref().unwrap();
+    assert_eq!((s.dc, s.ac_mag, s.ac_phase), (Some(3.0), 3.0, 30.0));
 }
 
 /// ngspice takes 0 V in silence.
@@ -92,6 +100,12 @@ fn exponential() {
     assert_eq!(wave("exp(0 1 2n 3n 40n 5n)"), exp(2e-9, 3e-9, 40e-9, 5e-9));
     assert_eq!(wave("exp(0 1)"), exp(1e-9, 1e-9, 2e-9, 1e-9));
     assert_eq!(wave("exp(0 1 2n)"), exp(2e-9, 1e-9, 2e-9 + 1e-9, 1e-9));
+    // A delay of 0 is a delay, and no time constant.
+    assert_eq!(wave("exp(0 1 0 3n)"), exp(0.0, 3e-9, 1e-9, 1e-9));
+    assert_eq!(wave("exp(0 1 0 0 0 0)"), exp(0.0, 1e-9, 0.0, 1e-9));
+    // But nothing falls before it has risen.
+    assert_eq!(wave("exp(0 1 2n 3n 0 5n)"), exp(2e-9, 3e-9, 2e-9 + 1e-9, 5e-9));
+    assert_eq!(wave("exp(0 1 -2n 3n 0 5n)"), exp(-2e-9, 3e-9, 0.0, 5e-9));
 }
 
 #[test]
@@ -99,6 +113,9 @@ fn piecewise_linear() {
     let pwl = |delay, repeat_from| Wave::Pwl { points: vec![(0.0, 0.0), (1e-9, 1.8), (3e-9, 0.5)], delay, repeat_from };
     assert_eq!(wave("pwl(0 0 1n 1.8 3n 0.5)"), pwl(0.0, None));
     assert_eq!(wave("pwl 0 0, 1n 1.8, 3n 0.5"), pwl(0.0, None));
+    assert_eq!(wave("pwl((0 0) (1n 1.8) (3n 0.5))"), pwl(0.0, None));
+    assert_eq!(wave("pwl((0,0),(1n,1.8),(3n,0.5)) r=0"), pwl(0.0, Some(0.0)));
+    assert_eq!(wave("pwl (0 0) (1n 1.8) (3n 0.5) ac 1"), pwl(0.0, None));
     assert_eq!(wave("pwl(0 0 1n 1.8 3n 0.5) r=0 td=10n"), pwl(10e-9, Some(0.0)));
     assert_eq!(wave("pwl(0 0 1n 1.8 3n 0.5) td = 10n r = 1n"), pwl(10e-9, Some(1e-9)));
     assert_eq!(wave("pwl(0 0 1n 1.8 3n 0.5) r=-1"), pwl(0.0, None));
@@ -160,12 +177,17 @@ fn mistakes_in_sources() {
         ("sin 0 1 1meg)", "')' without '(' before it"),
         // Not the DC value, and not one more value of the waveform either.
         ("sin(0 1 1meg) 5", "unexpected '5' in the description of 'v1'"),
+        ("pwl((0 0) (1n 1)) 5", "unexpected '5' in the description of 'v1'"),
         ("ac 1 90 5", "unexpected '5' in the description of 'v1'"),
         ("1 2", "unexpected '2' in the description of 'v1'"),
         ("dc abc", "unknown parameter 'abc'"),
         ("dc 1 dc 2", "'v1' has two values for 'dc'"),
         ("1 dc=2", "'v1' has two values for 'dc'"),
         ("ac=1 ac=2", "'v1' has two values for 'ac'"),
+        ("ac 1 acmag 2", "'v1' has two values for 'acmag'"),
+        ("ac 1 30 acphase=2", "'v1' has two values for 'acphase'"),
+        ("acphase 2 ac 1 30", "'v1' has two values for 'acphase'"),
+        ("ac 1 acphase", "'v1' has no value after 'acphase'"),
         ("1 foo=2", "a source has no parameter 'foo'"),
     ];
     let cases = cases.map(|(text, message)| (format!("v1 a 0 {text}\n.tran 1n 1u"), format!("test.cir:2: {message}")));
@@ -174,4 +196,22 @@ fn mistakes_in_sources() {
         ("v1 a 0", "test.cir:2: 'v1' has no value: 0 is used"),
         ("v1 a 0 1 distof1 1", "test.cir:2: 'distof1' only matters for distortion analysis, which is not supported: ignored"),
     ]);
+}
+
+/// ngspice warns and jumps. The first value ends the line before, the last begins the one after.
+#[test]
+fn two_values_at_one_time_are_a_short_edge() {
+    let read = |text: &str| {
+        let c = circuit(&format!("v1 a 0 {text}\n.tran 1n 1u"));
+        let Some(Wave::Pwl { points, .. }) = device(&c, "v1").source.clone().unwrap().wave else { panic!("{text}") };
+        (points, c.warnings)
+    };
+    let (points, warnings) = read("pwl(0 0 1u 1 1u 7 1u 2 2u 2)");
+    assert_eq!(points, [(0.0, 0.0), (1e-6, 1.0), (1e-6 + 1e-3 * (2e-6 - 1e-6), 2.0), (2e-6, 2.0)]);
+    assert!(warnings.len() == 1 && warnings[0].contains("'pwl' has more than one value at 1e-6 s"), "{warnings:?}");
+    // At the start, and at the end, where the interval before it counts.
+    let (points, _) = read("pwl(0 0 0 5 1n 5)");
+    assert_eq!(points, [(0.0, 0.0), (1e-3 * 1e-9, 5.0), (1e-9, 5.0)]);
+    let (points, _) = read("pwl(0 0 1n 1 1n 0)");
+    assert_eq!(points, [(0.0, 0.0), (1e-9, 1.0), (1e-9 + 1e-3 * 1e-9, 0.0)]);
 }

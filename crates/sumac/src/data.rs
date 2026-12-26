@@ -5,6 +5,7 @@
 //! Result data: named signals with units, one column of numbers each.
 
 use crate::Error;
+use sumac_engine::Mark;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unit {
@@ -97,6 +98,17 @@ pub trait Sink {
     fn begin(&mut self, info: &PlotInfo) -> Result<(), Error>;
     /// One value of every signal, `signals.len() * width()` numbers.
     fn point(&mut self, row: &[f64]) -> Result<(), Error>;
+    /// The same for a row of a transient analysis, which may be there only so that the lines between
+    /// the rows hold the charge that has flowed: see [`Mark`]. Who does not mind takes it for a
+    /// point.
+    fn row(&mut self, row: &[f64], _mark: Mark) -> Result<(), Error> {
+        self.point(row)
+    }
+    /// Whether to leave out the rows that are no points. They are for whoever asks how much has
+    /// flowed, and in the way of whoever asks what a signal was at some moment.
+    fn points_only(&self) -> bool {
+        false
+    }
     /// The analysis stopped before its end, for this reason. Called just before
     /// `end`.
     fn incomplete(&mut self, _why: &Error) {}
@@ -110,20 +122,35 @@ pub struct Plot {
     pub info: PlotInfo,
     /// One per signal; complex columns alternate real and imaginary parts.
     pub columns: Vec<Vec<f64>>,
+    /// What each row is. In a transient analysis some are no points: see [`Mark`].
+    pub marks: Vec<Mark>,
 }
 
 impl Plot {
     pub fn new(info: PlotInfo) -> Plot {
         let columns = vec![Vec::new(); info.signals.len()];
-        Plot { info, columns }
+        Plot { info, columns, marks: Vec::new() }
     }
+    /// Number of rows.
     pub fn points(&self) -> usize {
-        self.columns.first().map_or(0, |c| c.len() / self.info.width())
+        self.marks.len()
     }
-    pub(crate) fn push(&mut self, row: &[f64]) {
+    pub(crate) fn push(&mut self, row: &[f64], mark: Mark) {
         for (column, value) in self.columns.iter_mut().zip(row.chunks_exact(self.info.width())) {
             column.extend_from_slice(value);
         }
+        self.marks.push(mark);
+    }
+    /// The same without the rows at which nothing was solved: for whoever asks what a signal was, and
+    /// not how much has flowed.
+    pub fn only_points(mut self) -> Plot {
+        let width = self.info.width();
+        for column in &mut self.columns {
+            let mut k = 0..;
+            column.retain(|_| self.marks[k.next().unwrap() / width] == Mark::Point);
+        }
+        self.marks.retain(|m| *m == Mark::Point);
+        self
     }
     /// Position of a signal. Case is ignored; `out` means `v(out)`, and a source
     /// inside a subcircuit may be named `i(x1.v1)` or, as ngspice writes it,
@@ -149,7 +176,10 @@ impl Sink for Memory {
         Ok(())
     }
     fn point(&mut self, row: &[f64]) -> Result<(), Error> {
-        self.plots.last_mut().expect("point before begin").push(row);
+        self.row(row, Mark::Point)
+    }
+    fn row(&mut self, row: &[f64], mark: Mark) -> Result<(), Error> {
+        self.plots.last_mut().expect("point before begin").push(row, mark);
         Ok(())
     }
     fn end(&mut self) -> Result<(), Error> {

@@ -11,3 +11,4 @@ license.workspace = true
 
 [dependencies]
 sumac-expr = { path = "../sumac-expr" }
+sumac-num = { path = "../sumac-num" }

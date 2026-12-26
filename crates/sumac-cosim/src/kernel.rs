@@ -31,6 +31,7 @@ use crate::setup::{EngineId, Settings};
 use crate::time::{seconds, show, tick_at, Tick, NEVER};
 use sumac_circuit::{Circuit, DeviceId};
 use sumac_engine::{Simulator, TranSpec};
+use sumac_num::math::usual_rounding;
 
 /// Rounds in which engines may answer each other within one tick, on top of one for
 /// each wire between them. Without a loop a change takes no more than that to
@@ -182,9 +183,10 @@ impl Cosim {
         // The solver overlooks some corners. It has to start afresh wherever the
         // pace counts on it.
         let corner = self.pace.committed(start, end, |t| next_corner(circuit, sources, t));
-        let known = self.sim.warnings().len();
+        let known = (self.sim.warnings().len(), self.sim.notes().len());
         self.sim.commit(corner);
-        self.warnings.extend_from_slice(&self.sim.warnings()[known..]);
+        self.warnings.extend_from_slice(&self.sim.warnings()[known.0..]);
+        self.warnings.extend_from_slice(&self.sim.notes()[known.1..]);
         if self.sim.starts_afresh() {
             self.pace.forget();
         }
@@ -235,6 +237,8 @@ impl Cosim {
     }
 
     pub(crate) fn propose(&mut self, limit: f64) -> Result<f64, Error> {
+        // The engines may have loaded a library since the last step.
+        usual_rounding().map_err(Error::Rounding)?;
         self.sim.propose(limit).map_err(|source| {
             let reached = self.partners.iter().map(|p| p.now).max().unwrap_or(0);
             Error::Analog { reached, source }

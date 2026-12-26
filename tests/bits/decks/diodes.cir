@@ -1,0 +1,22 @@
+Diodes: both models, breakdown, junctions and series resistance
+.model d1 d(is=3e-15 n=1.07 rs=4 cjo=1.7p vj=0.68 m=0.37 fc=0.45 tt=2n bv=5.1 ibv=1m eg=1.12 xti=2.8 isr=1e-13 nr=2 ikf=20m ikr=5m)
+.model d2 d(level=3 is=2e-6 jsw=1e-12 cj=1.1m vj=0.7 m=0.42 cjp=0.3n php=0.8 mjsw=0.3 tcv=0.5m bv=7 lm=2u wm=2u xm=0 lp=2u wp=2u xp=0 cta=1m tm1=1m tnom=25)
+.model steep d(is=1e-9 n=0.05)
+V1 in 0 dc 0.7 ac 1 sin(0 9 11meg 0 0 0)
+R1 in a 220
+D1 a 0 d1
+R2 in b 330
+D2 0 b d2 w=9u l=7u
+R3 in c 470
+D3 c e steep
+V2 e 0 3.3
+R4 in f 150
+D4 f g d1 area=2.5
+D5 0 f d1 area=2.5
+C1 g 0 180p
+R5 g 0 6.8k
+.dc V1 -9 9 0.25
+.dc temp -40 140 45
+.ac dec 5 1meg 10g
+.tran 1n 400n
+.end

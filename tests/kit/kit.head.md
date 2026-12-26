@@ -46,6 +46,40 @@ DC curves:
   `crates/sumac-bsim4/tests/reference/exact-slopes.patch` lists those of
   BSIM4.5. With the patch, `nfet_01v8` agrees to 5e-9 and `pfet_01v8_lvt` to
   3e-9 at 27 C.
+* `nfet_g5v0d16v0__base` without `pd` and `ps`, 3e-5: the side wall of a junction
+  whose perimeter is shorter than the gate edge has no length in Sumac and a
+  negative one in ngspice (section 10.6 of `docs/spec/ngspice-numerics.md`).
+
+## Noise
+
+*noise* compares the noise of the terminal currents of bipolars, diodes and resistors from
+1 Hz to 1 GHz, at all three temperatures. The limit is 1e-6, for bipolars 0.03, because the
+noise of the base passes through the slope that is missing in ngspice, see above; they are
+not compared in saturation, where it counts most. ngspice gives a resistor with an equation,
+like all precision resistors of the kit, noise only if its start file says `set
+enable_noisy_r`, as here, and forgets a multiplier in it, so it gets two resistors instead
+of `m=2`. ngspice also takes what flows through `gmin`, which is there for the solver, for shot
+noise of a diode. Sumac does not, so `kit.py` adds it to Sumac's side here.
+
+*thermal* needs no ngspice. A device without current is in equilibrium, and the power of its
+noise is 4kT times the real part of the admittance that Sumac's own AC analysis gives. That
+is asked of every resistor at 0 V and of every transistor that is switched on and has no
+voltage across it. For resistors the limit is 1e-6. Transistors make between 0.86 and 1.00
+of that power: the manual has `Ids/Vdseff` where the rule has the slope of the current, and at
+0 V the two differ by the factor `Vdsat/(Vdsat + delta)`. With `delta` = 0.01 V, as in most cards,
+this is 1 to 3 %, but the cards of the `rf_` transistors have up to 0.097 V.
+
+ngspice cannot judge the noise of the transistors. With `tnoimod=1`, as in all BSIM4 cards of the kit,
+the manual takes a part of the noise out of the channel and puts it as a voltage in series with
+the source. In the code of version 4.5, which all of these cards but that of `pfet_20v0` ask for,
+this voltage is all but lost, and nothing limits the part that is taken out. In ngspice an
+`nfet_01v8` of 1/0.15 um at vgs = 1.8 V makes 0.83 of 4kT times its conductance, an
+`nfet_g5v0d10v5` of 1/0.5 um at 1.8 V 0.58 of it, and at 3.3 V and 5 V the result is not a number.
+The code of version 4.6 has both right, and Sumac takes the whole noise with all cards, as the
+manual has it.
+
+The transistors with BSIM3 cards (`special_nfet_pass`, `special_nfet_latch`, `special_pfet_pass`,
+`special_pfet_latch`, `special_nfet_pass_flash`) have another formula and are left out of *thermal*.
 
 ## The model check of ngspice
 

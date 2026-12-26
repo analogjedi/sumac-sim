@@ -89,7 +89,7 @@ fn what_passes_a_junction_arrives() {
 #[test]
 fn a_source_carries_what_the_devices_draw() {
     let deck = "source\nV1 a 0 sin(0 0.7 1k)\nD1 a 0 d\n.model d d(is=1e-14)\n.tran 10u 2m\n.end\n";
-    let p = run(deck, 1e-2).unwrap();
+    let p = run(deck, 1e-2).unwrap().only_points();
     let (v, i) = (p.signal("v(a)").unwrap(), p.signal("i(v1)").unwrap());
     let vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
     for (v, i) in v.iter().zip(i).filter(|p| *p.0 > 0.4) {
@@ -159,6 +159,236 @@ fn steep_clamps_have_the_right_operating_points() {
     }
 }
 
+/// An operating point is asked for its derivatives as well. With 1 kiloampere passing through
+/// the node, what the clamp carries does not show in the balance: a point half an e-fold up
+/// its wall has passed for the solution, and its impedance was off by as much.
+#[test]
+fn a_clamp_has_the_impedance_of_its_operating_point() {
+    let vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
+    for n in [1.0, 0.1, 0.01] {
+        for (passing, rail, reltol) in [(0.0, 48.0, 1e-3), (1e3, 5.0, 1e-3), (1e3, 48.0, 1e-5), (10.0, 400.0, 1e-4)] {
+            let deck = format!(
+                "clamp\nvc c 0 1\ng1 0 1 c 0 {passing}\ng2 1 0 c 0 {passing}\ni1 0 1 dc 5m ac 1\nrl 1 0 1.6meg\nd1 0 1 dz\n\
+                 .model dz d(is=1e-14 bv={rail} ibv=1m nbv={n})\n.options reltol={reltol}\n.ac lin 1 1 1\n.end\n"
+            );
+            let run = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+            assert!(run.error().is_none(), "{:?}", run.error());
+            let v = run.plots.last().unwrap().signal("v(1)").unwrap();
+            let carries = 5e-3 - rail / 1.6e6;
+            let right = 1.0 / (carries / (n * vt) + 1.0 / 1.6e6);
+            assert!(
+                (v[0].hypot(v[1]) / right - 1.0).abs() < 2.0 * reltol,
+                "n = {n}, {passing} A passing, {rail} V, reltol {reltol}: {} ohm, not {right}", v[0]
+            );
+        }
+    }
+}
+
+/// A clamp at a node through which a large current passes from one source to another. Its
+/// own current ends after 1 us, and with it the voltage: from then on only what the clamp
+/// leaks flows through 1.6 megohm. `meter` looks on.
+fn lets_go(clamp: &str, meter: &str, passing: f64, reltol: f64) -> Plot {
+    let deck = format!(
+        "lets go\nVc c 0 1\nG1 0 1 c 0 {passing}\nG2 1 0 c 0 {passing}\nI1 0 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 0 1.6meg\n\
+        {clamp}\nVr r 0 400\n{meter}\n.tran 10n 3u\n.end\n"
+    );
+    let what = format!("{clamp}, {meter}, {passing} A passing, reltol {reltol}");
+    let p = run(&deck, reltol).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for (t, v) in p.columns[0].iter().zip(p.signal("v(1)").unwrap()) {
+        let right = if *t < 1e-6 { (399.0..402.0).contains(v) } else { *t < 1.0011e-6 || v.abs() < 10e-3 };
+        assert!(right, "{what}: {v} V at {t:e} s");
+    }
+    p
+}
+
+/// The currents at the node balance to 1 mA whatever the clamp does, and up its wall the
+/// derivatives ask for one e-fold at a time: a small part of a tolerance at 400 V. Neither
+/// makes 400 V the voltage of a node whose clamp has let go.
+#[test]
+fn a_clamp_with_a_passing_current_is_solved() {
+    for n in [1.0, 0.1, 0.01] {
+        for passing in [0.1, 1.0, 10.0] {
+            for reltol in [1e-2, 1e-3, 1e-4] {
+                lets_go(&format!("D1 1 r di\n.model di d(is=1e-9 n={n})"), "", passing, reltol);
+                lets_go(&format!("DZ 0 1 dz\n.model dz d(bv=400 ibv=1m is=1e-14 n={n})"), "", passing, reltol);
+            }
+        }
+    }
+}
+
+/// What is left over at the node may be little beside the current that passes and much
+/// beside what the clamp carries. The rail behind the clamp is asked for its own current,
+/// and also where Newton's method has to search for the solution step by step.
+#[test]
+fn a_rail_takes_what_its_clamp_carries() {
+    for n in [1.0, 0.1, 0.01] {
+        for passing in [0.1, 1.0, 10.0] {
+            for reltol in [1e-2, 1e-3, 1e-4] {
+                let p = lets_go(&format!("D1 1 r di\n.model di d(is=1e-9 n={n})"), "", passing, reltol);
+                let rows = p.columns[0].iter().zip(p.signal("v(1)").unwrap()).zip(p.signal("i(vr)").unwrap());
+                for ((t, v), i) in rows.filter(|((_, v), _)| **v > 400.0) {
+                    // What feeds the clamp and what the resistor takes of that.
+                    let want = 5e-3 * (1.0 - ((t - 1e-6) / 1e-9).clamp(0.0, 1.0)) - v / 1.6e6;
+                    let what = format!("n = {n}, {passing} A passing, reltol {reltol}");
+                    assert!((i - want).abs() < 5e-3 * reltol + 1e-9, "{what}: {i} A at {t:e} s, not {want} A");
+                }
+            }
+        }
+    }
+}
+
+/// A behavioural source cannot say how steep it is, but its current and its derivative can.
+#[test]
+fn a_behavioural_clamp_with_a_passing_current_is_solved() {
+    for volts in [25.85e-3, 0.2585e-3] {
+        for passing in [0.1, 1.0, 10.0] {
+            for reltol in [1e-2, 1e-3, 1e-4] {
+                lets_go(&format!("B1 1 r I = 1e-9*(exp(min((v(1)-v(r))/{volts}, 700)) - 1)"), "", passing, reltol);
+            }
+        }
+    }
+}
+
+/// Where `left`, which falls with the voltage, goes through zero.
+fn root(left: impl Fn(f64) -> f64, mut low: f64, mut high: f64) -> f64 {
+    for _ in 0..100 {
+        let middle = 0.5 * (low + high);
+        *(if left(middle) > 0.0 { &mut low } else { &mut high }) = middle;
+    }
+    low
+}
+
+/// The same clamp under a sine, which takes the node up to 48 V and down to -144 V. Every row is
+/// compared with the solution of the one equation there is. A correction that is small, and
+/// leaves the currents balanced to a part of the 0.1 A that passes, is not enough: up the wall
+/// it is small wherever the solution lies, as the change of the clamp's own current shows. The
+/// node stayed at 48 V for the rest of the run.
+#[test]
+fn a_behavioural_clamp_lets_go_of_a_sine() {
+    let deck = "sine\nVc c 0 1\nG1 0 1 c 0 0.1\nG2 1 0 c 0 0.1\nI1 0 1 sin(0 1.44m 1meg)\nRL 1 0 100k\n\
+        B1 1 0 I = 1e-9*(exp(min((v(1)-48)/0.25852m, 700)) - 1)\n.tran 15n 3u\n.end\n";
+    for reltol in [1e-2, 1e-3, 1e-4] {
+        let p = run(deck, reltol).unwrap();
+        let mut size = 0.0f64;
+        for (t, v) in p.columns[0].iter().zip(p.signal("v(1)").unwrap()) {
+            let i = 1.44e-3 * (std::f64::consts::TAU * 1e6 * t).sin();
+            let right = root(|v| i - v / 1e5 - 1e-9 * (((v - 48.0) / 0.25852e-3).min(700.0).exp() - 1.0), -200.0, 49.0);
+            size = size.max(right.abs());
+            assert!((v - right).abs() < 2.0 * reltol * size + 1e-6, "reltol {reltol}: {v} V at {t:e} s, not {right} V");
+        }
+    }
+}
+
+/// Another device at the node that does not say how steep it is changes nothing about what
+/// the clamp says.
+#[test]
+fn a_meter_does_not_hide_a_clamp() {
+    for meter in ["B9 m 0 V = v(1)\nR9 m 0 1k", "B9 1 0 I = 1e-9*v(1)"] {
+        for reltol in [1e-2, 1e-3, 1e-4] {
+            lets_go("DZ 0 1 dz\n.model dz d(bv=400 ibv=1m is=1e-14 n=1)", meter, 1.0, reltol);
+            lets_go("D1 1 r di\n.model di d(is=1e-9 n=1)\nI3 r 0 10", meter, 1.0, reltol);
+        }
+    }
+}
+
+/// An attempt that finds no solution may leave derivatives behind from far up a wall. With
+/// these every correction is next to nothing, and the leftover is small against the current
+/// that passes. There is no storage in these circuits, so every row can be compared with the
+/// solution of one equation; single rows were 18 to 269 tolerances off.
+#[test]
+fn derivatives_of_a_failed_attempt_are_not_believed() {
+    // Offset, amplitude and frequency of the current, load, voltage and emission coefficient
+    // of the zener diode, the current that passes and `reltol`.
+    for (offset, amplitude, f, load, zener, n, passing, reltol) in [
+        (6.48e-3, 7.2e-3, 1e5, 1e4, 48.0, 0.1, 0.1, 1e-4),
+        (2.86e-3, 5.72e-3, 1e6, 1e5, 48.0, 0.01, 1.0, 1e-4),
+        (24e-3, 48e-3, 1e6, 1e5, 48.0, 0.1, 0.1, 1e-3),
+        (0.3375e-3, 0.375e-3, 1e5, 1.6e6, 400.0, 0.1, 10.0, 1e-4),
+        (2.25e-3, 2.5e-3, 1e6, 1.6e6, 400.0, 0.1, 0.1, 1e-4),
+    ] {
+        let deck = format!(
+            "stale\nVc c 0 1\nG1 0 1 c 0 {passing}\nG2 1 0 c 0 {passing}\nI1 0 1 sin({offset} {amplitude} {f})\nRL 1 0 {load}\n\
+             DZ 0 1 dz\n.model dz d(bv={zener} ibv=1m is=1e-14 n={n})\n.tran {:e} {:e}\n.end\n",
+            0.015 / f,
+            3.0 / f
+        );
+        let p = run(&deck, reltol).unwrap();
+        let volts = n * 1.380649e-23 * 300.15 / 1.602176634e-19;
+        for (t, v) in p.columns[0].iter().zip(p.signal("v(1)").unwrap()) {
+            let i = offset + amplitude * (std::f64::consts::TAU * f * t).sin();
+            // 1 mA at the voltage of the diode, and e times as much every `volts`; the other way 10 fA.
+            let left = |v: f64| i - v / load - 1e-3 * ((v - zener) / volts).exp() + 1e-14 * (-v / volts).exp();
+            let right = root(left, -1.0, zener + 1.0);
+            let bound = reltol * right.abs().max(0.1 * zener) + 1e-6;
+            assert!((v - right).abs() < bound, "{offset} A at {zener} V: {v} V at {t:e} s, not {right} V");
+        }
+    }
+}
+
+/// 10 pF at 1.8 V behind 5 milliohm at 0 V, in steps of a hundredth of a picosecond while
+/// an edge is passing elsewhere: rounding moves the charge by 1e-27 C, which is 1e-13 A for
+/// the source and more than it is asked for here. No other point is better, so none is
+/// looked for, and the run comes to its end.
+#[test]
+fn a_current_is_not_asked_to_be_better_than_rounding() {
+    for ohms in ["5m", "10m"] {
+        for volts in [1.8, 2.5, 3.3, 5.0] {
+            for (load, edge) in [("20k", "1p"), ("30k", "0.1p"), ("30k", "1p")] {
+                let deck = format!(
+                    "rounding\nv1 a 0 0\nr1 a b {ohms}\nvdd vdd 0 {volts}\nd1 b vdd d\nc1 b vdd 10p\n\
+                     vs s 0 pulse(0 {volts} 0.1n {edge} {edge} 0.3n 1n)\nrs s x {load}\ncx x 0 1f\nd8 x b d\n\
+                     .model d d(is=1e-16 cjo=10p)\n.options vntol=1e-9 abstol=1e-15\n.tran 1p 2n\n.end\n"
+                );
+                let what = format!("{ohms}ohm, {volts} V, {load}ohm, {edge}s");
+                let p = run(&deck, 1e-6).unwrap_or_else(|e| panic!("{what}: {e}"));
+                let (low, high) = range(&p, "v(b)");
+                assert!(-1e-3 < low && high < 1e-3, "{what}: {low} V to {high} V");
+            }
+        }
+    }
+}
+
+/// The charge of a junction near 0 V is the difference of two much larger numbers, and what
+/// rounding leaves of a large one is a current as soon as time is short, here while a relay
+/// closes elsewhere. No step is refused for that: without this run would never end.
+#[test]
+fn a_large_junction_at_rest_holds_up_no_step() {
+    for (ohms, farads) in [("1g", "1m"), ("10g", "10n")] {
+        let deck = format!(
+            "rest\nv1 a 0 pulse(0 5 1u 1n 1n 1 2)\ns1 b 0 a 0 relay\nv2 c 0 10\nr2 c b 1k\nr3 b e {ohms}\nr4 e 0 1k\n\
+             d1 0 e d\n.model relay sw(vt=2.5 vh=0 ron=0.1 roff=1e12)\n.model d d(is=1e-12 cjo={farads})\n.tran 0.1u 10u\n.end\n"
+        );
+        let run = Design::parse(&deck, Path::new("rest.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert!(run.error().is_none(), "{ohms}ohm, {farads}F: {:?}", run.error());
+        let work = run.stats.analyses[0].work;
+        assert!(work.evaluations < 200, "{ohms}ohm, {farads}F: {work:?}");
+    }
+}
+
+/// While neither switch nor diode conducts in this converter, both ends of its 10 uF hang on a megohm. In a step of
+/// 0.1 ps the charge is a current of 1e9 A, and what rounding makes of it has to be the same at both
+/// ends: the rest, 1e-7 A, would be 0.1 V across the megohm, and more in a shorter step, so that the
+/// run gets on no more. The values are those of the circuit's own equations, integrated with steps
+/// of 4 and 8 ns.
+#[test]
+fn a_large_capacitor_between_nodes_that_nothing_holds_is_no_obstacle() {
+    for (coupling, right) in [(0.5, 10.8976), (0.9, 10.5813)] {
+        for reltol in [1e-3, 1e-4, 1e-5] {
+            let deck = format!(
+                "sepic\nvin in 0 10\nl1 in d 20u\nl2 0 e 20u\nk1 l1 l2 {coupling}\ns1 d 0 g 0 sw\n\
+                 vg g 0 pulse(0 5 0 10n 10n 5u 10u)\ncs d e 10u\nd1 e out dm\ncout out 0 20u\nrl out 0 10\n\
+                 .model sw sw(vt=2.5 vh=0.1 ron=50m roff=1meg)\n.model dm d(is=1e-9 rs=10m)\n.options reltol={reltol}\n\
+                 .tran 0.1u 259u\n.end\n"
+            );
+            let run = Design::parse(&deck, Path::new("sepic.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+            let (work, end) = (run.stats.analyses[0].work, *run.plots[0].signal("v(out)").unwrap().last().unwrap());
+            let what = format!("coupling {coupling}, reltol {reltol}: {work:?}");
+            assert!(run.error().is_none() && work.accepted < 8_000, "{what}");
+            assert!((end / right - 1.0).abs() < 1e-3, "{end} V, {what}");
+        }
+    }
+}
+
 /// Closes at 70 V, opens at 50 V.
 const SWITCH: &str = "relaxation oscillator\nV1 s 0 100\nR1 s x 1meg\nC1 x 0 1n\nS1 x y x 0 neon\nR2 y 0 1k\n\
     .model neon sw(vt=60 vh=10 ron=1 roff=1e12)\n.ic v(x)=0\n.tran 10u 6m uic\n.end\n";
@@ -221,7 +451,8 @@ fn a_comparator_oscillator_needs_no_tiny_steps() {
     for reltol in [6.31e-7, 1e-6, 3.16e-6, 1e-5, 1e-4, 1e-3] {
         let p = run(FEEDBACK, reltol).unwrap();
         check_feedback(&p);
-        assert!(p.points() < 9_000, "{} points at reltol {reltol}", p.points());
+        let points = p.only_points().points();
+        assert!(points < 9_000, "{points} points at reltol {reltol}");
     }
 }
 

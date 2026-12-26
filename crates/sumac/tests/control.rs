@@ -134,14 +134,15 @@ impl Sink for Largest {
     }
 }
 
-/// A step strikes a tank of 1 nH and 1 pF that nothing damps, and the run lasts for 500 million
-/// of its periods. It stops and names a longest step, and with that one it goes on.
+/// A sine wave of 5 GHz that nobody switched off, in a run of 100 ms, which are 500 million
+/// periods. It stops and names a longest step, and with that one it goes on.
 #[test]
 fn a_run_that_would_not_end_says_how_to_go_on() {
-    let tank = "t\nv1 in 0 pulse(0 1 1u 10p 10p 1 2)\nl1 in out 1n\nc1 out 0 1p\n";
+    let sine = "v1 in 0 sin(0 1 5g)";
     // Until 100 points more than it takes to stop by itself.
-    let run = |cards: &str| {
-        let design = Design::parse(&format!("{tank}{cards}\n.end\n"), Path::new("t.cir"), &LoadOptions::default());
+    let run = |source: &str, cards: &str| {
+        let deck = format!("t\n{source}\nrs in out 1\nc1 out 0 1p\n{cards}\n.end\n");
+        let design = Design::parse(&deck, Path::new("t.cir"), &LoadOptions::default());
         let (cancel, mut seen) = (Cancel::new(), Largest::default());
         let ask = cancel.clone();
         let mut each = |p: &Progress| {
@@ -152,25 +153,27 @@ fn a_run_that_would_not_end_says_how_to_go_on() {
         let mut control = Control::new(cancel).on_progress(Duration::ZERO, &mut each);
         (design.unwrap().run_controlled(&mut seen, &mut control).unwrap(), seen)
     };
-    // The points so far were handed out and show what rings: the output, between 0 and 2 V.
-    let (first, Largest(points, swing)) = run(".save v(out)\n.tran 1m 100m");
+    // The points so far were handed out, and show what moves so fast.
+    let (first, Largest(points, swing)) = run(sine, ".save v(out)\n.tran 1m 100m");
     let error = first.error().unwrap();
     let said = error.to_string();
     assert_eq!((error.kind, points), (ErrorKind::Solve, 5_000_001), "{said}");
-    assert!((1.99..2.01).contains(&swing), "{swing}");
+    assert!((0.99..1.01).contains(&swing), "{swing}");
     assert!(said.contains("too many points") && said.contains("hardest to follow: "), "{said}");
 
     // Now only the request ends it.
     let longest = said.rsplit(' ').next().unwrap();
-    let (second, Largest(points, _)) = run(&format!(".save v(out)\n.tran 1m 100m 0 {longest}"));
+    let (second, Largest(points, _)) = run(sine, &format!(".save v(out)\n.tran 1m 100m 0 {longest}"));
     assert!(second.cancelled().is_some() && points > 5_000_001, "{longest}: {}", second.error().unwrap());
 
-    // With 200 more nodes it stops sooner: when there is 1 GB, 8 bytes for each number.
+    // With 200 more nodes it stops sooner: when there is 1 GB, 8 bytes for each number. Not all
+    // rows of a clock with edges are points: what is written counts.
     let chain: String = (0..200).map(|k| format!("r{k} {k} {} 1\n", k + 1)).collect();
-    let (third, Largest(points, _)) = run(&format!("{chain}.tran 1m 100m"));
+    let (third, Largest(rows, _)) = run("v1 in 0 pulse(0 1 0 10p 10p 90p 200p)", &format!("{chain}.tran 1m 100m"));
     let said = third.error().unwrap().to_string();
     assert!(said.contains("too many points") && said.contains("keep fewer signals (.save) and give .tran"), "{said}");
-    assert!((600_000..625_000).contains(&points), "{points}");
+    let steps = third.stats.analyses[0].work.accepted;
+    assert!((600_000..625_000).contains(&rows) && steps < 580_000, "{rows} rows of {steps} steps");
 }
 
 /// Neither a run that is refused, nor one that stops before its first plot, nor

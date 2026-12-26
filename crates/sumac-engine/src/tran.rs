@@ -16,18 +16,33 @@
 //! evaluation, at the predicted point, usually brings the derivatives; the others
 //! need values only. docs/architecture.md has the rules.
 
+pub(crate) mod drawn;
+mod event;
+mod jump;
+mod newton;
+pub(crate) mod point;
+mod rows;
+
 use crate::drive::Drive;
-use crate::equations::{Equations, Hold, Mode, Slopes, Step, Values};
-use crate::follow::{jumped, End, Follow, Held, Units, JUMP};
-use crate::history::History;
+use crate::equations::{Equations, Hold, Mode, Slopes, Values};
+use crate::follow::{coupled, Coupled, Follow};
+use crate::history::{cubic, History};
+use crate::joined::Links;
 use crate::op::tolerance;
 use crate::reduced::Reduced;
-use crate::solver::{describe, explain, finite, Reference, Solver};
-use crate::time::instant;
+use crate::solver::{describe, finite, Reference, Solver};
+use crate::time::{instant, RESOLUTION};
 use crate::{Core, Error};
+use drawn::{Breaks, Drawing, Growth};
+use event::{Before, Change, Search};
 use sumac_circuit::{Integration, Options};
-use sumac_device::{Limiting, Unknown, UnknownKind, Unnoticed};
-use sumac_sparse::Error as LuError;
+use sumac_device::{Limiting, Unknown, UnknownKind};
+use sumac_num::math;
+use jump::{Crossing, Departure};
+use newton::{Ahead, Of, Pace};
+use point::{settled, REACHED};
+pub use rows::{Mark, Row};
+use rows::Rows;
 
 /// How fast a step may grow over the one before it. Second-order Gear is stable
 /// only up to 2.41.
@@ -38,68 +53,6 @@ const SAFETY: f64 = 0.8;
 /// Redoing a step costs more than a slightly larger error is worth. Beyond this
 /// many times the limit it is redone.
 const REJECT: f64 = 1.5;
-/// Derivatives are renewed when an iteration shrinks the error by less than this.
-const SLOW: f64 = 0.2;
-/// The same after a correction by this part of the voltage. The first one does
-/// not count if its derivatives were new: then the next is much smaller.
-const FAR: f64 = 0.1;
-/// Largest correction still asked for at a point that is accepted, in units of the
-/// tolerance, and as a part of the value itself. The point stays where the devices
-/// were evaluated, so this is noise that the next predictions see. A comparator with
-/// a gain of 10^4 bears 1e-4: with 2e-4 it ends in ever shorter steps
-/// (tests/families, `relax`). Ten times as much would save 1 % of the work.
-const SETTLED: f64 = 0.1;
-const NOISE: f64 = 1e-4;
-/// Leftover currents in a step may be this many times `reltol` of the largest
-/// current at the node, but at most 5 %. By then the voltages are right to `SETTLED`
-/// tolerances, and what is left over goes into the charge and is not lost. On the
-/// transient benchmark 1 takes 6 % more work for the same errors, 10 gains nothing.
-const LEFTOVER: f64 = 7.0;
-/// Derivatives of another point count as good if they have just predicted a
-/// correction, or the change since the committed point, to this part of it. From 0.2 to
-/// 2.0 the benchmark does not care.
-const PREDICTED: f64 = 0.5;
-/// A predicted point evaluated without derivatives has no such record. It is
-/// accepted only if it balances to this part of the tolerance: circuits at rest.
-const AT_REST: f64 = 0.01;
-/// A first correction this many times as large as the values themselves shows a
-/// prediction far up an exponential. From 1 to 100 the clamps in tests/families
-/// all come out right; 1 costs the benchmark 2 %.
-const WILD: f64 = 10.0;
-/// Evaluations and shortest part of a correction before a careful search gives up.
-/// An e-fold of 1 uV on a node at 400 V needs parts of 1e-9.
-const MOST_CAREFUL: usize = 200;
-const SHORTEST: f64 = 1e-10;
-/// It also gives up when a correction is this many times the smallest one before and
-/// less than a fifth of the last one could be taken: a comparator is about to flip,
-/// and this far ahead there is no solution near by. The families need the same work
-/// with 100 as without, `relax` a fifth less; with 10 one of its cases stops.
-const RECEDING: f64 = 100.0;
-/// After a search that found nothing, this many times a step that fails is made shorter
-/// at once. In `relax` that saves 14 % of the work, 30 not much more; the other families
-/// never notice.
-const FUTILE: u32 = 8;
-/// Newton's tolerance refers to the value itself or to this part of the largest one
-/// the unknown has reached, whichever is more; the error limit of a step refers to the
-/// latter in full. With nothing in place of 0.1 the benchmark takes 12 % more work and
-/// is no more accurate: a node that passes through 0 V would have to be right to a
-/// microvolt there. All of it would save 2 % and leave no margin.
-const REACHED: f64 = 0.1;
-/// Derivatives of an earlier step are used if the second correction then shrank to
-/// `r` times the first with `DRIFT * r` at most `STALE`, and if the third would be
-/// within the tolerance. The benchmark does not care whether `DRIFT` is 2 or 10.
-const DRIFT: f64 = 5.0;
-const STALE: f64 = 0.1;
-/// They are as good as new where no voltage has moved further, in volts: a small part
-/// of the thermal voltage. Clamps with an e-fold of 1 mV and less take a third more
-/// work without this.
-const SAME: f64 = 1e-3;
-/// After a step that needed a third pass in spite of old derivatives, that many steps
-/// begin with new ones. From 2 to 30 the work differs by 0.5 %, 0 costs 2 %.
-const PATIENCE: u32 = 8;
-/// Second passes bring derivatives as well if without them the correction after the
-/// next would exceed this many tolerances. Never doing so costs 4 %.
-const HURRY: f64 = 2.0;
 /// Part of the distance between prediction and solution that counts as error, a check
 /// on the estimate from the charges. At 0.2 a rectifier charged its capacitor above the
 /// peak of the source by more than the tolerance in 13 of 160 settings, at 0.3 in none;
@@ -131,6 +84,11 @@ const AMPS_AFTER_JUMP: f64 = 0.3;
 /// families come out right with 0.1 and with 0.5; 0.1 costs the benchmark 2 % more. With
 /// nothing 39 of its 330 runs end in ever shorter steps.
 const LEAP: f64 = 0.5;
+/// So many refusals for the current of a source, and none that long has passed since the first:
+/// then what refuses may be rounding, and no more digits are asked for than a charge has. If that
+/// were so from the first step on, three rows of tests/families would get worse (`pump`, `unseen`).
+/// With 4 and with 64 none does, and the runs that need this take as many steps, to 3 %.
+const REFUSALS: u32 = 16;
 /// A rate rings if its last three changes have alternating signs and each is more than
 /// this many times `reltol` of the largest current at the node. From 1 to 30 the
 /// families come out right and the benchmark takes the same work. Without the cure 11 of 27
@@ -140,27 +98,64 @@ const RINGS: f64 = 1.0;
 /// A first step begins with the shortest of this many that were right after the last
 /// corners. Forgetting them costs 4 %, 1 costs 1 %, and 4 are no better.
 const RECALL: usize = 2;
-/// A device that jumps does so at the end of a step. The step may end late by the time
-/// in which no unknown moves by more than its tolerance, and aims at this part of it.
-const LATE: f64 = 1.0;
-const AIM: f64 = 0.1;
-/// Steps tried in search of the moment. One or two do for smooth waveforms.
-const SEARCHES: u32 = 30;
+/// But never with fewer instants than this, nor with so few that a rate over them, which is
+/// the voltage of a coil, is known worse than to `KNOWN` times `reltol`. No solution would
+/// pass then, nor in a shorter step. With `FEWEST` alone random circuits of coupled coils,
+/// ideal switches and ideal diodes took 100,000 to 3 million steps at a `reltol` of 1e-6,
+/// with both they take 800 to 19,000.
+const FEWEST: f64 = 10.0;
+const KNOWN: f64 = 0.1;
 /// Changes of state one after the other at one moment, as in a chain of comparators.
 /// More than that go round in a circle.
 const CASCADE: u32 = 1000;
-/// Length of the step that crosses a jump, as a part of the longest one. No waveform moves
-/// in it, and the currents of capacitors are right far beyond rounding. The junctions of a
-/// transistor need some time to catch a node inside it: with 1e-18 s the charge of a SKY130
-/// transistor's body has no solution, with 1e-15 s it has.
-const ACROSS: f64 = 1e-6;
+/// So many steps after a corner a step that cannot be drawn is taken for a kink.
+const SMOOTH: u32 = 8;
 /// Two points closer together than this part of the step before say more about
 /// rounding than about the waveform.
 const CLOSE: f64 = 0.02;
+/// The charge of a node is a sum, rounded to this part of its terms. A rate over a step is no
+/// better than that over the length of the step.
+const ROUNDED_CHARGE: f64 = 16.0 * f64::EPSILON;
+/// An error below this keeps no step of second order from growing as fast as any may.
+const QUIET: f64 = 0.03;
+/// Where a corner has bent the waveforms, the first step after it may be too long to show
+/// what the corner has set in motion. That is so if one of the next `BLIND_FOR` steps has to
+/// be shorter than that one by the factor `BLIND`. It is worth telling where a node was found
+/// more than `BENT` tolerances from where it was expected, and in a step longer than the part
+/// `SEEN` of the longest: what happens in less shows in no waveform. In tests/families such
+/// steps take 5e-3 of the longest or more, and 1e-4 where a regulator is started with `uic`.
+const BLIND_FOR: u32 = 3;
+const BLIND: f64 = 16.0;
+const BENT: f64 = 10.0;
+const SEEN: f64 = 1e-3;
 /// Up to this part of the run an instant is as long as at this part of it.
 const EARLY: f64 = 1e-2;
 /// See `Stepper::floor`: this part of the largest voltage in the circuit.
 const STARTING: f64 = 1e-2;
+/// How the currents of two coupled coils differ is told by the flux that leaks between them, which is
+/// what is left of two fluxes that are almost the same. So rounding moves the current of one by this
+/// part of what the other's makes there, divided by the part that leaks: beside 100 A, with a coupling
+/// of 0.9999, by 1e-10 A. A coil in which nothing flows yet would be asked for a tenth of `abstol`. The
+/// starts in crates/sumac/tests/coils.rs show 0.9 to 1.4 units in the last place.
+const SHARED: f64 = 4.0 * f64::EPSILON;
+/// But a coil has never to be larger than this part of what the other makes there, however little leaks.
+const MOST_SHARED: f64 = 1e-2;
+/// A capacitor of so many farads between two nodes is kept out of the sums in the matrix, see
+/// [`crate::joined`], if in the shortest step these sums would lose this conductance: then a tenth of
+/// what a megohm conducts would be rounding. Smaller ones than a nanofarad belong to chips, where
+/// nothing hangs on so little, and the matrix of their circuits stays as it is.
+const LARGE: f64 = 1e-9;
+const LOST: f64 = 1e-7;
+/// It stays in them where a resistor ties its plates to ground so well that what is lost moves them by
+/// less than this part of `reltol`.
+const UNMOVED: f64 = 0.1;
+/// So many times the shortest step has room for two stages.
+const STAGES: f64 = 1.0 / 0.29;
+/// A first step that is tried because a shorter one was worse is so many times as long as the last,
+/// and has to have less than this part of its error, or no longer one is tried: see [`Refused`]. What
+/// has settled leaves an error that falls at least as the step grows, which would be a quarter.
+const LONGER: f64 = 4.0;
+const SETTLES: f64 = 0.5;
 /// An error of this part of the limit has no say in the length of the next step. Where the
 /// error control sets the pace the largest is a tenth of the limit and more, rarely less than
 /// a thousandth. Where Newton's method does, a creeping clamp left 1e-5.
@@ -168,9 +163,58 @@ const NOTHING: f64 = 1e-3;
 /// Inner point of the two-stage methods: both stages then share one matrix.
 const GAMMA: f64 = 2.0 - std::f64::consts::SQRT_2;
 
-/// Largest correction still asked for where a solution is accepted.
-fn settled(opt: &Options) -> f64 {
-    SETTLED.min(NOISE / opt.reltol)
+/// The currents that do not count because they have no flux of their own, each with the nodes
+/// that it flows into. A source with an expression has its wiring in a batch of devices: one
+/// that seems to flow nowhere is held to no tolerance, see [`Stepper::through`].
+fn free_currents(eq: &Equations, counts: &[f64]) -> Vec<(Unknown, Vec<Unknown>)> {
+    let mut into: Vec<Vec<Unknown>> = vec![Vec::new(); eq.len()];
+    let mut flows = |row: Unknown, col: Unknown| {
+        let nodes = &mut into[col as usize];
+        if counts[col as usize] == 0.0 && row != 0 && eq.sys.kind(row) == UnknownKind::Voltage && !nodes.contains(&row) {
+            nodes.push(row);
+        }
+    };
+    eq.sys.stamps.iter().filter(|s| s.g != 0.0).for_each(|s| flows(s.row, s.col));
+    for t in eq.sys.batches.iter().map(|b| b.topology()) {
+        for local in t.index.chunks_exact(t.n_local) {
+            t.jacobian.iter().for_each(|&(r, c)| flows(local[r as usize], local[c as usize]));
+        }
+    }
+    let each = into.into_iter().enumerate().skip(1).filter(|(u, _)| counts[*u] == 0.0);
+    each.map(|(u, nodes)| (u as Unknown, nodes)).collect()
+}
+
+/// The voltages in `x`, but across capacitors those that they are `given`, if any are: the charges of a start are
+/// counted from there. Of capacitors in a ring the last one gets what the others leave.
+fn as_charged(eq: &Equations, x: &[f64], given: bool) -> Vec<f64> {
+    let mut there = x.to_vec();
+    if !given {
+        return there;
+    }
+    // Nodes that hang together so far, by the name of one of them.
+    let mut part: Vec<usize> = (0..there.len()).collect();
+    for &(p, n, v, _) in &eq.sys.capacitor_ics {
+        let (mut moves, mut stays, mut by) = (part[p as usize], part[n as usize], v - (there[p as usize] - there[n as usize]));
+        if moves == stays {
+            continue;
+        }
+        if moves == part[0] {
+            (moves, stays, by) = (stays, moves, -by);
+        }
+        for u in (0..part.len()).filter(|&u| part[u] == moves).collect::<Vec<_>>() {
+            part[u] = stays;
+            there[u] += by;
+        }
+    }
+    there
+}
+
+/// Pairs of coupled coils, and the size that the first has at least for each ampere in the second:
+/// so much that a correction by what rounding does is small enough. See [`SHARED`].
+fn shared_sizes(eq: &Equations, opt: &Options) -> Vec<(usize, usize, f64)> {
+    let asked = opt.reltol * REACHED * settled(opt);
+    let size = |c: &Coupled| c.worth * (SHARED / (math::max(c.leaks, 0.0) * asked)).min(MOST_SHARED);
+    coupled(eq).iter().map(|c| (c.coil, c.other, size(c))).collect()
 }
 
 /// `dQ/dt` at the end of a step as `alpha * Q1 + (known)`.
@@ -185,12 +229,65 @@ struct Formula {
     own: f64,
 }
 
+/// How far a wave may leave the straight line between the ends of a step, as a part of its
+/// size: 10 %, 2.4 % and 0.52 % with `reltol` at 1e-2, 1e-3 and 1e-4.
+///
+/// The trapezoidal rule puts that line between the ends. A sine wave whose steps just meet
+/// the error limit, `h^3 w^3 / 12 = trtol reltol`, leaves it by `h^2 w^2 / 8`. The same is
+/// allowed to the waves of sources, so what the error control follows anyway is not
+/// affected.
+fn unseen(opt: &Options) -> f64 {
+    let error = 12.0 * opt.trtol * opt.reltol;
+    (sumac_num::math::exp(sumac_num::math::ln(error) * (2.0 / 3.0)) / 8.0).min(0.1)
+}
+
 pub(crate) struct Stepper {
     pub time: f64,
+    /// Steps end with the currents that belong to their end: see [`drawn`].
+    draws: bool,
+    /// Its work space, in place between the steps.
+    drawing: Option<Box<Drawing>>,
+    /// Whether the end of the present attempt is drawn.
+    is_drawn: bool,
+    /// The error of the last first step that was drawn, by its voltages alone.
+    first_volts: f64,
+    /// The present attempt is a first step, and none shorter has room for two stages.
+    shortest_first: bool,
+    /// Over how short a step the rates were found that the present attempt begins with, those of the
+    /// last point and, where it looks at them, of the one before. Infinite if it needs none.
+    rates_from: f64,
+    /// Length of the step that ended at the point before the last one.
+    last_but_one: f64,
+    breaks: Breaks,
+    /// For looks at devices that contain the time beside the present one.
+    beside: Option<Box<Values>>,
+    /// Slopes of all unknowns at the committed point, if the last step was drawn.
+    slope0: Vec<f64>,
+    slopes_known: bool,
+    /// What the run hands out, if somebody wants it.
+    rows: Option<Rows>,
+    /// Steps since the last corner, whatever made it one.
+    since: u32,
+    /// The rates at the committed point are those that follow from it, though no point before it
+    /// tells anything: what has jumped there has settled.
+    settled: bool,
     /// The last step, and the one to try next.
     last: f64,
     h: f64,
     max_step: f64,
+    /// And no step is longer than this, for the sake of an oscillation that no error shows.
+    held: f64,
+    /// Whether that has made the proposed step shorter.
+    is_held: bool,
+    /// The same for a first step whose currents settle in it: see [`Refused`].
+    max_first: f64,
+    /// What counts as a long time: the longest step, or a fiftieth of the run if that is less.
+    /// A user who does not want to limit the steps may allow a step longer than the run.
+    long: f64,
+    /// See [`unseen`].
+    unseen: f64,
+    /// So many instants a first step has at least, see [`FEWEST`].
+    fewest: f64,
     /// Before this time an instant is as long as at this time: see [`Stepper::instant`].
     early: f64,
     /// Next time at which a source has a corner.
@@ -208,15 +305,27 @@ pub(crate) struct Stepper {
     rate_older: Vec<f64>,
     /// Largest magnitude each unknown has reached: accuracy is judged by it.
     size: Vec<f64>,
+    /// See [`shared_sizes`].
+    coupled: Vec<(usize, usize, f64)>,
     rate_oldest: Vec<f64>,
     /// Points in a row that the rates belong to.
     row: u32,
     /// Currents that follow at once from the rest, and the nodes they flow into.
     sources: Vec<(Unknown, Vec<Unknown>)>,
+    /// Those of them that take up nothing: see [`Equations::correct_currents`].
+    free: Vec<Unknown>,
+    /// What each of these currents was at the end of longer steps without a past from the same
+    /// point, if their voltages were right. One that grows from nothing is off by a part of
+    /// itself however short the first step is, so its size is what it soon reaches.
+    reached: Vec<f64>,
+    /// What rounding makes of each unknown: see [`Stepper::amps_over`].
+    noise: Vec<f64>,
     /// The last step crossed a jump.
     across: bool,
-    /// The longest step that a source's current has refused since one as long passed.
+    /// The longest step that a source's current has refused since one as long passed, and how
+    /// many it has refused since then.
     leap: f64,
+    refusals: u32,
     /// See [`Stepper::move_charges`], and whether that has been done since the last look at
     /// the devices.
     left: Vec<f64>,
@@ -228,9 +337,9 @@ pub(crate) struct Stepper {
     scratch: Vec<f64>,
     /// Largest of all circuit nodes.
     largest_node: f64,
-    /// Nothing counts as smaller than this. Only in the first step after a corner:
-    /// a node that has been at 0 so far would otherwise have to be accurate
-    /// relative to what it reaches in that step, however short.
+    /// Nothing counts as smaller than this. Only in the first step after a corner, and
+    /// in what is told about a start: a node that has been at 0 so far would otherwise have
+    /// to be accurate relative to what it reaches in that step, however short.
     floor: f64,
     /// 1 for unknowns that decide how long a step may be and when Newton's
     /// method has finished: all but the currents of voltage sources, which follow
@@ -253,6 +362,11 @@ pub(crate) struct Stepper {
     /// present proposal puts in their place, if anything.
     signs: Option<Reference>,
     signs_next: Option<Reference>,
+    /// What is known about modes that grow, what the present proposal puts in its place, and
+    /// whether it has.
+    growth: Growth,
+    growth_next: Growth,
+    asked: bool,
     /// Range of what each source that contains the time has shown: committed,
     /// and as the present proposal leaves it.
     seen: Vec<Vec<[f64; 2]>>,
@@ -271,11 +385,25 @@ pub(crate) struct Stepper {
     /// its own: a proposal that is discarded must leave no trace.
     slopes_kept: Slopes,
     written: bool,
+    /// The solve that took the derivatives in `values` found its solution. One that finds
+    /// none may leave some behind from far up an exponential, with which every correction
+    /// is next to nothing, wherever the point is.
+    proven: bool,
+    /// The present attempt ends where the search for an event aims.
+    aimed: bool,
+    /// The last change of state, if there has been one.
+    before: Option<Before>,
+    /// Where the last step began, if it crossed a jump, and whether the next step begins there
+    /// again, as nothing led on from where it had ended.
+    departure: Option<Departure>,
+    gone_back: bool,
     /// Whether the first of two stages is being solved, which starts from the
     /// committed point.
     first_stage: bool,
     /// Whether a longer step has failed from here.
     retry: bool,
+    /// Every pass of Newton's method takes new derivatives.
+    steep: bool,
     /// What the devices remembered of their last iteration at the last
     /// committed step, once a proposal has iterated, for the same reason: a
     /// switch that a discarded proposal threw would else count as thrown.
@@ -287,6 +415,8 @@ pub(crate) struct Stepper {
     kept_id: u64,
     last_id: u64,
     factored: Option<(u64, f64)>,
+    /// The same at the last commit.
+    factored_there: Option<(u64, f64)>,
     /// Where those derivatives were taken.
     slopes_at: Vec<f64>,
     kept_at: Vec<f64>,
@@ -298,6 +428,9 @@ pub(crate) struct Stepper {
     /// that has happened in a row.
     jumps: bool,
     cascade: u32,
+    /// The node at which the present attempt is bent more than its length explains.
+    bent: Option<Unknown>,
+    blind: Option<Blind>,
     proposal: Option<Proposal>,
     x1: Vec<f64>,
     q1: Vec<f64>,
@@ -309,41 +442,22 @@ pub(crate) struct Stepper {
     ahead: Ahead,
 }
 
-/// How Newton's method did in the last steps of one stage: the first correction,
-/// how much smaller the second was, and for how many steps to begin with new
-/// derivatives.
-#[derive(Clone, Copy, Default)]
-struct Pace {
-    first: f64,
-    ratio: f64,
-    wait: u32,
-    known: bool,
-    /// Careful searches to leave out since the last one found nothing. While a
-    /// comparator is about to flip, one step after the other ends beyond the last
-    /// solution, and only a shorter one helps.
-    futile: u32,
-}
-
-/// The guess from the committed point: where straight lines in place of all devices
-/// lead, plus what their curvature added in the steps before.
-struct Ahead {
-    straight: Vec<f64>,
-    /// What it added in the last step, and in the one before. How long those steps were,
-    /// or 0 if nothing is known.
-    curve: Vec<f64>,
-    curve_older: Vec<f64>,
-    length: f64,
-    length_older: f64,
-    /// What the present proposal would leave for the next.
-    curve_next: Vec<f64>,
-    length_next: f64,
-}
-
 struct Inner {
     time: f64,
     x: Vec<f64>,
+    /// The last correction, which is not in `x`.
+    rest: Vec<f64>,
     q: Vec<f64>,
     rate: Vec<f64>,
+}
+
+/// A first step after a corner that may have been too long: see [`BLIND`].
+struct Blind {
+    from: f64,
+    length: f64,
+    node: Unknown,
+    /// Steps still to look at.
+    left: u32,
 }
 
 struct Proposal {
@@ -352,45 +466,71 @@ struct Proposal {
     /// How many points of the past still counted.
     points: usize,
     two_stages: bool,
+    /// Its end is drawn, so the slopes there are known.
+    drawn: bool,
+    /// Where what has jumped settles.
+    settles: bool,
     /// It ends in the instant in which it begins.
     still: bool,
     signs: Option<Reference>,
     /// Something jumped within the step.
-    corner: bool,
-    /// Some device has to change its state at the end.
+    crossing: Option<Crossing>,
+    /// Some device has to change its state at the end, and by how many tolerances that is
+    /// late if the moment was not found: see [`Search`].
     jumps: bool,
+    not_located: Option<f64>,
     /// For a first step, the length that would have been right.
     start: Option<f64>,
-    /// The node that jumps in this step.
-    jumped: Option<Unknown>,
+    /// See [`Stepper::bent`], and whether longer steps had an error of more than currents.
+    bent: Option<Unknown>,
+    refused: bool,
+}
+
+/// What there is to know of the way through a step.
+#[derive(Clone, Copy)]
+struct Course {
+    points: usize,
+    two_stages: bool,
+    drawn: bool,
+    end: f64,
+}
+
+impl Proposal {
+    /// Whether a device has turned somewhere in this step. Then nothing smooth leads through
+    /// it, so its end could not be drawn, and what follows starts afresh as after a corner. But
+    /// soon after a corner the past is all there is to go by, and a drawing may fail for other
+    /// reasons.
+    fn is_kink(&self, since: u32) -> bool {
+        !self.drawn && self.points > 1 && !self.two_stages && since >= SMOOTH && self.crossing.is_none() && !self.jumps
+    }
+    /// Whether it is one step of backward Euler across a jump, or as long after one. All rates are
+    /// the same from its beginning to its end.
+    fn is_level(&self) -> bool {
+        self.crossing.is_some() || self.settles
+    }
 }
 
 enum Attempt {
-    Done { error: f64 },
+    /// Solved. `volts` is the error without that of the currents of sources.
+    Done { error: f64, volts: f64 },
     /// Too inaccurate, noticed before Newton had finished.
     Inaccurate { error: f64 },
+    /// The current of a source breaks somewhere within the step. What that costs falls as the
+    /// step does, no faster.
+    Broken { error: f64 },
     Diverged,
     /// The step is longer than a growing mode of the circuit allows.
     Unstable,
 }
 
-/// Search for the moment at which a device has to change its state.
-#[derive(Default)]
-struct Search {
-    /// Where the next attempt shall end, and where one ended too late.
-    aim: Option<f64>,
-    beyond: Option<f64>,
-    tries: u32,
-}
-
-/// What an attempt says about devices that jump.
-enum Change {
-    None,
-    /// One has to change its state at the end of the step.
-    Here,
-    /// One changed its state on the way. Try again, with all of them held, or ending
-    /// closer to the change.
-    Again,
+impl Attempt {
+    /// The voltages are off by this much, whatever else has been found.
+    fn at_least(self, off: f64) -> Attempt {
+        match self {
+            Attempt::Done { error, volts } => Attempt::Done { error: error.max(off), volts: volts.max(off) },
+            other => other,
+        }
+    }
 }
 
 /// What an attempt starts from.
@@ -401,6 +541,57 @@ struct Setting {
     compare: bool,
     /// How much a longer attempt was bent.
     bend: Option<(f64, f64)>,
+}
+
+/// First steps after a corner that were refused for the current of a source alone.
+///
+/// Such a current may settle within femtoseconds, as in the resistances of a transistor's body. A
+/// step much longer than that ends when all is over, and its error falls the longer it is. In
+/// shorter ones the error rises until they are short enough to follow what happens, and where the
+/// model of the transistor swings there, that has no end: one transistor took 3.9 million steps for
+/// 4 ns. So if a shorter step is worse, longer ones are tried, as long as each is much better than
+/// the one before. They have to pass the same test as any other step. If none does, the search goes on
+/// where it was.
+#[derive(Default)]
+struct Refused {
+    /// The first and longest of them with its error, and the error of the last.
+    length: f64,
+    error: f64,
+    last: f64,
+    /// While longer ones are tried: the length to go on with if they fail.
+    back: Option<f64>,
+    done: bool,
+}
+
+impl Refused {
+    /// The length of the next attempt after one of length `dt`, which is `shorter` as a rule. `error` is
+    /// that of the currents, if nothing else was wrong. No step may be longer than `most`.
+    fn next(&mut self, dt: f64, error: Option<f64>, shorter: f64, most: f64) -> f64 {
+        if let Some(back) = self.back {
+            let longer = (LONGER * dt).min(most);
+            match error {
+                Some(e) if e < SETTLES * self.error && longer > dt => {
+                    self.error = e;
+                    return longer;
+                }
+                _ => {
+                    self.back = None;
+                    return back;
+                }
+            }
+        }
+        let Some(error) = error.filter(|_| !self.done) else { return shorter };
+        let worse = self.length > dt && error > self.last;
+        self.last = error;
+        let longer = (LONGER * self.length).min(most);
+        if self.length == 0.0 {
+            (self.length, self.error) = (dt, error);
+        } else if worse && longer > self.length {
+            (self.back, self.done) = (Some(shorter), true);
+            return longer;
+        }
+        shorter
+    }
 }
 
 impl Stepper {
@@ -415,7 +606,12 @@ impl Stepper {
         max_step: f64,
     ) -> Result<Stepper, Error> {
         let Core { eq, opt, drive, pool, .. } = core;
-        let zero = || vec![0.0; eq.len()];
+        // What the sums lose of each farad.
+        let lost = f64::EPSILON / instant(EARLY * stop);
+        eq.links = Links::new(&eq.sys, math::max(LARGE, LOST / lost), lost / (UNMOVED * opt.reltol));
+        eq.count_from_points(!eq.links.is_empty());
+        let n = eq.len();
+        let zero = || vec![0.0; n];
         let mut values = eq.values();
         let mut b = zero();
         drive.at(0.0, &mut b);
@@ -427,9 +623,18 @@ impl Stepper {
         }
         // Devices start out remembering the state they are in.
         values.memory.copy_from_slice(&values.new_memory);
-        let mut q0 = values.charge.clone();
+        let mut q0 = zero();
+        if eq.links.is_empty() {
+            q0.copy_from_slice(&values.charge);
+        }
         for &(u, q) in q_shift {
             q0[u as usize] += q;
+        }
+        if !eq.links.is_empty() {
+            // The charges of devices come last: beside that of a large capacitor they would lose digits.
+            eq.count_from(x, &values.q, &mut [&mut values.charge]);
+            eq.count_from(&as_charged(eq, x, !q_shift.is_empty()), &values.q, &mut [&mut q0]);
+            q0.iter_mut().zip(&values.charge).for_each(|(q0, q)| *q0 += q);
         }
         let mut history = History::new(eq.len());
         history.push(0.0, x);
@@ -440,9 +645,9 @@ impl Stepper {
         for s in eq.sys.stamps.iter().filter(|s| s.row == s.col && s.c != 0.0) {
             counts[s.row as usize] = 1.0;
         }
-        let carried = |u: usize| eq.sys.stamps.iter().filter(move |s| s.col as usize == u && s.g != 0.0).map(|s| s.row);
-        let sources = (1..eq.len()).filter(|&u| counts[u] == 0.0);
-        let sources = sources.map(|u| (u as Unknown, carried(u).filter(|&r| r != 0 && is_node(r as usize)).collect())).collect();
+        let sources = free_currents(eq, &counts);
+        let takes_up: Vec<usize> = eq.absorbed_currents().collect();
+        let free = sources.iter().map(|s| s.0).filter(|u| !takes_up.contains(&(*u as usize))).collect();
         let early = EARLY * stop;
         if instant(early) == 0.0 || max_step < instant(stop) {
             // No step could ever be too short in the first case, and one that fails
@@ -462,9 +667,30 @@ impl Stepper {
             && solver.factor(&reduced.pattern).is_ok();
         let mut s = Stepper {
             time: 0.0,
+            // The slopes of a charge that contains the time are not only those of the unknowns.
+            draws: opt.method == Integration::Trapezoidal && !eq.moves_charge_by_itself(),
+            drawing: Some(Box::new(Drawing::new(eq.len()))),
+            is_drawn: false,
+            first_volts: 0.0,
+            shortest_first: false,
+            rates_from: f64::INFINITY,
+            last_but_one: f64::INFINITY,
+            breaks: Breaks::default(),
+            beside: None,
+            slope0: zero(),
+            slopes_known: false,
+            rows: None,
+            since: 0,
+            settled: false,
             last: 0.0,
             h,
             max_step,
+            held: f64::INFINITY,
+            is_held: false,
+            max_first: max_step,
+            long: max_step.min(stop / 50.0),
+            unseen: unseen(opt),
+            fewest: greater(FEWEST, f64::EPSILON / (RESOLUTION * KNOWN * opt.reltol)),
             early,
             corner,
             passed: false,
@@ -477,11 +703,16 @@ impl Stepper {
             rate_before: zero(),
             rate_older: zero(),
             size: zero(),
+            reached: vec![0.0; sources.len()],
+            noise: zero(),
             sources,
+            free,
+            coupled: shared_sizes(eq, opt),
             rate_oldest: zero(),
             row: 0,
             across: false,
             leap: 0.0,
+            refusals: 0,
             left: zero(),
             moved: false,
             current_there: zero(),
@@ -492,20 +723,30 @@ impl Stepper {
             counts,
             slopes_kept: values.slopes.clone(),
             written: false,
+            proven: false,
+            aimed: false,
+            before: None,
+            departure: None,
+            gone_back: false,
             first_stage: false,
             retry: false,
+            steep: false,
             limit_kept: values.limit.clone(),
             tried: false,
             slopes_id: 0,
             kept_id: 0,
             last_id: 0,
             factored: None,
+            factored_there: None,
             slopes_at: x.to_vec(),
             kept_at: x.to_vec(),
             starts: [f64::INFINITY; RECALL],
             values,
             signs: known.then(|| Reference { short: solver.signs().clone(), also: None }),
             signs_next: None,
+            growth: Growth::default(),
+            growth_next: Growth::default(),
+            asked: false,
             solver,
             rhs: vec![0.0; reduced.unknown.len()],
             reduced,
@@ -526,11 +767,13 @@ impl Stepper {
             hold: Hold::None,
             jumps: false,
             cascade: 0,
+            bent: None,
+            blind: None,
             proposal: None,
             x1: zero(),
             q1: zero(),
             rate1: zero(),
-            inner: Inner { time: 0.0, x: zero(), q: zero(), rate: zero() },
+            inner: Inner { time: 0.0, x: zero(), rest: zero(), q: zero(), rate: zero() },
             drive0: zero(),
             ahead: Ahead {
                 straight: zero(),
@@ -547,8 +790,20 @@ impl Stepper {
         Ok(s)
     }
 
+    /// The circuit does not rest at time 0: its charges change at these rates.
+    pub fn moves_already(&mut self, rates: &[f64]) {
+        self.rate0.copy_from_slice(rates);
+    }
+
     pub fn committed(&self) -> &[f64] {
-        self.history.newest()
+        match &self.departure {
+            Some(d) if self.gone_back => &d.landing,
+            _ => self.history.newest(),
+        }
+    }
+    /// What the devices remember at the committed point.
+    pub fn memory(&self) -> &[f64] {
+        &self.values.memory
     }
     /// Two times closer together than this are one instant at time `t`, and no step
     /// is shorter. Near the start, where the time itself is next to nothing, the
@@ -572,22 +827,55 @@ impl Stepper {
     pub fn interpolate(&self, u: Unknown, t: f64) -> f64 {
         let p = self.proposal.as_ref().expect("no step is proposed");
         let u = u as usize;
+        if self.gone_back {
+            // To everyone else the step begins where the last one has ended.
+            let (from, to) = (self.committed()[u], self.x1[u]);
+            return from + (to - from) * ((t - self.time) / (p.time - self.time));
+        }
+        self.within(u, Course { points: p.points, two_stages: p.two_stages, drawn: p.drawn, end: p.time }, t)
+    }
+    /// The same within the step just solved. Where the slopes at both ends are known, the values
+    /// between them follow the cubic that has them too.
+    fn within(&self, u: usize, step: Course, t: f64) -> f64 {
+        let end = (step.end, self.x1[u]);
+        if step.drawn && step.points > 1 && self.slopes_known && self.history.len() > 1 {
+            let slope = &self.drawing.as_ref().expect("in place between the steps").slope;
+            return cubic((self.from(), self.history.newest()[u], self.slope0[u]), (end.0, end.1, slope[u]), t);
+        }
         let inner = (self.inner.time, self.inner.x[u]);
-        self.history.interpolate(u, p.points, p.two_stages.then_some(inner), (p.time, self.x1[u]), t)
+        self.history.interpolate(u, step.points, step.two_stages.then_some(inner), end, t)
+    }
+
+    /// Take no step longer than this from now on, and tell whether that is a limit.
+    pub fn hold(&mut self, longest: f64) -> bool {
+        self.held = longest;
+        longest < self.max_step
+    }
+
+    /// Whether the last step would have been longer without that.
+    pub fn is_held(&self) -> bool {
+        self.is_held
     }
 
     /// Solve one step that ends at `limit` or before, accurately enough to be
     /// committed. Replaces any earlier proposal, of which nothing remains.
     /// Returns the end of the step.
     pub fn propose(&mut self, core: &mut Core, limit: f64) -> Result<f64, Error> {
+        loop {
+            match self.try_steps(core, limit) {
+                Err(Error::StepTooSmall { .. } | Error::NoRest { .. }) if self.go_back() => {}
+                done => return done,
+            }
+        }
+    }
+
+    fn try_steps(&mut self, core: &mut Core, limit: f64) -> Result<f64, Error> {
         self.proposal = None;
         self.retry = false;
+        self.asked = false;
         self.pace = self.pace_kept;
-        if std::mem::take(&mut self.written) {
-            std::mem::swap(&mut self.values.slopes, &mut self.slopes_kept);
-            std::mem::swap(&mut self.slopes_id, &mut self.kept_id);
-            std::mem::swap(&mut self.slopes_at, &mut self.kept_at);
-        }
+        self.proven = true;
+        self.recall_slopes();
         if std::mem::replace(&mut self.tried, true) {
             self.values.limit.copy_from_slice(&self.limit_kept);
         } else {
@@ -596,9 +884,10 @@ impl Stepper {
         if self.cascade > CASCADE {
             return Err(self.restless(core));
         }
-        let shortest = self.instant(limit.min(self.corner));
         let from = self.from();
-        if limit - from < shortest {
+        // Far from its end, an attempt tells times apart that would be one there.
+        let (shortest, last) = (self.instant(from), self.instant(limit.min(self.corner)));
+        if limit - from < last {
             // Nothing happens within an instant.
             self.x1.copy_from_slice(self.history.newest());
             self.proposal = Some(Proposal {
@@ -606,30 +895,47 @@ impl Stepper {
                 next_h: self.h,
                 points: self.history.len(),
                 two_stages: false,
+                drawn: false,
+                settles: false,
                 still: true,
                 signs: None,
-                corner: false,
+                crossing: None,
                 jumps: self.jumps,
+                not_located: None,
                 start: None,
-                jumped: None,
+                bent: None,
+                refused: false,
             });
             return Ok(limit);
         }
         // A corner in the same instant as the limit is at the limit, as two corners
         // that close are one: in a step from the one to the other no wave moves.
-        let end = if limit - self.corner <= shortest { limit } else { self.corner };
-        let mut h = self.h.min(self.max_step);
+        let end = if limit - self.corner <= last { limit } else { self.corner };
+        let own = self.h.min(self.max_step);
+        let mut h = own.min(self.held);
+        self.is_held = h < own;
         let mut points = self.history.len();
         let mut compare = self.signs.is_some();
         let (mut refused, mut flips) = (0, 0);
+        let mut tamed = !self.draws;
+        let mut refused_by_volts = false;
+        let mut as_long = false;
+        let mut by_amps = Refused::default();
         self.bend = None;
-        self.fold = false;
-        self.hold = if self.jumps { Hold::All } else { Hold::Switches };
+        self.fold = self.gone_back;
+        self.hold = match &self.departure {
+            Some(d) if self.gone_back => d.hold,
+            _ if self.jumps => Hold::All,
+            _ => Hold::Switches,
+        };
+        self.reached.fill(0.0);
         let mut search = Search::default();
         let mut broken = None;
         // A jump cannot be resolved, only crossed.
-        let across = greater(ACROSS * self.max_step, shortest);
-        let mut least = across;
+        let mut quick = self.quickness(shortest);
+        // In a jump charge moves in no time, and the rates are its impulse. As long a step again
+        // finds those that are left when it is over.
+        let mut settling = self.draws && self.across && !self.gone_back;
         if self.acts_by_itself {
             for (next, seen) in self.seen_next.iter_mut().zip(&self.seen) {
                 next.copy_from_slice(seen);
@@ -640,21 +946,27 @@ impl Stepper {
             let left = end - from;
             // Land exactly on the end, and avoid leaving a sliver before it.
             h = greater(h, shortest);
-            let (mut t1, mut dt) = if let Some(t) = search.aim.filter(|&t| t < end - shortest) {
+            let (mut t1, mut dt) = if let Some(t) = search.aim.filter(|&t| t < end - last) {
                 (t, t - from)
-            } else if h >= left * (1.0 - 1e-9) || left < 2.0 * shortest {
+            } else if h >= left * (1.0 - 1e-9) || left < 2.0 * last {
                 (end, left)
             } else {
                 let dt = if 2.0 * h > left { 0.5 * left } else { h };
                 (from + dt, dt)
             };
             let mut jump = self.jumps || self.fold;
+            settling &= !jump && self.last < left - last;
+            if settling {
+                (t1, dt) = (from + self.last, self.last);
+            }
+            self.aimed = !jump && !settling && search.aim.is_some_and(|t| t < end - last);
             if jump {
-                (t1, dt) = if least < left - shortest { (from + least, least) } else { (end, left) };
-            } else if self.acts_by_itself && search.aim.is_none() {
+                (t1, dt) = if quick.next < left - last { (from + quick.next, quick.next) } else { (end, left) };
+            } else if self.acts_by_itself && search.aim.is_none() && !settling {
                 let clear = self.look_ahead(core, dt);
-                let least = least.min(dt);
+                let least = quick.next.min(dt);
                 jump = clear < least;
+                quick.ahead = jump;
                 if jump {
                     self.hold = Hold::All;
                 }
@@ -663,41 +975,96 @@ impl Stepper {
                     t1 = if dt < left { from + dt } else { end };
                 }
             }
-            let points_now = if jump { 1 } else { points };
+            if !jump {
+                // Whoever chose the length, no wave of a source is passed over. That of a
+                // step that meets the error limit is close to its line anyway.
+                let clear = core.drive.straight(from, shortest, dt, self.unseen, &core.opt);
+                if clear < dt {
+                    dt = greater(clear, shortest);
+                    t1 = if dt < left { from + dt } else { end };
+                }
+            }
+            if !jump && !settling && compare && !std::mem::replace(&mut tamed, true) {
+                let clear = self.tamed(core, dt)?;
+                if clear < dt {
+                    dt = greater(clear, shortest);
+                    t1 = if dt < left { from + dt } else { end };
+                }
+            }
+            // The length that was asked for tells whether a shorter one exists. The step is as
+            // long as its times are apart, or the rates would be those of another one.
+            let asked = dt;
+            if self.draws {
+                dt = t1 - from;
+            }
+            let points_now = if jump || settling { 1 } else { points };
             let formula = self.formula(core.opt.method, dt, points_now);
+            // Where the past was only set aside, after refusals, the rates still are what they were.
+            let from_rates = self.draws && points_now < 2 && !jump && !settling && self.history.len() > 1;
             // The stages are shorter than the step, and are steps as well.
-            let room = 0.29 * dt >= shortest;
-            let two_stages = room && !jump && (core.opt.method == Integration::TrBdf2 || points_now < 2);
+            let room = dt >= STAGES * shortest;
+            let two_stages = room && !jump && !settling && !from_rates && (core.opt.method == Integration::TrBdf2 || points_now < 2);
+            let first = two_stages && points_now < 2;
+            self.shortest_first = first && dt < 1.01 * STAGES * shortest;
+            self.rates_from = match points_now {
+                _ if two_stages => f64::INFINITY,
+                1 => self.last,
+                _ => self.last.min(self.last_but_one),
+            };
             let order = if two_stages { 2 } else { formula.order };
             // Another state is another circuit, with other signs.
             let setting = Setting { points: points_now, compare: compare && !self.jumps, bend: self.bend };
+            let mut crossing = None;
+            self.bent = None;
             let attempt = if jump {
-                self.cross(core, t1, formula)?
+                let Some((attempt, done)) = self.jump(core, t1, dt, shortest, &mut quick)? else {
+                    h = quick.next;
+                    continue;
+                };
+                crossing = Some(done);
+                attempt
+            } else if settling {
+                // The devices stay as the jump has left them. If that is not for long, there is
+                // nothing that settles: a regulator rides on its threshold, say.
+                let usual = std::mem::replace(&mut self.hold, Hold::All);
+                if !self.calm_down(core, t1, dt, setting)? || self.values.new_memory != self.values.memory {
+                    core.stats.rejected += 1;
+                    (settling, self.hold) = (false, usual);
+                    continue;
+                }
+                Attempt::Done { error: 0.0, volts: 0.0 }
+            } else if from_rates {
+                self.from_rates(core, t1, dt, setting)?
             } else if two_stages {
-                self.two_stages(core, t1, dt, setting)?
+                let attempt = self.two_stages(core, t1, dt, setting)?;
+                if self.draws { self.draw_first(core, t1, dt, setting, 2.0 / (GAMMA * dt), attempt)? } else { attempt }
+            } else if self.draws && points_now > 1 {
+                self.drawn(core, t1, formula, setting)?
             } else {
+                self.is_drawn = false;
                 self.one_stage(core, t1, formula, setting)?
             };
             // The shortest one is tried before giving up. Close to the end it is all
             // that is left.
-            let shortest_yet = dt <= shortest * (1.0 + 1e-9) || left < 2.0 * shortest;
+            let shortest_yet = asked <= shortest * (1.0 + 1e-9) || left < 2.0 * last;
             if let Attempt::Diverged = attempt {
                 // Shorter ones may fail short of where a device has no value.
-                broken = core.eq.invalid(&self.values, true).filter(|_| finite(&self.x1)).or(broken);
+                broken = self.no_value(core, jump).or(broken);
             }
-            let shorter = match attempt {
-                Attempt::Done { error } if error <= REJECT || jump => {
-                    let change = self.change(core, t1, points_now, two_stages, jump, &mut search);
+            let mut shorter = match attempt {
+                Attempt::Done { error, .. } if error <= REJECT || jump => {
+                    let course = Course { points: points_now, two_stages, drawn: self.is_drawn && !jump, end: t1 };
+                    let change = self.change(core, course, jump || settling, &mut search);
                     if let Change::Again = change {
                         core.stats.rejected += 1;
                         continue;
                     }
                     let jumps = matches!(change, Change::Here);
-                    let limit = match core.opt.method {
+                    let most = match core.opt.method {
                         Integration::Gear2 => MAX_GROWTH_GEAR,
                         _ => MAX_GROWTH,
                     };
-                    let grow = growth(error, order).min(limit);
+                    let grow = growth(error, order).min(most);
                     // A step that others have cut short may be followed by a longer
                     // one. But not at a corner: what was right before it means
                     // nothing now.
@@ -705,40 +1072,52 @@ impl Stepper {
                     let base = if started || t1 < end || dt >= 0.9 * h { dt } else { h.max(dt) };
                     self.proposal = Some(Proposal {
                         time: t1,
-                        next_h: if jump || jumps { self.h } else { (base * grow).min(self.max_step) },
+                        next_h: if jump || jumps || settling { self.h } else { (base * grow).min(self.max_step) },
                         points: points_now,
                         two_stages,
+                        drawn: self.is_drawn && !jump,
+                        settles: settling,
                         still: false,
                         signs: self.signs_next.take(),
-                        corner: jump,
+                        crossing,
                         jumps,
+                        not_located: search.not_located.filter(|_| jumps),
+                        bent: self.bent.take(),
+                        refused: refused_by_volts,
                         start: started.then(|| {
-                            // One that was cut short for another reason tells nothing.
-                            let g = growth(error, order);
+                            // One that was cut short for another reason tells nothing. The
+                            // currents are such a reason: what settles within femtoseconds
+                            // after one corner has long settled in the first step after most.
+                            let g = growth(if self.is_drawn { self.first_volts } else { error }, order);
                             if g < MAX_GROWTH { dt * g } else { f64::INFINITY }
                         }),
-                        jumped: if jump { jumped(&core.eq, &core.opt, &self.size, self.history.newest(), &self.x1) } else { None },
                     });
                     return Ok(t1);
                 }
                 // Perhaps only because something jumped.
-                Attempt::Done { .. } | Attempt::Inaccurate { .. }
+                Attempt::Done { .. } | Attempt::Inaccurate { .. } | Attempt::Broken { .. }
                     if self.hold != Hold::All && core.eq.may_jump() && self.values.new_memory != self.values.memory =>
                 {
                     core.stats.rejected += 1;
                     self.hold = Hold::All;
                     continue;
                 }
-                Attempt::Done { error } | Attempt::Inaccurate { error } => {
+                Attempt::Done { error, .. } | Attempt::Inaccurate { error } | Attempt::Broken { error } => {
                     core.stats.rejected += 1;
                     refused += 1;
-                    search = Search::default();
+                    refused_by_volts |= match attempt {
+                        Attempt::Done { volts, .. } => volts > REJECT,
+                        Attempt::Broken { .. } => false,
+                        _ => true,
+                    };
+                    search.begin_again();
                     if refused == 2 {
                         // Something abrupt happened that nobody announced. The
                         // past says nothing about it, and compared with a long
                         // step before, a short one would pass with any error.
                         points = 1;
                     }
+                    let order = if let Attempt::Broken { .. } = attempt { 0 } else { order };
                     dt * growth(error, order).clamp(0.05, 0.7)
                 }
                 Attempt::Unstable => {
@@ -758,220 +1137,74 @@ impl Stepper {
                 }
                 Attempt::Diverged => {
                     core.stats.diverged += 1;
-                    search = Search::default();
-                    least = 0.125 * dt;
+                    search.begin_again();
+                    quick.next = greater(0.125 * dt, shortest);
                     dt / 8.0
                 }
             };
             self.retry = true;
+            if first {
+                let error = match attempt {
+                    Attempt::Done { error, volts } if volts <= REJECT => Some(error),
+                    _ => None,
+                };
+                // But none longer than what an oscillation that grows allows.
+                let most = left.min(self.max_first).min(self.held);
+                let next = by_amps.next(dt, error, shorter, most);
+                if by_amps.back.is_some() {
+                    // What grows is asked about anew.
+                    (h, tamed) = (next, !self.draws);
+                    continue;
+                }
+                shorter = next;
+            }
+            if shortest_yet && !jump && self.settled && !std::mem::replace(&mut as_long, true) {
+                // It has just settled after a jump, in a step longer than all of these. Shorter ones may
+                // drown in rounding: with a coupling of 1 the currents of two coils follow from nothing
+                // but capacitances, which a step of 1e-19 s does not feel beside the coils. So one as
+                // long as that comes before the next jump.
+                h = self.last;
+                continue;
+            }
             if shortest_yet && !jump {
                 // No step however short leads on from here. The circuit jumps.
                 self.fold = true;
                 self.hold = Hold::Switches;
-                least = across;
+                quick = self.quickness(shortest);
                 continue;
             }
             if shortest_yet {
                 return Err(self.stuck(&core.eq, &core.opt, broken));
             }
-            h = shorter;
-        }
-    }
-
-    /// One very short step across a point where some unknowns change in no time. The
-    /// circuit is followed to where it rests, see [`Follow`], and the solution there has to
-    /// pass the test that every point has to pass.
-    fn cross(&mut self, core: &mut Core, t1: f64, m: Formula) -> Result<Attempt, Error> {
-        debug_assert!(m.q0 == -m.alpha);
-        for (known, q0) in self.known.iter_mut().zip(&self.q0) {
-            *known = m.q0 * q0;
-        }
-        self.x1.copy_from_slice(self.history.newest());
-        self.predicted.copy_from_slice(&self.x1);
-        core.drive.at(t1, &mut self.drive);
-        let mut follow = self.follow.take().unwrap_or_else(|| Box::new(Follow::new(&core.eq)));
-        follow.values.memory.copy_from_slice(&self.values.memory);
-        let held = Held { time: t1, alpha: m.alpha, charge: &self.q0, drive: &self.drive, hold: self.hold };
-        let units = Units { size: &self.size, counts: &self.counts };
-        let end = follow.run(core, held, units, &mut self.x1);
-        self.follow = Some(follow);
-        match end? {
-            End::Rest => {}
-            End::Restless(u) => return Err(Error::NoRest { time: self.time, unknown: describe(&core.eq.sys, u) }),
-            End::Lost => return Ok(Attempt::Diverged),
-        }
-        let rest = self.x1.clone();
-        if let Some(failed) = self.newton(core, t1, m.alpha, true, None, false)?.failed() {
-            return Ok(failed);
-        }
-        if self.largest_of(&core.eq, &core.opt, |u| self.x1[u] - rest[u]) > JUMP {
-            return Ok(Attempt::Diverged);
-        }
-        self.finish(core, m.alpha);
-        Ok(Attempt::Done { error: 0.0 })
-    }
-
-    /// Find the state just after time 0, where the start was given and need not be one of
-    /// the circuit. What the sources demand they get, and charge moves in no time where
-    /// it must. After that the currents are those that flow with the charges held.
-    ///
-    /// Returns what has moved in no time: the charge through each branch, and the flux
-    /// (voltage times time) at each node.
-    pub fn begin(&mut self, core: &mut Core) -> Result<Vec<f64>, Error> {
-        let h = greater(ACROSS * self.max_step, 2.0 * self.instant(0.0));
-        let whole = self.formula(core.opt.method, h, 1);
-        let given = self.q0.clone();
-        self.arrive(core, 0.0, whole)?;
-        let (mut moved, far) = (self.x1.clone(), self.q1.clone());
-        // Twice as fast, what has jumped is the same, and half as much has flowed.
-        self.q0.copy_from_slice(&given);
-        let half = self.formula(core.opt.method, 0.5 * h, 1);
-        self.arrive(core, 0.0, half)?;
-        for (q0, (near, far)) in self.q0.iter_mut().zip(self.q1.iter().zip(&far)) {
-            *q0 = near + (near - far);
-        }
-        self.arrive(core, h, whole)?;
-        for (moved, x) in moved.iter_mut().zip(&self.x1) {
-            *moved = h * (*moved - x);
-        }
-        // Begin with less by what has flowed meanwhile, to end with the charges of time 0
-        // and the same currents.
-        for (q0, q) in self.q0.iter_mut().zip(&self.q1) {
-            *q0 += *q0 - q;
-        }
-        self.arrive(core, 0.0, whole)?;
-        self.rate0.copy_from_slice(&self.rate1);
-        self.keep_point();
-        core.drive.at(0.0, &mut self.drive0);
-        let known = self.reduced.matrix(&core.eq, &self.values, 100.0 / self.h, &mut self.solver.a, &mut core.pool)
-            && self.solver.factor(&self.reduced.pattern).is_ok();
-        self.signs = known.then(|| Reference { short: self.solver.signs().clone(), also: None });
-        // As in any other run, the first step begins with derivatives of its own.
-        (self.factored, self.slopes_id, self.kept_id) = (None, 0, 0);
-        (self.written, self.tried) = (false, false);
-        self.size.fill(0.0);
-        self.largest_node = 0.0;
-        self.measure(&core.eq, false);
-        Ok(moved)
-    }
-    /// Cross to time `t`, and again if that makes devices change their states, until
-    /// none does.
-    fn arrive(&mut self, core: &mut Core, t: f64, m: Formula) -> Result<(), Error> {
-        self.hold = Hold::Switches;
-        for _ in 0..CASCADE {
-            match self.cross(core, t, m)? {
-                Attempt::Done { .. } => {}
-                _ if self.hold != Hold::All && core.eq.may_jump() => {
-                    self.hold = Hold::All;
-                    continue;
-                }
-                _ => {
-                    let broken = core.eq.invalid(&self.values, true).filter(|_| finite(&self.x1));
-                    return Err(self.stuck(&core.eq, &core.opt, broken));
-                }
-            }
-            self.history.replace(0.0, &self.x1);
-            if self.values.new_memory == self.values.memory {
-                return Ok(());
-            }
-            std::mem::swap(&mut self.values.memory, &mut self.values.new_memory);
-        }
-        Err(self.restless(core))
-    }
-
-    /// Look for devices that would have to leave the state they are in within the step
-    /// just solved.
-    ///
-    /// Nobody can follow a jump, so it is taken apart. The step is solved as if every
-    /// device stayed in its state, which is a smooth problem, until it ends just after
-    /// the first moment at which one has to change. The change itself then takes one
-    /// very short step from there, and the waveforms start afresh. If that makes
-    /// another device change, another such step follows.
-    fn change(&mut self, core: &Core, t1: f64, points: usize, two_stages: bool, jump: bool, search: &mut Search) -> Change {
-        if self.values.new_memory == self.values.memory && search.beyond.is_none() {
-            return Change::None;
-        }
-        let (eq, opt) = (&core.eq, &core.opt);
-        let inner = |u: usize| two_stages.then_some((self.inner.time, self.inner.x[u]));
-        let at = |u: Unknown, t: f64| {
-            let u = u as usize;
-            self.history.interpolate(u, points, inner(u), (t1, self.x1[u]), t)
-        };
-        let memory = &self.values.memory;
-        let certain = self.hold == Hold::All || !eq.may_jump();
-        // A step may be wrong by as much as a jump that does not count.
-        let size = Unnoticed {
-            part: opt.trtol * opt.reltol,
-            largest: &self.size,
-            voltage: opt.vntol,
-            current: opt.abstol,
-            charge: opt.chgtol,
-        };
-        let first = eq.first_jump(&at, self.from(), t1, memory, (!certain).then_some(size));
-        // Unknowns move by this many tolerances between two times.
-        let moved = |from: f64, to: f64| {
-            largest(self.x1.len(), |u| {
-                let (a, b) = (at(u as Unknown, from), at(u as Unknown, to));
-                (b - a).abs() / (opt.reltol * greater(self.size[u], b.abs()) + eq.least[u])
-            })
-        };
-        let instant = self.instant(t1);
-        // Where one change calls for the next at once, as in a regulator without
-        // hysteresis, the ripple may be as large as the tolerance lets it.
-        let aim = if self.history.len() < 3 { 0.5 * LATE } else { AIM };
-        let margin = |factor: f64| {
-            let rate = moved(self.from(), t1) / (t1 - self.from());
-            (factor * aim / rate).min(0.05 * (t1 - self.from())).max(2.0 * instant)
-        };
-        match (first, search.beyond) {
-            (None, None) => Change::None,
-            (Some(_), _) if jump => Change::Here,
-            (Some(_), _) if !certain => {
-                self.hold = Hold::All;
-                Change::Again
-            }
-            (Some(t), _) => {
-                if t1 - t <= instant || moved(t, t1) <= LATE {
-                    return Change::Here;
-                }
-                search.tries += 1;
-                search.beyond = Some(t1);
-                search.aim = Some((t + margin(1.0)).min(0.5 * (t + t1)));
-                Change::Again
-            }
-            (None, Some(beyond)) if t1 >= beyond || search.tries >= SEARCHES => Change::None,
-            (None, Some(beyond)) => {
-                // Not quite there. Follow the curve beyond the end of the step.
-                search.tries += 1;
-                let middle = 0.5 * (t1 + beyond);
-                let next = eq.first_jump(&at, t1, beyond, memory, None);
-                let far = margin(4f64.powi(search.tries as i32));
-                search.aim = Some(next.map_or(middle, |t| (t + far).min(middle)).max(t1 + instant));
-                Change::Again
-            }
+            // Two stages are judged by their error, and a first step without them by how far anything
+            // moves in it. So they are tried as long as there is room.
+            h = if first && !self.shortest_first { greater(shorter, 1.001 * STAGES * shortest) } else { shorter };
         }
     }
 
     /// How far the next step may go before a source that contains the time does
     /// something that the ends of the step do not show.
-    ///
-    /// The trapezoidal rule puts a straight line between the ends. A sine wave
-    /// whose steps just meet the error limit, `h^3 w^3 / 12 = trtol reltol`,
-    /// leaves that line by `h^2 w^2 / 8`. The same part of the range is allowed
-    /// here, so waveforms that the error control follows anyway are not
-    /// affected.
     fn look_ahead(&mut self, core: &Core, dt: f64) -> f64 {
-        let part = sumac_num::math::exp(sumac_num::math::ln(12.0 * core.opt.trtol * core.opt.reltol) * (2.0 / 3.0)) / 8.0;
-        core.eq.look_ahead(self.history.newest(), self.from(), dt, part.min(0.1), &mut self.seen_next)
+        core.eq.look_ahead(self.history.newest(), self.from(), dt, self.unseen, &mut self.seen_next)
     }
 
     /// Make the proposed step part of the result. With `corner`, waveforms may
     /// change direction here for a reason this module does not know about.
     pub fn commit(&mut self, core: &mut Core, corner: bool) {
         let p = self.proposal.take().expect("no step is proposed");
+        self.is_held &= !p.still;
+        core.stats.limited_steps += u64::from(self.is_held);
         let dt = p.time - self.from();
+        let kink = self.draws && !p.still && p.is_kink(self.since);
+        self.since += 1;
+        if p.still {
+            self.repeat_row(core, p.time);
+        } else {
+            self.next_row(core, &p, kink);
+        }
         self.history.keep(p.points);
         self.pace_kept = self.pace;
+        self.factored_there = self.factored;
         self.written = false;
         self.tried = false;
         if p.still {
@@ -988,7 +1221,10 @@ impl Stepper {
         if p.signs.is_some() {
             self.signs = p.signs;
         }
-        if let Some(u) = p.jumped {
+        if std::mem::take(&mut self.asked) {
+            std::mem::swap(&mut self.growth, &mut self.growth_next);
+        }
+        if let Some(u) = p.crossing.and_then(|c| c.jumped) {
             core.stats.jumps += 1;
             if core.stats.jumps == 1 {
                 let (node, t) = (describe(&core.eq.sys, u), p.time);
@@ -997,6 +1233,17 @@ impl Stepper {
                 ));
             }
         }
+        core.tell_let_go(p.crossing.and_then(|c| c.let_go), p.time);
+        if let Some(by) = p.not_located.or(p.crossing.and_then(|c| c.late)) {
+            core.stats.events_not_located += 1;
+            if core.stats.events_not_located == 1 {
+                let (device, t) = (core.eq.changing(&self.values).unwrap_or("a device"), p.time);
+                core.warnings.push(format!(
+                    "the moment at which {device} changes, t = {t:e} s, was found to {by:.2} tolerances only (further ones are counted, not reported)"
+                ));
+            }
+        }
+        self.look_back(core, p.bent, p.refused, dt);
         if let Some(h) = p.start {
             self.starts.rotate_right(1);
             self.starts[0] = h;
@@ -1005,6 +1252,16 @@ impl Stepper {
             std::mem::swap(&mut self.seen, &mut self.seen_next);
         }
         self.keep_point();
+        if !p.settles {
+            self.remember_departure(p.crossing);
+        }
+        self.slopes_known = p.drawn;
+        if p.drawn {
+            core.stats.drawn += 1;
+            let d = self.drawing.as_mut().expect("in place between the steps");
+            std::mem::swap(&mut self.slope0, &mut d.slope);
+        }
+        self.breaks.commit(dt);
         // Of the three last charges, the oldest makes room.
         std::mem::swap(&mut self.q_older, &mut self.q_before);
         std::mem::swap(&mut self.q_before, &mut self.q0);
@@ -1018,12 +1275,16 @@ impl Stepper {
         std::mem::swap(&mut self.rate_older, &mut self.rate_before);
         std::mem::swap(&mut self.rate_before, &mut self.rate0);
         std::mem::swap(&mut self.rate0, &mut self.rate1);
+        self.remember_change();
         std::mem::swap(&mut self.values.memory, &mut self.values.new_memory);
-        self.measure(&core.eq, p.corner);
+        let crossed = p.crossing.is_some();
+        self.measure(&core.eq, crossed || p.settles);
         let limit = core.eq.step_limit(&self.x1, self.history.newest(), dt, &self.values.memory);
         // Compared with the last step, not with the last point kept: of a series of
         // short steps only the first counts for nothing.
-        if self.history.len() > 1 && dt < CLOSE * self.last {
+        if p.settles {
+            self.history.replace(p.time, &self.x1);
+        } else if self.history.len() > 1 && dt < CLOSE * self.last {
             self.history.replace(p.time, &self.x1);
             self.row = 0;
             std::mem::swap(&mut self.q_before, &mut self.q_older);
@@ -1041,15 +1302,19 @@ impl Stepper {
                 std::mem::swap(&mut self.rate_before, &mut self.inner.rate);
             }
             self.history.push(p.time, &self.x1);
-            if p.points == 1 && !p.two_stages {
+            if p.points == 1 && !p.two_stages && !p.drawn {
                 // Backward Euler has one rate for all of the step. The one before
                 // it is from the other side of a corner.
                 self.rate_before.copy_from_slice(&self.rate0);
             }
         }
+        // The inner point of two stages has rates as well.
+        self.last_but_one = if p.two_stages { GAMMA * dt } else { self.last };
+        self.count_from_here(core);
         self.last = dt;
-        self.across = p.corner;
-        if self.row >= 4 && self.history.len() == 3 && self.rings(core) {
+        self.across = crossed;
+        self.settled = p.settles;
+        if self.row >= 4 && self.history.len() == 3 && !self.draws && self.rings(core) {
             self.calm_rates();
             self.row = 1;
         }
@@ -1059,10 +1324,46 @@ impl Stepper {
         self.h = p.next_h.min(limit.max(self.instant(p.time)));
         core.stats.accepted += 1;
         let passed = std::mem::take(&mut self.passed);
-        if corner || passed || p.corner || p.jumps || self.at_corner() {
+        if corner || passed || crossed || p.jumps || self.at_corner() {
             // One a little later in the same instant is still to be crossed.
             self.passed = self.at_corner() && self.corner > self.time;
             self.restart(&core.drive);
+        } else if kink {
+            core.stats.kinks += 1;
+            let h = self.h;
+            self.restart(&core.drive);
+            self.h = h.min(self.corner - self.time);
+        }
+    }
+
+    /// The next step counts charges from the point just committed: see [`Equations::count_from`].
+    fn count_from_here(&mut self, core: &mut Core) {
+        let mut kept = vec![&mut self.q0[..], &mut self.q_before, &mut self.q_older, &mut self.charge_there];
+        kept.extend(self.departure.as_mut().map(|d| &mut d.q0[..]));
+        core.eq.count_from(&self.x1, &self.values.q, &mut kept);
+    }
+
+    /// Whether the first step after a corner was too long to show what the corner has set in
+    /// motion: the waveforms were bent, which the corner itself explains, but one of the
+    /// next steps has to be much shorter.
+    fn look_back(&mut self, core: &mut Core, bent: Option<Unknown>, refused: bool, dt: f64) {
+        if let Some(node) = bent {
+            self.blind = Some(Blind { from: self.from(), length: dt, node, left: BLIND_FOR });
+            return;
+        }
+        let Some(blind) = &mut self.blind else { return };
+        blind.left -= 1;
+        if refused && BLIND * dt < blind.length {
+            core.stats.blind_first_steps += 1;
+            if core.stats.blind_first_steps == 1 {
+                let (node, t, h) = (describe(&core.eq.sys, blind.node), blind.from, blind.length);
+                core.warnings.push(format!(
+                    "after the corner at t = {t:e} s the first step of {h:e} s may have passed over something faster at {node} (further ones are counted, not reported)"
+                ));
+            }
+            self.blind = None;
+        } else if blind.left == 0 {
+            self.blind = None;
         }
     }
 
@@ -1119,6 +1420,15 @@ impl Stepper {
                 self.size[u] = self.size[u].max(largest_node);
             }
         }
+        self.measure_coils(None);
+    }
+    /// The least size of the current of a coil that is coupled to others: see [`SHARED`]. `given`: what
+    /// flows, if that has no size yet.
+    fn measure_coils(&mut self, given: Option<&[f64]>) {
+        for &(u, other, part) in &self.coupled {
+            let there = given.map_or(self.size[other], |x| x[other].abs());
+            self.size[u] = greater(self.size[u], part * there);
+        }
     }
 
     fn at_corner(&self) -> bool {
@@ -1130,13 +1440,20 @@ impl Stepper {
         self.proposal = None;
         // Several calls at one time are one corner.
         let again = self.history.len() < 2;
-        self.row = 0;
+        (self.row, self.since, self.settled) = (0, 0, false);
         self.history.keep(1);
         let instant = self.instant(self.time);
         self.corner = drive.next_corner(self.time, instant);
+        self.breaks.reach = self.h.min(self.corner - self.time);
         let part = if again { 0.3 } else { 1.0 };
         let usual = self.starts.iter().fold(f64::INFINITY, |a, &b| a.min(b));
-        self.h = self.h.min(usual).min(part * (self.corner - self.time)).max(10.0 * instant);
+        self.h = self.h.min(usual).min(part * (self.corner - self.time)).max(self.fewest * instant);
+    }
+
+    /// The longest step was not given but follows from the interval between points: it is for the eye,
+    /// and a first step may be longer where a shorter one is wrong.
+    pub fn may_be_longer(&mut self) {
+        self.max_first = f64::INFINITY;
     }
 
     fn formula(&self, method: Integration, h: f64, points: usize) -> Formula {
@@ -1173,7 +1490,8 @@ impl Stepper {
         }
         self.history.predict(s.points - 1, t1, &mut self.predicted);
         self.x1.copy_from_slice(&self.predicted);
-        let r = self.newton(core, t1, m.alpha, true, Some(if s.points > 1 { MISSED } else { 0.0 }), s.compare)?;
+        let part = self.part_missed();
+        let r = self.newton(core, t1, m.alpha, true, Some(if s.points > 1 { part } else { 0.0 }), s.compare)?;
         if let Some(failed) = r.failed() {
             return Ok(failed);
         }
@@ -1181,7 +1499,7 @@ impl Stepper {
         if s.points > 1 {
             // What the formula leaves out, as a current, passed through the
             // circuit: a charge that follows q'' ' is off by `own` times that.
-            let miss = self.miss(&core.eq, &core.opt) * MISSED;
+            let miss = self.miss(&core.eq, &core.opt, part) * part;
             if miss > REJECT {
                 return Ok(Attempt::Inaccurate { error: miss });
             }
@@ -1193,15 +1511,16 @@ impl Stepper {
                 *r = scale * ((now[u] - before[u]) / h - (before[u] - older[u]) / h1);
             }
             self.residual[0] = 0.0;
-            return Ok(match self.judge_estimate(core, h, false)? {
-                Attempt::Done { error } => Attempt::Done { error: error.max(miss) },
-                other => other,
-            });
+            if self.draws {
+                // Judged when it is drawn.
+                return Ok(if self.back(core, Of::Estimate) { Attempt::Done { error: miss, volts: miss } } else { Attempt::Diverged });
+            }
+            return Ok(self.judge_estimate(core, h, false)?.at_least(miss));
         }
         // A first step with no room for two stages is a few instants long. A node that
         // is somewhere else after it has jumped, and without a charge there nothing below
         // would tell. Where a jump ends is not for Newton's method to say: `cross` does.
-        let bend = self.miss(&core.eq, &core.opt) * MISSED;
+        let bend = self.miss(&core.eq, &core.opt, MISSED) * MISSED;
         if bend > REJECT {
             return Ok(Attempt::Inaccurate { error: bend });
         }
@@ -1251,6 +1570,7 @@ impl Stepper {
         }
         self.finish(core, alpha);
         self.inner.x.copy_from_slice(&self.x1);
+        self.inner.rest.copy_from_slice(&self.dx);
         std::mem::swap(&mut self.inner.q, &mut self.q1);
         std::mem::swap(&mut self.inner.rate, &mut self.rate1);
 
@@ -1288,577 +1608,44 @@ impl Stepper {
         let judged = self.judge_estimate(core, h, start);
         let floor = std::mem::take(&mut self.floor);
         let judged = judged?;
-        if let (true, Attempt::Done { error }) = (start, &judged) {
+        if let (true, Attempt::Done { error, .. }) = (start, &judged) {
             // Voltages that just follow the sources have no error, whatever the
             // step. But others look at what happens between its ends.
             // Unless they jumped at the start: that bend does not go away with a
             // shorter step. Nor does one within an instant, for lack of a shorter step.
             let shorter = h >= 2.0 * self.instant(t1);
             self.floor = floor;
-            let bend = self.miss(&core.eq, &core.opt) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g);
+            let bend = self.miss(&core.eq, &core.opt, MISSED) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g);
             // After a jump the current is its average over the jump. A line no longer
             // than that one tells no more wrong about the charge than it did.
-            let amps = if self.across && shorter && h > self.last {
-                AMPS_AFTER_JUMP * self.amps(core, |u| self.x1[u] - self.predicted[u]) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g)
+            let amps = if self.across && shorter && h > self.last && !self.draws {
+                AMPS_AFTER_JUMP * self.amps(core, None, |u| self.x1[u] - self.predicted[u]) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g)
             } else {
                 0.0
             };
             self.floor = 0.0;
-            let jumped = s.bend.is_some_and(|(longer, more)| bend > more * (h / longer).sqrt());
+            // Where the past was only set aside, after refusals, nothing jumps at the start, and
+            // what has jumped and settled does not do it again.
+            let corner = self.history.len() < 2 && !self.settled || !self.draws;
+            let jumped = corner && s.bend.is_some_and(|(longer, more)| bend > more * (h / longer).sqrt());
             self.bend = Some((h, bend));
-            let error = (*error * CAUTION_FIRST).max(amps);
-            return Ok(Attempt::Done { error: if jumped || !shorter { error } else { error.max(bend) } });
+            let volts = *error * CAUTION_FIRST;
+            let judged = Attempt::Done { error: volts.max(amps), volts };
+            if !jumped && shorter {
+                return Ok(judged.at_least(bend));
+            }
+            if jumped && bend > REJECT && h > SEEN * self.long {
+                let (node, by) = self.least_expected(core, core.eq.sys.n_nodes());
+                self.bent = (by > BENT).then_some(node);
+            }
+            return Ok(judged);
         }
         // The estimate knows nothing of a source without memory.
         self.history.predict(s.points - 1, t1, &mut self.predicted);
-        let miss = self.miss(&core.eq, &core.opt) * MISSED;
-        Ok(match judged {
-            Attempt::Done { error } => Attempt::Done { error: error.max(miss) },
-            other => other,
-        })
+        let miss = self.miss(&core.eq, &core.opt, MISSED) * MISSED;
+        Ok(judged.at_least(miss))
     }
 
-    /// Solve the equations at time `t`, starting from the guess in `x1`; `known`
-    /// is set. Without `fresh`, the matrix factored last will do at first.
-    ///
-    /// With `part`, `x1` is the prediction of a whole step and that part of the
-    /// distance to the solution is the step's error, which the first correction
-    /// already tells roughly.
-    fn newton(
-        &mut self,
-        core: &mut Core,
-        t: f64,
-        alpha: f64,
-        fresh: bool,
-        part: Option<f64>,
-        compare: bool,
-    ) -> Result<Newton, Error> {
-        // Extrapolation can leave the range of numbers.
-        if !finite(&self.x1) {
-            return Ok(Newton::Failed);
-        }
-        core.drive.at(t, &mut self.drive);
-        let linear = core.eq.sys.batches.is_empty();
-        let settled = settled(&core.opt);
-        // Derivatives of the step before will do if they did well there.
-        let whole = part.is_some();
-        // Where every voltage is still within a small part of the thermal voltage
-        // of where the derivatives were taken, they are as good as new. Those of
-        // the start are not used, whatever a discarded proposal has done since.
-        let n = self.x1.len();
-        let (x1, at, volts) = (&self.x1[..n], &self.slopes_at[..n], &self.volts[..n]);
-        let same = whole && fresh && self.slopes_id > 0 && largest(n, |u| (x1[u] - at[u]).abs() * volts[u]) <= SAME;
-        let old = same || whole && fresh && self.pace.known && self.pace.wait == 0
-            && DRIFT * self.pace.ratio <= STALE
-            && (DRIFT * self.pace.ratio).powi(2) * self.pace.first <= settled;
-        let fresh = fresh && !old;
-        let before = self.pace;
-        if whole {
-            self.pace.wait = self.pace.wait.saturating_sub(1);
-            self.pace.known = false;
-        }
-        let mut first = 0.0;
-        if old && !self.factor(core, alpha)? {
-            return Ok(Newton::Failed);
-        }
-        let mut full = fresh;
-        let mut last = f64::INFINITY;
-        self.ahead.length_next = 0.0;
-        let ahead = old && part.is_some_and(|p| p > 0.0);
-        let mut moved = 0.0;
-        if ahead {
-            if !self.look_from_committed(core, t, alpha) {
-                return Ok(Newton::Failed);
-            }
-            moved = self.largest_update(&core.eq, &core.opt);
-        }
-        // A shorter step brings the solution closer to the guess, except where
-        // everything has to find its place first.
-        let most = core.opt.itl4.max(2) * if self.history.len() < 2 { 5 } else { 1 } + 4;
-        // Error of a step that is given up unless a careful look finds a solution.
-        let mut hopeless = None;
-        let mut solved = false;
-        for k in 0..most {
-            core.cancel.check()?;
-            let limiting = if k == 0 && full { Limiting::Adopt } else { Limiting::On };
-            let limited = self.evaluate(core, t, alpha, full, limiting);
-            if limited && !full {
-                // A switch is thrown: these are not the values at `x1`.
-                full = true;
-                last = f64::INFINITY;
-                continue;
-            }
-            if full && !self.factor(core, alpha)? || !self.back(core, Of::Residual) {
-                break;
-            }
-            let Core { eq, opt, .. } = core;
-            if linear {
-                // The solution of linear equations needs no second look.
-                for (x, dx) in self.x1.iter_mut().zip(&self.dx) {
-                    *x += dx;
-                }
-                if !finite(&self.x1) {
-                    return Ok(Newton::Failed);
-                }
-                self.residual.fill(0.0);
-                solved = true;
-                break;
-            }
-            let update = self.largest_update(eq, opt);
-            // By how much the next correction will be smaller than this one.
-            let ratio = if last.is_finite() { (update / last).min(1.0) } else { 1.0 };
-            if k == 0 {
-                first = update;
-            } else if k == 1 && whole && last.is_finite() {
-                self.pace = Pace { first, ratio, known: true, ..self.pace };
-            }
-            if old && !same && k == 2 {
-                self.pace.wait = PATIENCE;
-            }
-            // The size of a correction means something only if the derivatives
-            // behind it do: they are new, or have just predicted one well.
-            // Where neither holds, only a leftover next to nothing will do.
-            // How far the devices were from the straight lines, compared with how far
-            // the unknowns have moved: that tells about the derivatives as well.
-            let turned = if ahead && k == 0 && !limited { self.largest_bend(eq, opt) / moved } else { 1.0 };
-            let strict = if full || ratio.min(turned) <= PREDICTED { 1.0 } else if k == 0 { AT_REST } else { 0.0 };
-            solved = !limited && strict > 0.0 && update <= settled && self.balances(core, alpha, full, strict);
-            if solved && !core.eq.absorbs_nothing() {
-                // A source's current has no such margin as the voltages: derivatives that
-                // are not quite right leave less room for the correction they ask for.
-                let doubt = if full {
-                    0.0
-                } else if ahead && k == 0 {
-                    self.doubt(&core.eq, &core.opt, update)
-                } else {
-                    ratio
-                };
-                solved = self.sources_settled(core, alpha, greater(1.0 - doubt, AT_REST));
-            }
-            if solved {
-                if whole && k == 0 {
-                    // What was seen last goes on being believed.
-                    self.pace.known = before.known;
-                    self.pace.ratio = before.ratio;
-                    self.pace.first = update;
-                }
-                break;
-            }
-            let grows = !limited && update > last.max(settled);
-            // Far up a wall, a correction may be any number. It tells nothing about
-            // the step, only about the point the prediction happened to hit.
-            let wild = whole && k == 0 && !limited && update * core.opt.reltol > WILD;
-            if grows && !wild {
-                break;
-            }
-            for (x, dx) in self.x1.iter_mut().zip(&self.dx) {
-                *x += dx;
-            }
-            if !finite(&self.x1) {
-                break;
-            }
-            let Core { eq, opt, .. } = core;
-            if let (0, false, Some(part)) = (k, limited, part) {
-                let error = self.miss(eq, opt) * part;
-                if wild {
-                    hopeless = (error > REJECT).then_some(error);
-                    break;
-                }
-                if error > REJECT {
-                    return Ok(Newton::Hopeless { error });
-                }
-            }
-            // Old derivatives do not lead far.
-            let far = (k > 0 || !fresh) && update * opt.reltol > FAR;
-            full = limited || far || (k > 0 && ratio > SLOW);
-            if k == 0 && whole && !full && !old && self.pace.first > 0.0 {
-                let r = (self.pace.ratio * update / self.pace.first).min(1.0);
-                full = r * update > HURRY * settled;
-            }
-            last = if limited { f64::INFINITY } else { update };
-        }
-        if !solved && !linear {
-            if self.retry || self.pace.futile == 0 {
-                solved = self.careful(core, t, alpha, whole || self.first_stage)?;
-                self.pace.futile = if solved { 0 } else { FUTILE };
-            } else {
-                self.pace.futile -= 1;
-            }
-        }
-        if solved && ahead {
-            let from = self.history.newest();
-            // Up to the solution, although `x1` stays a last correction short of it.
-            let rest = if linear { 0.0 } else { 1.0 };
-            let points = self.x1.iter().zip(&self.dx).zip(from).zip(&self.ahead.straight);
-            for (c, (((x, dx), x0), d)) in self.ahead.curve_next.iter_mut().zip(points) {
-                *c = x + rest * dx - x0 - d;
-            }
-            self.ahead.length_next = t - self.from();
-        }
-        if !solved {
-            return Ok(hopeless.map_or(Newton::Failed, |error| Newton::Hopeless { error }));
-        }
-        // Judged where the solution is accepted: on the way there Newton's
-        // method may pass through regions that have nothing to do with it.
-        let reference = if compare { self.signs.take() } else { None };
-        let checked = self.check_signs(core, alpha, reference.as_ref());
-        if compare {
-            self.signs = reference;
-        }
-        match checked? {
-            Signed::AsBefore => self.signs_next = None,
-            Signed::Anew(signs) => self.signs_next = Some(signs),
-            Signed::Wrong => return Ok(Newton::Unstable),
-        }
-        Ok(Newton::Solved)
-    }
-
-    /// Guess the solution at `t` with the matrix factored last. The prediction from the
-    /// waveforms has to be evaluated to be of any use. At the committed point the
-    /// currents are known, so there Newton's first correction costs no evaluation. It
-    /// ignores the curvature of the devices, but that changes little from step to step:
-    /// what it did in the last one, in proportion to the square of the step, is added.
-    /// Where devices bend smoothly, the first evaluation then finds the solution.
-    ///
-    /// The straight lines know nothing of a device that contains the time, whose own
-    /// changes are much larger. There the trend of the last two steps is continued.
-    /// Elsewhere that amplifies noise: 2 % more work for the benchmark.
-    fn look_from_committed(&mut self, core: &mut Core, t: f64, alpha: f64) -> bool {
-        let n = self.x1.len();
-        // Slices of one length spare a check at every access. In small circuits it shows.
-        let (now, before) = (&self.drive[..n], &self.drive0[..n]);
-        let (current, q, known) = (&self.current_there[..n], &self.charge_there[..n], &self.known[..n]);
-        for (u, r) in self.residual[..n].iter_mut().enumerate() {
-            *r = now[u] - before[u] + current[u] + alpha * q[u] + known[u];
-        }
-        self.residual[0] = 0.0;
-        if !self.back(core, Of::Residual) {
-            return false;
-        }
-        let a = &mut self.ahead;
-        a.straight.copy_from_slice(&self.dx);
-        let h = t - self.history.time(0);
-        let square = |length: f64| if length > 0.0 { (h / length) * (h / length) } else { 0.0 };
-        let trend = if self.acts_by_itself && a.length > 0.0 && a.length_older > 0.0 {
-            (h + a.length) / (a.length + a.length_older)
-        } else {
-            0.0
-        };
-        let (last, older) = ((1.0 + trend) * square(a.length), trend * square(a.length_older));
-        let (from, curve, curve_older) = (&self.history.newest()[..n], &a.curve[..n], &a.curve_older[..n]);
-        let (next, dx, x1) = (&mut a.curve_next[..n], &mut self.dx[..n], &mut self.x1[..n]);
-        for u in 0..n {
-            next[u] = last * curve[u] - older * curve_older[u];
-            dx[u] += next[u];
-            x1[u] = from[u] + dx[u];
-        }
-        true
-    }
-
-    /// Evaluate all devices at `x1`, with their derivatives if `full`, and sum up
-    /// what is left over at each node. Returns whether the values belong to
-    /// another point, because a device limited its voltages or was switched.
-    fn evaluate(&mut self, core: &mut Core, t: f64, alpha: f64, full: bool, limiting: Limiting) -> bool {
-        let Core { eq, opt, pool, stats, .. } = core;
-        let mode = Mode { time: t, charges: true, derivatives: full, sums: false, limiting, hold: self.hold, gmin: opt.gmin };
-        if full && !std::mem::replace(&mut self.written, true) {
-            std::mem::swap(&mut self.values.slopes, &mut self.slopes_kept);
-            std::mem::swap(&mut self.slopes_id, &mut self.kept_id);
-            std::mem::swap(&mut self.slopes_at, &mut self.kept_at);
-        }
-        if full {
-            self.last_id += 1;
-            self.slopes_id = self.last_id;
-            self.slopes_at.copy_from_slice(&self.x1);
-        }
-        self.moved = false;
-        let flags = eq.eval(&self.x1, &self.drive, mode, &mut self.values, pool);
-        if full {
-            stats.evaluations += 1;
-        } else {
-            stats.checks += 1;
-        }
-        let v = &self.values;
-        let terms = v.current.iter().zip(&v.charge).zip(&self.known);
-        for (r, ((i, q), known)) in self.residual.iter_mut().zip(terms) {
-            *r = i + alpha * q + known;
-        }
-        self.residual[0] = 0.0;
-        flags.limited
-    }
-
-    /// Whether the devices balance at `x1`, where they have just been evaluated,
-    /// to that part of the tolerance. `fresh`: with their derivatives.
-    fn balances(&self, core: &Core, alpha: f64, fresh: bool, part: f64) -> bool {
-        let reltol = core.opt.reltol;
-        let step = Step { alpha, known: &self.known, leftover: part * (LEFTOVER * reltol).min(0.05).max(reltol) };
-        core.eq.balances(&self.x1, &self.drive, &self.values, &self.residual, Some(step), fresh, part * reltol, |_| false)
-    }
-    /// The same for the currents of sources, which have no part in the size of a
-    /// correction. See [`Equations::sources_settled`].
-    fn sources_settled(&mut self, core: &mut Core, alpha: f64, part: f64) -> bool {
-        self.move_charges(core, alpha);
-        self.scratch.copy_from_slice(&self.left);
-        let step = Step { alpha, known: &self.known, leftover: part * core.opt.reltol };
-        core.eq.sources_settled(&self.x1, &self.dx, &self.drive, &self.values, &mut self.scratch, step)
-    }
-    /// The charges at the solution that the last correction leads to, and what is left over
-    /// at each node with them. A source that holds a node takes that up: 1 nV that a node is
-    /// behind its source is 0.1 mA into 1 nF in a step of 1e-14 s.
-    fn move_charges(&mut self, core: &mut Core, alpha: f64) {
-        if std::mem::replace(&mut self.moved, true) {
-            return;
-        }
-        core.eq.charges_after(&mut self.values, &self.dx, &mut self.q1, &mut core.pool);
-        let terms = self.residual.iter().zip(&self.q1).zip(&self.values.charge);
-        for (left, ((r, q), at)) in self.left.iter_mut().zip(terms) {
-            *left = r + alpha * (q - at);
-        }
-    }
-
-    /// Newton's method from the last known point instead of the prediction, with
-    /// steps short enough that each one helps.
-    ///
-    /// On a steep exponential a full step ends far up the wall, where the
-    /// derivatives lead back by one e-fold at a time. What tells is the correction
-    /// that the *same* derivatives ask for after the step: if it is not smaller
-    /// than the one before, the step was too long (the natural monotonicity test,
-    /// P. Deuflhard, Newton Methods for Nonlinear Problems, section 3.3). That
-    /// needs values only, no scale for currents, and no knowledge of the devices.
-    fn careful(&mut self, core: &mut Core, t: f64, alpha: f64, from_committed: bool) -> Result<bool, Error> {
-        let settled = settled(&core.opt);
-        if from_committed {
-            self.x1.copy_from_slice(self.history.newest());
-        } else {
-            self.x1.copy_from_slice(&self.inner.x);
-        }
-        let n = self.x1.len();
-        // The scale stays the same throughout, or progress could not be told.
-        let scale: Vec<f64> = (0..n)
-            .map(|u| self.counts[u] / (core.opt.reltol * self.x1[u].abs().max(REACHED * self.size[u]) + core.eq.least[u]))
-            .collect();
-        let norm = |d: &[f64]| d.iter().zip(&scale).map(|(d, s)| d.abs() * s).fold(0.0, |a, b| if b > a || b.is_nan() { b } else { a });
-        let mut length = 1.0f64;
-        let mut work = 0;
-        let mut have = false;
-        let mut start = vec![0.0; n];
-        let mut step = vec![0.0; n];
-        let mut size = 0.0;
-        let mut best = f64::INFINITY;
-        while work < MOST_CAREFUL {
-            core.cancel.check()?;
-            if !have {
-                work += 1;
-                let limited = self.evaluate(core, t, alpha, true, Limiting::Adopt);
-                if !self.factor(core, alpha)? || !self.back(core, Of::Residual) {
-                    return Ok(false);
-                }
-                size = norm(&self.dx);
-                if length < 0.2 && size > RECEDING * best {
-                    return Ok(false);
-                }
-                best = best.min(size);
-                if !limited && self.largest_update(&core.eq, &core.opt) <= settled && self.balances(core, alpha, true, 1.0) {
-                    return Ok(true);
-                }
-            }
-            start.copy_from_slice(&self.x1);
-            step.copy_from_slice(&self.dx);
-            length = (4.0 * length).min(1.0);
-            loop {
-                for ((x, a), d) in self.x1.iter_mut().zip(&start).zip(&step) {
-                    *x = a + length * d;
-                }
-                if length < SHORTEST || work >= MOST_CAREFUL {
-                    return Ok(false);
-                }
-                core.cancel.check()?;
-                work += 1;
-                let limited = self.evaluate(core, t, alpha, false, Limiting::On);
-                if limited {
-                    // A switch is thrown: another circuit from here on.
-                    have = false;
-                    break;
-                }
-                let ok = self.back(core, Of::Residual);
-                let now = norm(&self.dx);
-                if ok && now <= (1.0 - 0.25 * length) * size {
-                    // Good derivatives go on being used.
-                    have = now <= SLOW * size;
-                    if have {
-                        size = now;
-                        if self.largest_update(&core.eq, &core.opt) <= settled && self.balances(core, alpha, false, 1.0) {
-                            return Ok(true);
-                        }
-                    }
-                    break;
-                }
-                length *= if ok && now.is_finite() { 0.5 } else { 0.1 };
-            }
-        }
-        Ok(false)
-    }
-
-    /// Compare the signs of the pivots with those for short steps.
-    fn check_signs(
-        &mut self,
-        core: &mut Core,
-        alpha: f64,
-        reference: Option<&Reference>,
-    ) -> Result<Signed, Error> {
-        let now = self.solver.signs();
-        if reference.is_some_and(|r| *now == r.short || r.also.as_ref() == Some(now)) {
-            return Ok(Signed::AsBefore);
-        }
-        let now = now.clone();
-        let Some(r) = reference else { return Ok(Signed::Anew(Reference { short: now, also: None })) };
-        if now.determinant_is_negative() != r.short.determinant_is_negative() {
-            return Ok(Signed::Wrong);
-        }
-        if !now.comparable(&r.short) {
-            return Ok(Signed::Anew(Reference { short: now, also: None }));
-        }
-        // An even number of pivots have changed. Look at shorter and shorter steps
-        // with the present derivatives until the signs are the old ones, or no
-        // mode can possibly be so fast.
-        let sizes = self.solver.pivot_sizes();
-        let (mut top, mut short) = (alpha, now.clone());
-        for _ in 0..4 {
-            top *= 4.0;
-            if !self.factor(core, top)? || !now.comparable(self.solver.signs()) {
-                return Ok(Signed::Wrong);
-            }
-            short = self.solver.signs().clone();
-            if short == r.short {
-                break;
-            }
-        }
-        // Then find where in between each pivot changed. A mode takes one through
-        // zero. If another goes through infinity there, no mode is involved.
-        let sizes: Vec<f64> = sizes.iter().zip(self.solver.pivot_sizes()).map(|(a, b)| a * b).collect();
-        let mut modes = 0;
-        let mut open = vec![((alpha, now.clone()), (top, short.clone()))];
-        while let Some((low, high)) = open.pop() {
-            if low.1 == high.1 {
-                continue;
-            }
-            let middle = (low.0 * high.0).sqrt();
-            if !self.factor(core, middle)? || !now.comparable(self.solver.signs()) {
-                return Ok(Signed::Wrong);
-            }
-            if high.0 > 1.02 * low.0 {
-                let middle = (middle, self.solver.signs().clone());
-                open.extend([(low, middle.clone()), (middle, high)]);
-                continue;
-            }
-            let here = self.solver.pivot_sizes();
-            modes += low.1.differences(&high.1).map(|k| if here[k] * here[k] < sizes[k] { 1 } else { -1 }).sum::<i32>();
-        }
-        // The caller needs the factors for this step.
-        if modes != 0 || !self.factor(core, alpha)? || self.solver.signs() != &now {
-            return Ok(Signed::Wrong);
-        }
-        Ok(Signed::Anew(Reference { short, also: Some(now) }))
-    }
-
-    /// Factor the matrix with the derivatives at hand. Returns false if it is
-    /// singular.
-    fn factor(&mut self, core: &mut Core, alpha: f64) -> Result<bool, Error> {
-        if self.factored == Some((self.slopes_id, alpha)) {
-            return Ok(true);
-        }
-        self.factored = None;
-        let Core { eq, pool, .. } = core;
-        if !self.reduced.matrix(eq, &self.values, alpha, &mut self.solver.a, pool) {
-            return Ok(false);
-        }
-        match self.solver.factor(&self.reduced.pattern) {
-            Ok(()) => {
-                self.factored = Some((self.slopes_id, alpha));
-                Ok(true)
-            }
-            // A shorter step makes the matrix better conditioned.
-            Err(LuError::Singular { .. } | LuError::NotFinite { .. }) => Ok(false),
-            Err(e) => Err(explain(&eq.sys, |k| self.reduced.unknown[k as usize], e)),
-        }
-    }
-
-    /// Solve with the last factors. Returns false if there is no finite result.
-    fn back(&mut self, core: &mut Core, of: Of) -> bool {
-        let Core { eq, pool, stats, .. } = core;
-        self.reduced.reduce(eq, &self.residual, &mut self.rhs, pool);
-        if self.solver.solve(&mut self.rhs, stats).is_err() {
-            return false;
-        }
-        let out = match of {
-            Of::Residual => &mut self.dx,
-            Of::Estimate => &mut self.estimate,
-        };
-        self.reduced.expand(eq, &self.rhs, out, pool);
-        out.iter_mut().for_each(|d| *d = -*d);
-        finite(out)
-    }
-
-    /// Charges and their rates at the final solution. The currents balance there
-    /// within the tolerance only. Moving the charges by what the last correction
-    /// asks for, though not the voltages, makes up for the rest, so no charge is
-    /// lost however many steps are taken. That holds for the correction as a whole. A
-    /// limit at each node, however well meant, gives the plates of a capacitor
-    /// different charges, and the next short step has to drive the difference
-    /// through whatever is in series.
-    fn finish(&mut self, core: &mut Core, alpha: f64) {
-        self.move_charges(core, alpha);
-        if core.eq.sys.batches.is_empty() {
-            // The solution of linear equations is exact, and `x1` is there already.
-            self.left.fill(0.0);
-            self.values.charge.copy_from_slice(&self.q1);
-        } else {
-            core.eq.absorb(&mut self.x1, &mut self.left);
-        }
-        for ((rate, q), known) in self.rate1.iter_mut().zip(&self.q1).zip(&self.known) {
-            *rate = alpha * q + known;
-        }
-    }
-
-    /// Remember what the devices do at the point that is committed.
-    fn keep_point(&mut self) {
-        for (current, (left, rate)) in self.current_there.iter_mut().zip(self.left.iter().zip(&self.rate1)) {
-            *current = left - rate;
-        }
-        self.charge_there.copy_from_slice(&self.values.charge);
-    }
-
-    /// Largest correction, in units of the tolerance.
-    fn largest_update(&self, eq: &Equations, opt: &Options) -> f64 {
-        let dx = &self.dx[..self.x1.len()];
-        self.largest_of(eq, opt, |u| dx[u])
-    }
-    /// The same for what the devices add to the way along the straight lines.
-    fn largest_bend(&self, eq: &Equations, opt: &Options) -> f64 {
-        let (dx, curve) = (&self.dx[..self.x1.len()], &self.ahead.curve_next[..self.x1.len()]);
-        self.largest_of(eq, opt, |u| curve[u] + dx[u])
-    }
-    /// Part of the first correction after a look from the committed point that may be wrong,
-    /// where `update` is its size. Along the way a slope has changed by about twice as much as
-    /// the straight line was wrong. Taken at each unknown by itself: one that has moved far
-    /// tells nothing about the devices at another.
-    fn doubt(&self, eq: &Equations, opt: &Options, update: f64) -> f64 {
-        let (curve, straight) = (&self.ahead.curve_next, &self.ahead.straight);
-        let wrong = self.largest_of(eq, opt, |u| {
-            let (dx, bend) = (self.dx[u].abs(), 2.0 * (curve[u] + self.dx[u]).abs());
-            if bend < straight[u].abs() { dx * bend / straight[u].abs() } else { dx }
-        });
-        if wrong > 0.0 { wrong / update } else { 0.0 }
-    }
-    #[inline(always)]
-    fn largest_of(&self, eq: &Equations, opt: &Options, d: impl Fn(usize) -> f64) -> f64 {
-        let n = self.x1.len();
-        let (x1, size, counts, least) = (&self.x1[..n], &self.size[..n], &self.counts[..n], &eq.least[..n]);
-        largest(n, |u| {
-            let size = greater(x1[u].abs(), REACHED * size[u]);
-            d(u).abs() * counts[u] / (opt.reltol * size + least[u])
-        })
-    }
     /// Largest of the given errors in units of what a step may be wrong by.
     /// Accuracy is judged by the largest value that an unknown has reached.
     fn worst(&self, eq: &Equations, opt: &Options, error: impl Fn(usize) -> f64) -> f64 {
@@ -1872,29 +1659,78 @@ impl Stepper {
     }
     /// The largest error of a source's current, in the units of [`Stepper::worst`]. Its
     /// size is the largest it has had, or the largest single current now at the node it
-    /// flows into: what is left of amperes that cancel there is no better than they are.
-    fn amps(&self, core: &Core, error: impl Fn(usize) -> f64) -> f64 {
+    /// flows into: what is left of amperes that cancel there is no better than they are. With
+    /// the length of a step `after` which charges are compared it need not be better than their
+    /// rounding either.
+    fn amps(&self, core: &Core, after: Option<f64>, error: impl Fn(usize) -> f64) -> f64 {
         let (eq, opt) = (&core.eq, &core.opt);
         let mut worst = 0.0;
-        for (u, nodes) in &self.sources {
+        for ((u, nodes), reached) in self.sources.iter().zip(&self.reached) {
             let u = *u as usize;
             let error = error(u).abs();
-            let within = |scale: f64| error / (opt.reltol * scale + eq.least[u]);
-            let own = greater(self.size[u], self.x1[u].abs());
+            let within = |scale: f64, noise: f64| error / (opt.reltol * scale + eq.least[u] + noise);
+            let own = greater(greater(self.size[u], self.x1[u].abs()), *reached);
             // Rarely needed.
-            if within(own) > worst {
-                let at = |r: &Unknown| eq.largest_current(*r as usize, &self.x1, &self.drive, &self.values).max(self.rate1[*r as usize].abs());
-                worst = greater(within(own.max(nodes.iter().map(at).fold(f64::INFINITY, f64::min))), worst);
+            if within(own, 0.0) > worst {
+                let noise = after.map_or(0.0, |h| {
+                    let of = |r: &Unknown| eq.rounding_of(*r as usize, &self.x1, &self.drive, &self.values, 1.0 / h, 0.0, false);
+                    nodes.iter().map(of).fold(0.0, f64::max)
+                });
+                worst = greater(within(own.max(self.through(core, nodes)), noise), worst);
             }
         }
         worst / opt.trtol
     }
-    /// Distance between solution and prediction.
-    fn miss(&self, eq: &Equations, opt: &Options) -> f64 {
+    /// The largest single current at the quietest of these nodes at the end of the present
+    /// attempt.
+    fn through(&self, core: &Core, nodes: &[Unknown]) -> f64 {
+        let at = |r: &Unknown| core.eq.largest_current(*r as usize, &self.x1, &self.drive, &self.values).max(self.rate1[*r as usize].abs());
+        nodes.iter().map(at).fold(f64::INFINITY, f64::min)
+    }
+    /// The same, `weight` times, for errors `off` that come from charges at the ends of a step
+    /// of length `h`. No current is better than rounding lets these charges be known: 10 pF at
+    /// 1.8 V to 1e-26 C, which is 10 pA in 1 fs. The matrix factored last says how much of that
+    /// reaches a source, through whatever is in between. The rates that the step begins with are as
+    /// rough as the steps before were short.
+    ///
+    /// What is left counts for steps that pass, too. The shorter a step, the more rounding
+    /// there is in its currents, so a length that rounding keeps from growing stays for good.
+    fn amps_over(&mut self, core: &mut Core, h: f64, off: &[f64], weight: f64) -> f64 {
+        let error = weight * self.amps(core, None, |u| off[u]);
+        if error <= QUIET {
+            return error;
+        }
+        let mut rounded = std::mem::take(&mut self.scratch);
+        let mut noise = std::mem::take(&mut self.noise);
+        core.eq.gross_charges(&self.x1, &self.values, &mut rounded);
+        let rough = ROUNDED_CHARGE / h.min(self.rates_from);
+        rounded.iter_mut().for_each(|q| *q *= rough);
+        // No solution is needed where even all of it would not matter.
+        let all: f64 = rounded.iter().sum();
+        if weight * self.amps(core, None, |u| off[u].abs() - greater(all, 0.0).min(off[u].abs())) > 0.9 * error {
+            (self.scratch, self.noise) = (rounded, noise);
+            return error;
+        }
+        if !self.solve(core, &rounded, &mut noise) {
+            noise.fill(0.0);
+        }
+        // Between two charges the noise of both may cancel in the sum, but not in the circuit.
+        for (u, nodes) in &self.sources {
+            let u = *u as usize;
+            noise[u] = nodes.iter().fold(noise[u].abs(), |n, r| greater(n, rounded[*r as usize]));
+        }
+        let error = weight * self.amps(core, None, |u| off[u].abs() - greater(noise[u], 0.0).min(off[u].abs()));
+        (self.scratch, self.noise) = (rounded, noise);
+        error
+    }
+    /// The part of the distance between solution and prediction that counts as error.
+    fn part_missed(&self) -> f64 {
+        if self.draws { drawn::MISS } else { MISSED }
+    }
+    /// Distance between solution and prediction, of which `part` is to count as error.
+    fn miss(&self, eq: &Equations, opt: &Options, part: f64) -> f64 {
         let (x1, predicted) = (&self.x1[..], &self.predicted[..self.x1.len()]);
-        // Nothing passes with more than `STRAIGHT`, whatever `reltol` is.
-        let loose = greater(1.0, opt.reltol * opt.trtol / (MISSED * STRAIGHT));
-        loose * self.worst(eq, opt, |u| x1[u] - predicted[u])
+        loose(opt, part) * self.worst(eq, opt, |u| x1[u] - predicted[u])
     }
     /// The error of a step of length `h` whose cause, as a current, is in `residual`. In a
     /// `first` step the currents of sources do not count: one that grows from nothing is
@@ -1904,16 +1740,26 @@ impl Stepper {
             return Ok(Attempt::Diverged);
         }
         let volts = self.worst(&core.eq, &core.opt, |u| self.estimate[u]);
-        let amps = if first { 0.0 } else { AMPS * self.amps(core, |u| self.estimate[u]) };
+        let mut amps = if first { 0.0 } else { AMPS * self.amps(core, None, |u| self.estimate[u]) };
         if amps > REJECT && h <= LEAP * self.leap {
-            return Ok(Attempt::Done { error: volts });
+            return Ok(Attempt::Done { error: volts, volts });
         }
         if amps > REJECT {
-            self.leap = greater(self.leap, h);
+            (self.leap, self.refusals) = (greater(self.leap, h), self.refusals + 1);
+            if self.refusals > REFUSALS {
+                amps = AMPS * self.amps(core, Some(h), |u| self.estimate[u]);
+            }
         } else if h >= self.leap {
-            self.leap = 0.0;
+            (self.leap, self.refusals) = (0.0, 0);
         }
-        Ok(Attempt::Done { error: greater(volts, amps) })
+        Ok(Attempt::Done { error: greater(volts, amps), volts })
+    }
+
+    /// The error that names the device that had no value where the last attempt has failed, if
+    /// one had none. A `jump` evaluates the devices on its own on its way.
+    fn no_value(&self, core: &Core, jump: bool) -> Option<Error> {
+        let way = self.follow.as_ref().filter(|_| jump).and_then(|f| core.eq.invalid(&f.values, true));
+        way.or_else(|| core.eq.invalid(&self.values, true)).filter(|_| finite(&self.x1))
     }
 
     /// The unknown with the largest error in the last step, for its size: the error control
@@ -1921,7 +1767,7 @@ impl Stepper {
     /// something else keeps them short, and only rounding would pick the name.
     pub fn hardest(&self, eq: &Equations, opt: &Options) -> Option<Unknown> {
         let error = |u: usize| {
-            let error = greater(self.estimate[u].abs(), MISSED * (self.x1[u] - self.predicted[u]).abs());
+            let error = greater(self.estimate[u].abs(), self.part_missed() * (self.x1[u] - self.predicted[u]).abs());
             let size = greater(self.size[u], self.x1[u].abs());
             error * self.counts[u] / (opt.reltol * size + eq.least[u]) / opt.trtol
         };
@@ -1935,6 +1781,13 @@ impl Stepper {
         let most = (1..core.eq.len()).max_by(|&a, &b| moved(a).total_cmp(&moved(b))).unwrap_or(0);
         Error::Restless { time: self.time, unknown: describe(&core.eq.sys, most as Unknown) }
     }
+    /// The one of the first `among` unknowns that the last step has found farthest from where
+    /// it was expected, and by how many tolerances.
+    fn least_expected(&self, core: &Core, among: usize) -> (Unknown, f64) {
+        let off = |u: usize| self.in_tolerances(&core.eq, &core.opt, u, self.x1[u] - self.predicted[u]);
+        let each = (1..among).map(|u| (u as Unknown, off(u)));
+        each.max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0, 0.0))
+    }
     /// No step leads on. `broken`: on the way, some device had no value.
     fn stuck(&self, eq: &Equations, opt: &Options, broken: Option<Error>) -> Error {
         if let Some(e) = broken {
@@ -1946,45 +1799,16 @@ impl Stepper {
     }
 }
 
-/// What a solution of the linear equations is for.
-enum Of {
-    Residual,
-    Estimate,
-}
-
-/// Outcome of a look at the signs of the pivots.
-enum Signed {
-    AsBefore,
-    /// Compare with these from now on.
-    Anew(Reference),
-    /// Some mode grows so fast that this step would turn it round.
-    Wrong,
-}
-
-enum Newton {
-    Solved,
-    /// Not solved: the step is so wrong that this does not matter.
-    Hopeless { error: f64 },
-    Failed,
-    Unstable,
-}
-
-impl Newton {
-    /// What an attempt that needed the solution comes to without it.
-    fn failed(self) -> Option<Attempt> {
-        match self {
-            Newton::Solved => None,
-            Newton::Hopeless { error } => Some(Attempt::Inaccurate { error }),
-            Newton::Failed => Some(Attempt::Diverged),
-            Newton::Unstable => Some(Attempt::Unstable),
-        }
-    }
+/// `part` of the distance between solution and prediction counts as error, and this many times
+/// that: nothing passes with more than `STRAIGHT`, whatever `reltol` is.
+fn loose(opt: &Options, part: f64) -> f64 {
+    greater(1.0, opt.reltol * opt.trtol / (part * STRAIGHT))
 }
 
 /// Factor on the step that would just meet the error limit.
 fn growth(error: f64, order: usize) -> f64 {
     // The same without the power, which most steps of a quiet circuit do not need.
-    if error < 0.03 && order <= 2 {
+    if error < QUIET && order <= 2 {
         return MAX_GROWTH;
     }
     (SAFETY * sumac_num::math::exp(sumac_num::math::ln(error.max(1e-9)) * (-1.0 / (order as f64 + 1.0)))).min(MAX_GROWTH)
@@ -2010,4 +1834,53 @@ fn largest(n: usize, f: impl Fn(usize) -> f64) -> f64 {
         }
     }
     (whole..n).map(f).chain(most).fold(0.0, f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Refused;
+    use crate::{Simulator, TranSpec};
+    use sumac_circuit::{Circuit, Device, Kind, Source, GROUND};
+
+    /// The lengths that are tried, each tenth as long as the last unless `Refused` knows better.
+    fn tried(most: f64, error: impl Fn(f64) -> Option<f64>) -> Vec<f64> {
+        let (mut refused, mut h, mut all) = (Refused::default(), 1.0, vec![1.0]);
+        while all.len() < 7 && error(h) != Some(0.0) {
+            h = refused.next(h, error(h), 0.1 * h, most);
+            all.push(h);
+        }
+        all
+    }
+
+    #[test]
+    fn longer_first_steps_are_tried_only_where_shorter_ones_are_worse() {
+        // An error of the step itself falls with its length.
+        assert_eq!(tried(1e9, |h| Some(if h < 1e-3 { 0.0 } else { h })), [1.0, 0.1, 0.1 * 0.1, 0.1 * (0.1 * 0.1), 0.1 * (0.1 * (0.1 * 0.1))]);
+        // What has settled falls the longer the step.
+        assert_eq!(tried(1e9, |h| Some(if h > 50.0 { 0.0 } else { 10.0 / h })), [1.0, 0.1, 4.0, 16.0, 64.0]);
+        // No step is longer than it may be. Then the search goes on where it was, once and for all.
+        assert_eq!(tried(6.0, |h| Some(10.0 / h))[..5], [1.0, 0.1, 4.0, 6.0, 0.1 * 0.1]);
+        assert_eq!(tried(1.0, |h| Some(10.0 / h))[..3], [1.0, 0.1, 0.1 * 0.1]);
+        // A longer one is wrong for another reason, or hardly better.
+        assert_eq!(tried(1e9, |h| (h < 2.0).then_some(10.0 / h))[..5], [1.0, 0.1, 4.0, 0.1 * 0.1, 0.1 * (0.1 * 0.1)]);
+        assert_eq!(tried(1e9, |h| Some(if h > 2.0 { 9.0 } else { 10.0 / h }))[..4], [1.0, 0.1, 4.0, 0.1 * 0.1]);
+    }
+
+    /// 10 V on 1 mF are 10 mC, and rounding leaves 2e-18 C of that open. In a step of 1 fs those are
+    /// 2 mA, which are no error of the step. In one of 1 us they are.
+    #[test]
+    fn the_tolerance_of_a_current_has_a_rounding_floor() {
+        let mut c = Circuit::new("");
+        let a = c.node("a");
+        c.add(Device::new("v1", Kind::VSource, &[a, GROUND]).with_source(Source::dc(10.0))).unwrap();
+        c.add(Device::new("r1", Kind::Resistor, &[a, GROUND]).with("r", 1e3)).unwrap();
+        c.add(Device::new("c1", Kind::Capacitor, &[a, GROUND]).with("c", 1e-3)).unwrap();
+        let mut sim = Simulator::new(c, &sumac_models::builders()).unwrap();
+        sim.start_transient(&TranSpec { step: 1e-6, stop: 1e-3, max_step: None, uic: false }).unwrap();
+        sim.propose(1e-3).unwrap();
+        let s = sim.stepper.as_ref().unwrap();
+        let (source, noise) = (s.sources[0].0 as usize, f64::EPSILON * 1e-2 / 1e-15);
+        let off = |h: f64| s.amps(&sim.core, Some(h), |u| if u == source { noise } else { 0.0 });
+        assert!(off(1e-15) < 0.1 && off(1e-6) > 10.0, "{} in 1 fs, {} in 1 us", off(1e-15), off(1e-6));
+    }
 }

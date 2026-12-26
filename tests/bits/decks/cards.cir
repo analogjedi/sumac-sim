@@ -1,0 +1,79 @@
+The parameters of model cards that the other decks leave out
+.option tnom=25
+.model da d(is=1e-14 n=1.05 rs=9 cjo=1p vj=0.7 m=0.4 bv=6 ibv=2m nbv=1.2 tcv=0.4m tlev=1 tlevc=1 eg=1.13 gap1=6.9e-4 gap2=1090
++ trs=2m trs2=3u ttt1=1m ttt2=2u tm1=1m tm2=2u cta=1m tpb=1.1m jsw=1e-16 ns=1.2 cjp=0.2p php=0.8 mjsw=0.3 ctp=1.2m tphp=1.3m fcs=0.4 tt=1n
++ ikp=3m jtun=1e-10 jtunsw=1e-13 ntun=25 xtitun=2.5 keg=0.9 area=1.2 pj=2)
+.model db d(level=3 is=3e-6 cj=1.2m vj=0.7 m=0.4 tlev=2 tlevc=0 eg=1.12 gap1=7.02e-4 gap2=1108 lm=2u wm=1u xm=0.1u xom=300n lp=3u wp=1u
++ xp=0.1u xoi=200n xw=0.05u bv=8 trs1=1m)
+.model na npn(ibe=2e-16 ibc=1.5e-16 iss=1e-17 subs=-1 bf=110 br=3 vaf=55 var=9 ikf=8m ikr=2m ise=2e-15 isc=1e-15 rb=90 irb=0.2m rbm=20 re=1 rc=15
++ cje=90f cjc=60f cjs=80f vjs=0.6 mjs=0.35 tf=8p tr=1n itf=5m xtf=3 vtf=2 tlev=0 tlevc=1 tbf1=5m tbf2=7u tbr1=4m tbr2=6u tikf1=1m tikf2=2u
++ tikr1=1m tikr2=2u tirb1=1m tirb2=2u tnc1=0.1m tnc2=0.2u tne1=0.1m tne2=0.2u tnf1=0.1m tnf2=0.1u tnr1=0.1m tnr2=0.1u tns1=0.1m tns2=0.1u
++ trb1=1m trb2=2u trc1=1m trc2=2u tre1=1m tre2=2u trm1=1m trm2=2u tvaf1=1m tvaf2=2u tvar1=1m tvar2=2u titf1=1m titf2=2u ttf1=1m ttf2=2u
++ ttr1=1m ttr2=2u tmje1=1m tmje2=2u tmjc1=1m tmjc2=2u tmjs1=1m tmjs2=2u cte=0.4m ctc=0.5m cts=0.3m tvje=1m tvjc=1.1m tvjs=0.9m
++ level=1 tnom=26)
+.model pa pnp(is=1e-16 bf=40 vaf=30 ise=1e-15 isc=1e-15 iss=1e-18 cjs=30f tlev=3 tis1=2m tis2=3u tise1=1m tise2=2u tisc1=1m tisc2=2u tiss1=1m tiss2=2u)
+.model pb pnp(is=1e-16 bf=40 vaf=30 tlev=1 xtb=2m cje=50f tf=20p)
+.model n4 nmos level=54 version=4.5 tnoimod=1 paramchk=0 toxe=4e-9 toxref=3.9e-9 dtox=0.2n epsrox=3.8 xl=5n xw=4n lint=8n ll=1e-16 lln=1.1 lw=2e-16
++ lwn=0.9 lwl=1e-23 wint=5n wl=1e-16 wln=1.05 ww=2e-16 wwn=0.95 wwl=1e-23 dlc=6n llc=1e-16 lwc=1e-16 lwlc=1e-23 dwc=5n wlc=1e-16 wwc=1e-16
++ wwlc=1e-23 dwj=3n rdswmin=30 xgl=2n gbmin=2e-12 dmdg=0.05u ijthsfwd=0.2 vfb=-0.9 gamma1=0.5 gamma2=0.4 vbx=-1.2 xt=1.5e-7 nsub=5e16
++ phin=0.03 tvoff=1e-3 ud=1e13 ud1=1e12 up=1e7 ckappas=0.5 ckappad=0.7 cgsl=20p cgdl=20p jss=1e-4 jsws=1e-11 jswgs=1e-11 jsd=2e-4 jswd=2e-11 jswgd=3e-11
++ njs=1.05 njd=1.07 xtis=3 xtid=2.9 ijthdfwd=0.15 cjs=1m cjd=1.1m cjsws=0.1n cjswd=0.12n cjswgs=0.2n cjswgd=0.22n mjs=0.4 mjd=0.41 mjsws=0.3
++ mjswd=0.31 mjswgs=0.35 mjswgd=0.36 pbs=0.8 pbd=0.81 pbsws=0.8 pbswd=0.82 pbswgs=0.7 pbswgd=0.71 tcj=1m tcjsw=0.5m tcjswg=0.6m tpb=1m tpbsw=1.1m
++ tpbswg=1.2m jtss=1e-7 jtsd=2e-7 jtssws=1e-12 jtsswd=2e-12 jtsswgs=1e-12 jtsswgd=3e-12 njts=18 njtssw=19 njtsswg=17 tnjts=0.1 tnjtssw=0.11
++ tnjtsswg=0.12 xtss=0.1 xtssws=0.2 xtsswgs=0.15 xtsd=0.12 xtsswd=0.13 xtsswgd=0.14 vtss=5 vtssws=6 vtsswgs=7 vtsd=5.5 vtsswd=6.5 vtsswgd=7.5
++ saref=0.8u sbref=0.9u wlod=0.1u ku0=-1e-8 wku0=1e-8 pku0=1e-15 tku0=0.1 llodku0=1 wlodku0=1 kvth0=5e-9 wkvth0=1e-8 pkvth0=1e-15 llodvth=1
++ wlodvth=1 stk2=1e-9 lodk2=1.1 steta0=1e-9 lodeta0=1.2 em=4e7 tnoib=3 rnoia=0.55 rnoib=0.5 k3=1 tnom=26 xpart=1
+.model n5 nmos level=54 version=4.6 tnoimod=1 rdsmod=1 ndep=3e17 jtss=1e-7 jtsd=1e-7 njtsd=19 njtsswd=18 njtsswgd=17 tnjtsd=0.1 tnjtsswd=0.12
++ tnjtsswgd=0.13 jtsswd=1e-12 jtsswgd=1e-12 jtweff=0.5u xpart=0.5
+.model n3 nmos level=8 version=3.2 capmod=3 xpart=0 mobmod=1 binunit=2 tnom=26 tox=5n k1=0.5 k2=-0.02 vth0=0.55 vfb=-0.95 ll=1e-16 lln=1.1 lw=1e-16 lwn=0.9
++ lwl=1e-23 wl=1e-16 wln=1.1 ww=1e-16 wwn=0.9 wwl=1e-23 xl=4n xw=3n llc=1e-16 lwc=1e-16 lwlc=1e-23 wlc=1e-16 wwc=1e-16 wwlc=1e-23 vfbcv=-0.9
++ ijth=0.2 js=1e-4 cj=1m cjsw=0.1n cjswg=0.2n tcjswg=0.5m tpbswg=1m em=4.2e7 noimod=2 noia=9e19 noib=4e4 noic=-1.3e-12 elm=5
+.model n6 nmos level=49 version=3.2 capmod=3 xpart=0 mobmod=1 paramchk=1 tox=4.5n toxm=4.4n nch=5e17 k1=0.5 k2=-0.01 k3=2 k3b=0.3 w0=1.2u dvt0w=0.1
++ dvt1w=5e6 dvt2w=-0.03 vbm=-2.9 a1=0.01 a2=0.95 b0=0.1u b1=0.1u rdsw=150 prt=20 cit=10u cdsc=0.2m cdscb=10u cdscd=30u pdiblcb=-0.1
++ drout=0.5 pvag=0.05 alpha0=1e-7 alpha1=0.2 beta0=22 kt1l=1n dwg=1n dwb=1n dlc=7n dwc=4n cgbo=1p cf=80p cjsw=0.1n tpbsw=1m noimod=1 af=1.1 kf=1e-27
+.model ra r(r=1.7k tc1=1m tnom=26)
+.model rb r(rsh=100 l=12u defw=2u)
+.model ca c(cap=1p tc1=1m tc2=1u tnom=26)
+.model cb c(thick=5n di=3.8 cjsw=0.2n defl=9u defw=8u narrow=0.1u short=0.2u)
+.model cc c(cj=1m defl=9u del=0.1u)
+V1 in 0 dc 1.1 ac 1
+V2 lo 0 -9
+R1 in a 1k
+Da a 0 da pj=3
+R2 in b 1k
+Db b 0 db w=4u l=6u
+R3 lo c 2k
+Dc c 0 da
+R4 lo d 2k
+Dd d 0 db w=4u l=6u
+R5 in e 5k
+Qa e e 0 0 na
+R6 in f 30k
+Qb x f 0 0 na
+R7 in x 1k
+Qc 0 y in 0 pa
+R8 y 0 40k
+Qd 0 z in pb
+R9 z 0 40k
+M1 g g 0 0 n4 w=2u l=0.3u nf=2 as=0.5p ad=0.6p ps=2u pd=2.4u sa=0.4u sb=0.5u sd=0.3u
+R10 in g 3k
+M2 h h 0 0 n5 w=1.5u l=0.2u ad=0.5p pd=3u
+R11 in h 3k
+M3 i i 0 0 n3 w=1.5u l=0.3u as=0.5p ad=0.5p ps=2u pd=2u
+R12 in i 3k
+M4 0 0 j 0 n4 w=2u l=0.3u as=0.5p ad=0.6p ps=2u pd=2.4u
+R13 lo j 20k
+M5 k k 0 sub n6 w=1.5u l=0.3u as=0.5p ad=0.5p ps=2u pd=2u
+R14 in k ra
+R15 lo sub 30k
+R16 sub 0 rb
+C1 k 0 ca
+C2 k 0 cb
+C3 k 0 cc
+.save v(a) v(b) v(c) v(d) v(e) v(f) v(x) v(y) v(z) v(g) v(h) v(i) v(j) v(k) i(v1) @m1[cgg] @m1[cbd] @m1[gbd] @m4[ibs] @m2[ibd]
+.dc temp -40 130 34
+.dc V1 -0.5 1.6 0.3 temp 0 90 90
+.ac dec 3 1meg 10g
+.noise v(g) V1 dec 2 1k 1g
+.noise v(i,k) V1 dec 2 1k 1g
+.end

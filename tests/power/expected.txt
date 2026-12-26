@@ -1,0 +1,9 @@
+# What tests/power/power.py finds that is not right, with the reason. Everything else is right at 1e-3 and at 1e-4.
+# circuit                 reltol  state
+#
+# Two sources that read each other hold a latch, and it starts from neither state. ngspice stops as well.
+boost-nor-latch           1e-3    stop
+boost-nor-latch           1e-4    stop
+# The output is 0.2 % low and the supply gives 1.7 % less than at 1e-4: a pump of six transistors whose every period adds
+# its error to the last. At 1e-4 both are right.
+doubler-cross-sky5v       1e-3    WRONG

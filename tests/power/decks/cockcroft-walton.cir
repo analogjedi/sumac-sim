@@ -1,0 +1,19 @@
+Cockcroft-Walton multiplier of three stages behind a sine of 100 V, 50 kHz
+vac in 0 sin(0 100 50k)
+rs in a 50
+c1 a b1 10n
+c2 b1 b2 10n
+c3 b2 b3 10n
+c4 0 o1 10n
+c5 o1 o2 10n
+c6 o2 out 10n
+d1 0 b1 uf
+d2 b1 o1 uf
+d3 o1 b2 uf
+d4 b2 o2 uf
+d5 o2 b3 uf
+d6 b3 out uf
+.model uf d(is=1e-10 n=1.7 rs=1 cjo=5p vj=0.6 m=0.4 tt=30n)
+rload out 0 2meg
+.tran 200n 4m
+.end

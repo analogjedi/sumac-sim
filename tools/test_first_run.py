@@ -216,7 +216,7 @@ class Whole(unittest.TestCase):
         self.assertEqual({name: result for name, (result, _) in self.parts(report).items()},
                          dict.fromkeys(["build", "examples", "transistor models", "ngspice", "race", "whole check"], "right"))
         self.assertIn("| ring.cir | ring oscillator, period | 399.4 ps | 399.4 ps |", report)
-        self.assertIn("| clocked comparator, 8 decisions | 19.7 ms | 47.8 ms | Sumac, 2.4 times |", report)
+        self.assertIn("| clocked comparator, 8 decisions | 19.7 ms | 0.29 % | 0.001 | 47.8 ms | 0.48 % | 0.001 | Sumac, 2.4 times |", report)
         self.assertIn("OK: 0 failed, 1 skipped, 4 parts; 22 tests did not run, see the table\n```\n", report)
         self.assertIn("from files without a commit.", report)
         self.assertIn("10 to 30 minutes", output)
@@ -394,14 +394,15 @@ class Parts(unittest.TestCase):
                 self.assertIn(said, self.tool.kit(mock.Mock())[0])
             self.assertEqual((self.tool.ROOT / self.tool.KIT / self.tool.LIBRARY).read_text(), "models")
 
-    def test_what_is_known_of_the_families_on_linux(self):
-        for system, known in (("linux", True), ("darwin", False)):
+    def test_the_families_come_out_the_same_on_every_system(self):
+        # Up to 0.0.4 one case was worse on Linux, and the report had to say so.
+        said = []
+        for system in ("linux", "darwin"):
             with mock.patch.object(sys, "platform", system):
-                text = "\n".join(self.tool.untested(mock.Mock(quick=False, check=False, jobs=None), []))
-            told = re.findall(r'(`[^`]+`), worse than expected and ends with exit status 1: "(.+)" in (\S+\.md) says why', text)
-            self.assertEqual(len(told), known, text)
-            for case, title, manual in told:
-                self.assertIn(case, (REPO / manual).read_text(encoding="utf-8").partition(f"\n## {title}\n")[2])
+                said.append("\n".join(self.tool.untested(mock.Mock(quick=False, check=False, jobs=None), [])))
+        self.assertEqual(*said)
+        self.assertIn("tests/families/families.py --check", said[0])
+        self.assertNotIn("worse", said[0])
 
     def test_no_more_jobs_than_the_memory_holds(self):
         for memory, threads, jobs in ((15.5, 20, 10), (31.1, 20, 20), (7.6, 16, 5), (62, 8, 8), (0.9, 4, 1)):
@@ -506,13 +507,13 @@ class Parts(unittest.TestCase):
     def test_the_table_of_the_race(self):
         text, wrong = self.tables(json.loads(json.dumps(RACE)))
         self.assertIn("""\
-| Circuit | Sumac | ngspice | Faster | Smallest error, Sumac | Smallest error, ngspice |
-| --- | --- | --- | --- | --- | --- |
-| comparator | 19.7 ms | 47.8 ms | Sumac, 2.4 times | 0.16 % | 0.47 % |
-| multiplier | 150 ms | 100 ms | ngspice, 1.5 times | 0.022 % | 0.081 % |
-| integrator | 262 ms | 241 ms | even | 0.22 % | 0.40 % |
-| ring | 414 ms | 382 ms | even | 0.14 % | 1.02 % |
-| adders | 3.03 s | 4.29 s | Sumac, 1.4 times | 0.037 % | 0.41 % |
+| Circuit | Sumac | Sumac: its error | Sumac: reltol | ngspice | ngspice: its error | ngspice: reltol | Faster |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| comparator | 19.7 ms | 0.29 % | 0.001 | 47.8 ms | 0.48 % | 0.001 | Sumac, 2.4 times |
+| multiplier | 150 ms | 0.47 % | 0.001 | 100 ms | 0.081 % | 0.0001 | ngspice, 1.5 times |
+| integrator | 262 ms | 0.22 % | 0.001 | 241 ms | 0.40 % | 0.001 | even |
+| ring | 414 ms | 0.14 % | 0.001 | 382 ms | 1.02 % | 0.001 | even |
+| adders | 3.03 s | 0.037 % | 0.001 | 4.29 s | 0.41 % | 0.001 | Sumac, 1.4 times |
 """, text)
         self.assertIn("| multiplier | 0.001 | 0.47 % | 150 ms | 400 ms | failed |  |  |\n"
                       "| multiplier | 0.0001 | 0.022 % | 200 ms | 500 ms | 0.081 % | 100 ms | 1.60 s |\n", text)
@@ -534,10 +535,20 @@ class Parts(unittest.TestCase):
         self.assertEqual(wrong, ["comparator at reltol 0.001: see target/first-run/log.txt",
                                  "integrator at reltol 0.001: off by 1.50 %, where at most 1.00 % was ever seen",
                                  "ring at reltol 0.001: off by 3.10 %, where at most 1.00 % was ever seen", "adders: not measured"])
-        self.assertIn("| comparator | 41.6 ms | 47.8 ms | Sumac, 1.1 times | 0.16 % | 0.47 % |\n", text)
-        self.assertIn("| multiplier | 150 ms | not reached | only Sumac got there | 0.022 % | 3.00 % |\n", text)
-        self.assertIn("| integrator | 262 ms | 241 ms | even | 1.50 % | 0.40 % |\n", text)
-        self.assertIn("| ring | not reached | not reached | neither got there | 3.10 % | 2.50 % |\n", text)
+        self.assertIn("| comparator | 41.6 ms | 0.16 % | 0.0001 | 47.8 ms | 0.48 % | 0.001 | Sumac, 1.1 times |\n", text)
+        self.assertIn("| multiplier | 150 ms | 0.47 % | 0.001 | not reached | none | none | only Sumac got there |\n", text)
+        self.assertIn("| integrator | 262 ms | 1.50 % | 0.001 | 241 ms | 0.40 % | 0.001 | even |\n", text)
+        self.assertIn("| ring | not reached | none | none | not reached | none | none | neither got there |\n", text)
+
+    def test_the_fastest_run_that_is_near_enters(self):
+        # Of three settings the loosest is the fastest, but does not count if it is too far off; and one that is
+        # tighter and faster does. Every circuit gets the same settings, with both programs.
+        run = {"reltol": 1e-3, "error": 5e-3, "time_s": 0.2}
+        loose, tight = {"reltol": 1e-2, "error": 1.9e-2, "time_s": 0.1}, {"reltol": 1e-4, "error": 1e-3, "time_s": 0.15}
+        self.assertIs(self.tool.best([loose, run, tight]), loose)
+        self.assertIs(self.tool.best([{**loose, "error": 2.1e-2}, run, tight]), tight)
+        self.assertIsNone(self.tool.best([{**loose, "error": 2.1e-2}, {"reltol": 1e-3, "failed": "no"}]))
+        self.assertEqual({reltols for _, reltols, _ in self.tool.RACES}, {"1e-2,1e-3,1e-4"})
 
     def test_a_race_on_a_busy_machine(self):
         # At the start or at the end.

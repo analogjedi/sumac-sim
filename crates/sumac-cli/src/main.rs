@@ -2,73 +2,73 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! `sumac run <deck>`: run every analysis in a netlist.
+//! `sumac run <deck>`: do what a netlist asks for.
 
 use sumac::raw::{remove_file, Format, RawWriter};
-use sumac::{same_file, BinWidth, Cancel, Control, Design, Error, LoadOptions, PlotInfo, Run, Sink};
+use sumac::{same_file, About, BinWidth, Cancel, Control, Design, Error, ErrorKind, Line, LoadOptions, PlotInfo, Rules, Sink, Step};
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
 use std::time::Instant;
 
-const USAGE: &str = "usage: sumac run <deck> [--raw FILE] [--stats FILE] [--reltol X] [--temp C]
-                 [--param NAME=VALUE]... [--bin-width per-finger|total]
-                 [--threads N] [--quiet]
+const USAGE: &str = "usage: sumac run <deck> [--raw FILE] [--points-only] [--stats FILE]
+                 [--reltol X] [--temp C] [--param NAME=VALUE]...
+                 [--alter NAME=VALUE]... [--bin-width per-finger|total]
+                 [--threads N] [--json] [--quiet] [--write-outside]
        sumac --version";
 
 const HELP: &str = "
-Runs every analysis in a SPICE netlist. Warnings and errors go to standard error.
+Does what a SPICE netlist asks for: runs its analyses, once for each step of a sweep, and
+prints the results. Warnings and errors go to standard error.
 
-  --raw FILE          write the results to FILE, a binary raw file as ngspice writes it;
-                      without this option they are discarded
+  --raw FILE          write the waveforms to FILE, a binary raw file as ngspice writes it
+  --points-only       leave out of it the rows of a transient analysis at which the circuit
+                      was not solved; they are there for the charge that flowed
   --stats FILE        write sizes, times and work done to FILE, as JSON
   --reltol X          relative tolerance, instead of the netlist's (default 1e-3)
   --temp C            temperature in degrees Celsius, instead of the netlist's
   --param NAME=VALUE  replace a top-level .param; may be repeated
+  --alter NAME=VALUE  replace a value of the netlist: of a device (r1=2k), a parameter of
+                      one ('m1[w]=3u') or of a model ('rm(tc1)=1m'); may be repeated
   --bin-width WHICH   the width that picks a transistor's model bin: per-finger, as
                       foundry kits expect (default), or total
-  --threads N         threads for the numerical work; the result does not depend on it
-  --quiet             leave out the line for each analysis
+  --threads N         threads for the work: for the steps of a sweep, which run side by side,
+                      or within a single run; the result does not depend on it
+  --json              print the results as one JSON object, for a program to read
+  --quiet             print no results, only warnings and errors
+  --write-outside     let the netlist write files outside the current folder
 
-Numbers may have a SPICE suffix, as in 10u or 2meg. The exit code is 0 if every
-analysis has a result, 1 after an error, 2 if the command line is wrong, 3 after a bug
-in the simulator, and 130 after Ctrl-C. The manual is docs/manual.md in the source.";
+Numbers may have a SPICE suffix, as in 10u or 2meg. A value given here is used instead of
+all those that a .step or .temp card has for the same thing. The exit code is 0 if everything
+was done, 1 after an error, 2 if the command line is wrong, 3 after a bug in the simulator,
+and 130 after Ctrl-C. The manual is docs/manual.md in the source.";
 
 #[derive(Debug, Default)]
 struct Args {
     deck: PathBuf,
     raw: Option<PathBuf>,
+    points_only: bool,
     stats: Option<PathBuf>,
     reltol: Option<f64>,
     temp: Option<f64>,
     params: Vec<(String, f64)>,
+    alter: Vec<(String, f64)>,
     bin_width: BinWidth,
     threads: Option<usize>,
+    json: bool,
     quiet: bool,
+    write_outside: bool,
     help: bool,
 }
 
-/// A plain number, or one with a SPICE suffix such as `10u` or `2meg`.
+/// A number as the netlist has it, `10u` or `2meg`: the same to the last bit, so that a value
+/// given here is the one that the netlist would have had.
 fn number(option: &str, s: &str) -> Result<f64, String> {
-    let lower = s.to_ascii_lowercase();
-    let suffixes = [
-        ("meg", 1e6),
-        ("t", 1e12),
-        ("g", 1e9),
-        ("k", 1e3),
-        ("m", 1e-3),
-        ("u", 1e-6),
-        ("n", 1e-9),
-        ("p", 1e-12),
-        ("f", 1e-15),
-        ("a", 1e-18),
-    ];
-    let value = lower.parse::<f64>().ok().or_else(|| {
-        let (text, scale) = suffixes.iter().find_map(|&(s, k)| lower.strip_suffix(s).map(|t| (t, k)))?;
-        text.parse::<f64>().ok().map(|v| v * scale)
-    });
-    value.filter(|v| v.is_finite()).ok_or_else(|| format!("{option}: '{s}' is not a number"))
+    sumac::number(s).ok_or_else(|| format!("{option}: '{s}' is not a number"))
 }
 
 fn parse(args: &[OsString]) -> Result<Args, String> {
@@ -86,6 +86,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
         let text = |v: &OsString| v.to_str().map(str::to_owned).ok_or_else(|| format!("{shown}: not valid UTF-8"));
         match option {
             "--raw" => out.raw = Some(value()?.into()),
+            "--points-only" => out.points_only = true,
             "--stats" => out.stats = Some(value()?.into()),
             "--reltol" => out.reltol = Some(number(option, &text(value()?)?)?),
             "--temp" => out.temp = Some(number(option, &text(value()?)?)?),
@@ -93,6 +94,12 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
                 let v = text(value()?)?;
                 let (name, v) = v.split_once('=').ok_or_else(|| format!("--param {v}: expected NAME=VALUE"))?;
                 out.params.push((name.to_string(), number("--param", v)?));
+            }
+            "--alter" => {
+                let v = text(value()?)?;
+                let form = "expected NAME=VALUE, as in r1=2k, m1[w]=3u or 'rm(tc1)=1m'";
+                let (name, v) = v.rsplit_once('=').ok_or_else(|| format!("--alter {v}: {form}"))?;
+                out.alter.push((name.to_string(), number("--alter", v)?));
             }
             "--bin-width" => {
                 out.bin_width = match text(value()?)?.as_str() {
@@ -105,7 +112,9 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
                 let v = text(value()?)?;
                 out.threads = Some(v.parse().map_err(|_| format!("--threads {v}: expected a count"))?);
             }
+            "--json" => out.json = true,
             "--quiet" => out.quiet = true,
+            "--write-outside" => out.write_outside = true,
             "--help" | "-h" => {
                 out.help = true;
                 return Ok(out);
@@ -130,6 +139,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
 /// Writes the raw file as results arrive; without one, results are dropped.
 struct Output {
     raw: Option<RawWriter>,
+    points_only: bool,
     /// Begun so far.
     plots: usize,
 }
@@ -141,6 +151,9 @@ impl Sink for Output {
     }
     fn point(&mut self, row: &[f64]) -> Result<(), Error> {
         self.raw.as_mut().map_or(Ok(()), |w| w.point(row))
+    }
+    fn points_only(&self) -> bool {
+        self.points_only
     }
     fn incomplete(&mut self, why: &Error) {
         if let Some(w) = &mut self.raw {
@@ -189,10 +202,8 @@ fn load(args: &Args) -> Result<Design, Error> {
     Design::load(&args.deck, &LoadOptions { bin_width: args.bin_width, ..Default::default() })
 }
 
-/// Apply the command line's settings and run, writing the raw file on the way.
-/// Also says whether there was anything to write, and what went wrong with the
-/// file at its end: that must not cost the user the messages of the analyses.
-fn run(mut design: Design, args: &Args) -> Result<(Run, bool, Result<(), Error>), Error> {
+/// Apply the command line's settings.
+fn settings(design: &mut Design, args: &Args) -> Result<(), Error> {
     if let Some(t) = args.temp {
         design.set_temp(t)?;
     }
@@ -205,12 +216,10 @@ fn run(mut design: Design, args: &Args) -> Result<(Run, bool, Result<(), Error>)
     for (name, value) in &args.params {
         design.set_param(name, *value)?;
     }
-    let writer = args.raw.as_deref().map(|p| RawWriter::create(p, Format::Binary)).transpose()?;
-    let mut output = Output { raw: writer, plots: 0 };
-    let mut control = Control::new(CANCEL.get().cloned().unwrap_or_default());
-    let run = design.run_controlled(&mut output, &mut control)?;
-    let written = output.raw.map_or(Ok(()), RawWriter::finish);
-    Ok((run, output.plots > 0, written))
+    for (name, value) in &args.alter {
+        design.alter(name, *value)?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq)]
@@ -230,30 +239,194 @@ fn told(e: Error) -> String {
     e.to_string()
 }
 
+/// Results go to standard output. That nobody reads on, as after `| head`, is no reason to stop:
+/// the raw file is still to be written.
+fn print(text: &str) {
+    let _ = std::io::stdout().write_all(text.as_bytes());
+}
+
+/// Shows the steps as they end and keeps what is needed at the end of all.
+struct Shown<'a> {
+    args: &'a Args,
+    about: About,
+    /// Whether the title has been shown.
+    begun: &'a Cell<bool>,
+    /// The number of steps.
+    of: usize,
+    /// Without their plots.
+    steps: Vec<Step>,
+    json: Vec<String>,
+    stats: Vec<String>,
+    load_s: f64,
+    /// The warnings and notes that have been shown: each sentence is told once.
+    warned: HashSet<String>,
+    /// Steps that Ctrl-C has kept from beginning.
+    left_out: usize,
+    outcome: Outcome,
+}
+
+impl Shown<'_> {
+    fn warn(&mut self, warnings: &[String]) {
+        for w in warnings {
+            if self.warned.insert(w.clone()) {
+                eprintln!("warning: {w}");
+            }
+        }
+    }
+
+    fn step(&mut self, mut step: Step) {
+        let cancelled = |e: &Error| e.kind == ErrorKind::Cancelled;
+        if step.error.as_ref().is_some_and(cancelled) {
+            self.outcome = Outcome::Interrupted;
+            if step.run.is_none() {
+                self.left_out += 1;
+                return;
+            }
+        }
+        let failed = step.error.is_some() || step.quit.is_some_and(|code| code != 0);
+        if failed && self.outcome == Outcome::Success {
+            self.outcome = Outcome::Failure;
+        }
+        let noticed = step.run.as_ref().map(|r| &r.warnings).or(step.error.as_ref().map(|e| &e.warnings));
+        self.warn(&noticed.cloned().unwrap_or_default());
+        let remarks = step.run.iter().flat_map(|r| &r.remarks).map(ToString::to_string);
+        for note in remarks.chain(step.run.iter().flat_map(|r| r.notes.iter().cloned())) {
+            if !self.args.quiet && self.warned.insert(note.clone()) {
+                eprintln!("note: {note}");
+            }
+        }
+        if self.args.json {
+            self.json.push(step.json());
+        } else if !self.args.quiet {
+            if !self.begun.replace(true) {
+                print(&self.about.head());
+            }
+            // Without a sweep the lines of a block have been shown as they came.
+            print(&if step.values.is_empty() { step.rest() } else { step.text(self.of) });
+        }
+        let which = if step.values.is_empty() { String::new() } else { format!("step {} of {} ({}): ", step.index + 1, self.of, step.label()) };
+        let mut errors: Vec<String> = Vec::new();
+        let said: Vec<&str> = step.output.iter().filter(|l| l.error).map(|l| &l.text[..]).collect();
+        if !step.values.is_empty() {
+            errors.extend(said.iter().map(|s| s.to_string()));
+        }
+        for a in step.run.iter().flat_map(|r| &r.stats.analyses) {
+            let Some(e) = a.error.as_ref().map(Error::to_string) else { continue };
+            // What a command of a block could not do has been said there.
+            if !said.iter().any(|s| s.ends_with(&e)) {
+                errors.push(format!("{}: {e}", a.analysis));
+            }
+        }
+        if let Some(e) = &step.error {
+            let e = e.to_string();
+            // Often it is the failure of an analysis.
+            if !errors.iter().any(|known| known.ends_with(&e)) {
+                errors.push(e);
+            }
+        } else if let Some(code) = step.quit.filter(|&code| code != 0) {
+            errors.push(format!("the netlist ended with 'quit {code}'"));
+        }
+        for e in errors {
+            eprintln!("error: {which}{e}");
+        }
+        if self.args.stats.is_some() {
+            if self.of == 1 {
+                if let Some(run) = &mut step.run {
+                    run.stats.load_s = self.load_s;
+                    self.stats.push(run.stats.to_json());
+                }
+            } else {
+                self.stats.push(step.stats_json());
+            }
+        }
+        self.steps.push(step.summary());
+    }
+
+    /// What stands after the last step.
+    fn end(&mut self, warnings: &[String]) {
+        self.warn(warnings);
+        self.about.exit = match self.outcome {
+            Outcome::Success => 0,
+            Outcome::Failure => 1,
+            Outcome::Interrupted => 130,
+        };
+        if self.args.json {
+            print(&(self.about.json(&self.json, warnings) + "\n"));
+        } else if !self.args.quiet {
+            print(&self.about.tail(&self.steps));
+        }
+    }
+
+    /// The text of the file that `--stats` asks for.
+    fn stats(&self) -> String {
+        match &self.stats[..] {
+            [one] if self.of == 1 => format!("{one}\n"),
+            all => format!("{{\"load_s\":{:.6},\"steps\":[{}]}}\n", self.load_s, all.join(",")),
+        }
+    }
+}
+
 fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Result<Outcome, String> {
     let started = Instant::now();
-    let design = load(args).map_err(told)?;
+    let mut design = load(args).map_err(told)?;
     let load_s = started.elapsed().as_secs_f64();
     for output in [&args.raw, &args.stats].into_iter().flatten() {
         design.inputs().check_output(output).map_err(|e| e.to_string())?;
     }
     // Until here there is nothing to save, and Ctrl-C ends the program.
     stop_on_interrupt();
-    let (mut run, computed, written) = run(design, args).map_err(told)?;
-    run.stats.load_s = load_s;
-    for w in &run.warnings {
-        eprintln!("warning: {w}");
-    }
-    for a in &run.stats.analyses {
-        match &a.error {
-            Some(e) => eprintln!("error: {}: {e}", a.analysis),
-            None if !args.quiet => {
-                eprintln!("{}: {} points in {:.3} s", a.analysis, a.points, a.seconds)
+    settings(&mut design, args).map_err(told)?;
+    let about = About {
+        deck: args.deck.display().to_string(),
+        title: design.title().to_string(),
+        program: concat!("sumac ", env!("CARGO_PKG_VERSION")).into(),
+        raw: args.raw.is_some(),
+        exit: 0,
+    };
+    let (head, begun) = (about.head(), Cell::new(false));
+    // What a block prints is shown at once.
+    let mut line = |line: &Line| {
+        if line.error {
+            eprintln!("error: {}", line.text);
+        } else if !args.json && !args.quiet {
+            if !begun.replace(true) {
+                print(&head);
             }
-            None => {}
+            print(&format!("{}\n", line.text));
         }
+    };
+    let mut shown = Shown {
+        args,
+        about,
+        begun: &begun,
+        of: design.step_count().map_err(told)?,
+        steps: Vec::new(),
+        json: Vec::new(),
+        stats: Vec::new(),
+        load_s,
+        warned: HashSet::new(),
+        left_out: 0,
+        outcome: Outcome::Success,
+    };
+    let writer = args.raw.as_deref().map(|p| RawWriter::create(p, Format::Binary)).transpose().map_err(told)?;
+    let mut output = Output { raw: writer, points_only: args.points_only, plots: 0 };
+    let mut control = Control::new(CANCEL.get().cloned().unwrap_or_default()).on_line(&mut line);
+    let outputs = [&args.raw, &args.stats].into_iter().flatten().cloned().collect();
+    let rules = Rules { write_outside: args.write_outside, outputs, ..Rules::default() };
+    let mut show = |step| {
+        shown.step(step);
+        Ok(())
+    };
+    match design.simulate_into(&rules, &mut control, Some(&mut output), &mut show) {
+        Ok(outcome) => shown.end(&outcome.warnings),
+        // Before the first step.
+        Err(e) if e.kind == ErrorKind::Cancelled => shown.outcome = Outcome::Interrupted,
+        Err(e) => return Err(told(e)),
     }
-    let interrupted = run.cancelled().is_some();
+    // What goes wrong here must not cost the user the messages of the analyses.
+    let written = output.raw.map_or(Ok(()), RawWriter::finish);
+    let computed = output.plots > 0;
+    let interrupted = shown.outcome == Outcome::Interrupted;
     let none_left = |path: &Path| eprintln!("{}: no file is left, nothing was computed", path.display());
     if let Some(raw) = args.raw.as_deref().filter(|_| !computed && written.is_ok()) {
         none_left(raw);
@@ -263,7 +436,7 @@ fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Re
         remove_file(path).map_err(|e| format!("{}: {e}", path.display()))?;
         none_left(path);
     } else if let Some(path) = &args.stats {
-        std::fs::write(path, run.stats.to_json() + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(path, shown.stats()).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     if let Err(e) = written {
         // Either the end of the results is missing, or nothing was computed and
@@ -272,12 +445,14 @@ fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Re
         return Err(format!("the raw file {what}: {e}"));
     }
     if interrupted {
+        if shown.left_out > 0 {
+            eprintln!("interrupted: {} of {} steps were not run", shown.left_out, shown.of);
+        }
         if let Some(raw) = args.raw.as_ref().filter(|_| computed) {
             eprintln!("interrupted: {} holds what was computed until then", raw.display());
         }
-        return Ok(Outcome::Interrupted);
     }
-    Ok(if run.error().is_none() { Outcome::Success } else { Outcome::Failure })
+    Ok(shown.outcome)
 }
 
 /// The system calls this before the start-up code of Rust, which may be compiled to
@@ -345,12 +520,14 @@ mod tests {
 
     #[test]
     fn options_are_read() {
-        let a = args("d.cir --raw o.raw --stats s.json --reltol 1e-4 --temp -40 --param w=2u --param n=3meg --bin-width total --threads 2 --quiet")
+        let a = args("d.cir --raw o.raw --stats s.json --reltol 1e-4 --temp -40 --param w=2u --param n=3meg --alter R1=10u --alter rm(tc1)=-1m --bin-width total --threads 2 --quiet")
             .unwrap();
         assert_eq!(a.deck, PathBuf::from("d.cir"));
         assert_eq!((a.raw, a.stats), (Some("o.raw".into()), Some("s.json".into())));
         assert_eq!((a.reltol, a.temp, a.threads, a.quiet), (Some(1e-4), Some(-40.0), Some(2), true));
         assert_eq!(a.params, vec![("w".to_string(), 2e-6), ("n".to_string(), 3e6)]);
+        // The number that the netlist would have, not 10 * 1e-6.
+        assert_eq!(a.alter, vec![("R1".to_string(), 1e-5), ("rm(tc1)".to_string(), -1e-3)]);
         assert_eq!(a.bin_width, BinWidth::Total);
     }
 
@@ -399,7 +576,7 @@ mod tests {
     #[test]
     fn mistakes_are_refused() {
         for bad in
-            ["", "a b", "d --raw", "d --bogus", "d --param x", "d --temp warm", "d --bin-width x", "d --threads -1"]
+            ["", "a b", "d --raw", "d --bogus", "d --param x", "d --alter r1", "d --temp warm", "d --bin-width x", "d --threads -1"]
         {
             assert!(args(bad).is_err(), "'{bad}' was accepted");
         }

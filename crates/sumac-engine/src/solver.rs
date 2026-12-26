@@ -12,6 +12,8 @@ use std::sync::Arc;
 pub(crate) struct Solver {
     /// Matrix values; the caller fills them before [`Solver::factor`].
     pub a: Vec<f64>,
+    /// How to choose pivots.
+    pub settings: Settings,
     lu: Option<Lu<f64>>,
     signs: Signs,
 }
@@ -42,6 +44,11 @@ impl Signs {
     pub fn comparable(&self, other: &Signs) -> bool {
         self.order == other.order
     }
+    /// Whether they tell of a mode that one step passes over and the other does not, as far as
+    /// the signs alone can.
+    pub fn differ(&self, other: &Signs) -> bool {
+        if self.comparable(other) { self != other } else { self.determinant_is_negative() != other.determinant_is_negative() }
+    }
     pub fn determinant_is_negative(&self) -> bool {
         (self.negative.iter().map(|b| b.count_ones()).sum::<u32>() % 2 == 1) ^ self.odd
     }
@@ -62,7 +69,7 @@ pub(crate) struct Reference {
 
 impl Solver {
     pub fn new(pattern: &Pattern) -> Solver {
-        Solver { a: vec![0.0; pattern.nnz()], lu: None, signs: Signs::default() }
+        Solver { a: vec![0.0; pattern.nnz()], settings: Settings::default(), lu: None, signs: Signs::default() }
     }
 
     pub fn factor(&mut self, pattern: &Pattern) -> Result<(), LuError> {
@@ -76,7 +83,7 @@ impl Solver {
                 }
                 // The order of elimination is chosen once, with these values as
                 // an example, and kept from then on.
-                let symbolic = Symbolic::analyze(pattern, Some(&size), &Settings::default())?;
+                let symbolic = Symbolic::analyze(pattern, Some(&size), &self.settings)?;
                 let mut lu = Lu::new(Arc::new(symbolic));
                 lu.factor(&self.a)?;
                 self.lu = Some(lu);
@@ -94,6 +101,12 @@ impl Solver {
             self.signs.odd = lu.is_odd();
         }
         lu.negative_pivots(&mut self.signs.negative);
+    }
+
+    /// Entries of the factors found last.
+    #[cfg(test)]
+    pub fn entries(&self) -> usize {
+        self.lu.as_ref().expect("nothing has been factored").stats().entries
     }
 
     /// Size of each pivot found last.
@@ -123,6 +136,18 @@ impl Solver {
                 Err(LuError::NotFinite { row: k, col: k })
             }
         }
+    }
+}
+
+impl Solver {
+    /// Solve in place, and do not look at the result.
+    pub fn solve_unchecked(&mut self, b: &mut [f64]) {
+        self.lu.as_mut().expect("nothing has been factored").solve_unchecked(b);
+    }
+
+    /// Solve the transposed equations in place, as they are.
+    pub fn solve_transposed(&mut self, b: &mut [f64], stats: &mut Stats) {
+        counted(self.lu.as_mut().expect("nothing has been factored"), stats, |lu| lu.solve_transpose(b));
     }
 }
 

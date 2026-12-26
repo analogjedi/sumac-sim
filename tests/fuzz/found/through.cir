@@ -1,0 +1,26 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 161 (zener,clamp), shrunk for R1
+* R1 (refine) is violated: v(n1) tube, reference's row: 1e+03 tolerances at 4.411e-08 s
+* The limit is 20 tolerances.  Shrunk from seed 161.
+* To see it, compare:
+*   sumac run DECK --raw out.raw --threads 1 --quiet --reltol 0.001
+*   sumac run DECK --raw tight10.raw --threads 1 --quiet --reltol 0.0001
+*   sumac run DECK --raw tight100.raw --threads 1 --quiet --reltol 1e-05
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R1
+*! seed=161
+*! motifs=zener,clamp
+*! reltol=0.001
+*! relation=R1
+I2 0 n1 pulse(0 -0.001 4e-09 1e-11 1e-10 4e-08 1e-07)
+R2 n1 0 1e+07
+D2 n2 n1 DI2
+V2 n2 0 -6
+V3 n3 0 1
+G3 0 n1 n3 0 0.082
+G4 n1 0 n3 0 0.082
+.model DI2 D(is=1e-10 n=0.01)
+.tran 5e-10 5e-08
+.save v(n1) v(n2) v(n3) i(v2) i(v3)
+.end

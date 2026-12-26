@@ -5,6 +5,7 @@
 //! Cards that do not describe the circuit but what to do with it: options,
 //! initial conditions, analyses and what to record.
 
+use crate::analysis::{items, left_out, time, wanted, without_uic, Reader, Wanted};
 use crate::card::Card;
 use crate::elaborate::{has_branch, Elaborator, Initial};
 use crate::elements::Body;
@@ -13,12 +14,12 @@ use crate::number::show;
 use crate::sources::Timing;
 use crate::suggest::did_you_mean;
 use crate::Variant;
-use sumac_circuit::{Analysis, Integration, Kind, NodeId, Save, Sweep, SweepScale, SweepTarget, GROUND};
+use sumac_circuit::{Integration, Save, GROUND};
 use std::collections::HashSet;
 
 /// Options with a number, as far as they mean something here.
 pub(crate) const NUMBERS: &[&str] = &[
-    "temp", "tnom", "reltol", "vntol", "abstol", "chgtol", "gmin", "trtol", "itl1", "itl2", "itl4", "threads", "num_threads", "seed",
+    "temp", "tnom", "reltol", "vntol", "abstol", "chgtol", "gmin", "trtol", "itl1", "itl2", "itl4", "threads", "num_threads", "seed", "stability",
     "scale", "wnflag", "maxord", "rshunt", "cshunt",
 ];
 
@@ -30,7 +31,7 @@ pub(crate) fn split_keyword(card: &str) -> (&str, &str) {
 
 impl<'d> Elaborator<'d> {
     /// All cards of the top level, with their keywords.
-    fn top_cards(&self) -> Vec<(&'d str, &'d str)> {
+    pub fn top_cards(&self) -> Vec<(&'d str, &'d str)> {
         let index = self.scope.index;
         let blocks = self.scope.top().ctx.blocks.iter();
         blocks.flat_map(|b| &b.cards).map(|c| split_keyword(index.text(*c))).collect()
@@ -82,6 +83,10 @@ impl<'d> Elaborator<'d> {
             "defl" | "defw" | "defad" | "defas" | "defm" | "badmos3" | "oldlimit" => {
                 self.scope.warn(name, format!("option '{name}' has no effect: only MOSFET levels that are not supported use it"));
             }
+            "savecurrents" => {
+                let why = "of 'savecurrents' only the currents that a '.control' block names are recorded; name others on '.save', as in '.save all @m1[id]'";
+                self.scope.warn(name, why);
+            }
             _ => {
                 let hint = did_you_mean(name, NUMBERS.iter().copied().chain(["method"]));
                 self.scope.warn(name, format!("option '{name}' is not supported: ignored{hint}"));
@@ -126,6 +131,7 @@ impl<'d> Elaborator<'d> {
             "itl4" => o.itl4 = count()?,
             "threads" | "num_threads" => o.threads = whole()? as usize,
             "seed" => o.seed = whole()? as u64,
+            "stability" => o.stability = check(v == 0.0 || v == 1.0 || v == 2.0, "0, 1 or 2")? as usize,
             "scale" => self.scale = positive()?,
             "wnflag" => self.per_finger = v != 0.0,
             "rshunt" => o.rshunt = Some(v),
@@ -145,15 +151,19 @@ impl<'d> Elaborator<'d> {
     pub fn read_timing(&mut self) -> Res<'d, ()> {
         for (_, rest) in self.top_cards().iter().filter(|c| c.0 == ".tran") {
             let card = Card::new(rest)?;
-            if let [step, stop, ..] = card.words[..] {
-                let timing = Timing { step: self.number(step)?, stop: self.number(stop)? };
-                match self.timing {
-                    None => self.timing = Some(timing),
-                    Some(first) if first != timing => {
-                        self.scope.warn(rest, "sources that leave out times get them from the first .tran card, for all of them");
-                    }
-                    Some(_) => {}
+            let value = |word| time(word, &|w| self.number(w));
+            let timing = match *without_uic(&card.words).0 {
+                [] => continue,
+                [stop] => Timing { step: None, stop: value(stop)? },
+                // A step of 0 is none, as in LTspice.
+                [step, stop, ..] => Timing { step: Some(value(step)?).filter(|s| *s != 0.0), stop: value(stop)? },
+            };
+            match self.timing {
+                None => self.timing = Some(timing),
+                Some(first) if first != timing => {
+                    self.scope.warn(rest, "sources that leave out times get them from the first .tran card, for all of them");
                 }
+                Some(_) => {}
             }
         }
         Ok(())
@@ -209,8 +219,9 @@ impl<'d> Elaborator<'d> {
         }
     }
 
-    /// Everything that refers to devices and nodes of the finished circuit.
-    pub fn controls(&mut self) -> Res<'d, ()> {
+    /// Everything that refers to devices and nodes of the finished circuit. `saves` takes the
+    /// place of the `.save` cards.
+    pub fn controls(&mut self, saves: Option<&'d [String]>) -> Res<'d, ()> {
         for i in std::mem::take(&mut self.initial) {
             let Some(node) = i.node.or_else(|| self.find_node(&i.path, i.name)) else {
                 return self.unknown(&i.path, i.name, true);
@@ -233,19 +244,27 @@ impl<'d> Elaborator<'d> {
         }
 
         let cards = self.top_cards();
-        for (keyword, rest) in &cards {
-            if let Some(a) = self.analysis(keyword, rest)? {
-                self.circuit.analyses.push(a);
-            }
-        }
+        let number = |word| self.number(word);
+        let read = |(keyword, rest): &(&str, &'d str)| {
+            Reader { circuit: &self.circuit, keyword, number: &number }.read(rest).transpose()
+        };
+        self.circuit.analyses = cards.iter().filter_map(read).collect::<Res<'d, _>>()?;
 
-        for (keyword, rest) in &cards {
-            if matches!(*keyword, ".save" | ".probe" | ".print" | ".plot") {
-                self.save(keyword, rest)?;
-            }
+        for item in saves.into_iter().flatten() {
+            self.save_item(item)?;
         }
         // `.print` adds to what is recorded anyway; `.save` replaces it.
-        let given = |k: &str| cards.iter().any(|c| c.0 == k);
+        let replaces = |k: &str| matches!(k, ".save" | ".probe");
+        for (keyword, rest) in &cards {
+            if replaces(keyword) && saves.is_none() {
+                self.save(keyword, rest)?;
+            }
+            self.after(keyword, rest)?;
+            if let Some(why) = left_out(keyword, rest) {
+                self.scope.warn(rest, why);
+            }
+        }
+        let replaced = saves.is_some() || cards.iter().any(|c| replaces(c.0));
         let saves = &mut self.circuit.saves;
         let mut seen = HashSet::new();
         saves.retain(|s| {
@@ -256,7 +275,7 @@ impl<'d> Elaborator<'d> {
                 Save::Internal(d, what) => (3, *d, what.clone()),
             })
         });
-        if !saves.is_empty() && !given(".save") && !given(".probe") {
+        if !saves.is_empty() && !replaced {
             saves.insert(0, Save::AllNodes);
         }
         if saves.contains(&Save::AllNodes) {
@@ -265,137 +284,8 @@ impl<'d> Elaborator<'d> {
         Ok(())
     }
 
-    fn analysis(&mut self, keyword: &str, rest: &'d str) -> Res<'d, Option<Analysis>> {
-        let at = if rest.trim().is_empty() { rest } else { rest.trim_start() };
-        let words = |form: &str, least: usize, most: usize| -> Res<'d, Vec<&'d str>> {
-            let card = Card::new(rest)?;
-            if let Some(p) = card.pairs.first() {
-                return fault(p.name, format!("unexpected '{}=': the form is '{keyword} {form}'", p.name));
-            }
-            if card.words.len() < least || card.words.len() > most {
-                return fault(at, format!("the form is '{keyword} {form}'"));
-            }
-            Ok(card.words)
-        };
-        Ok(Some(match keyword {
-            ".op" => {
-                if let Some(word) = rest.split_whitespace().next() {
-                    return fault(word, format!("unexpected '{word}' after '.op'"));
-                }
-                Analysis::Op
-            }
-            ".dc" => {
-                let words = words("source start stop step [source2 start2 stop2 step2]", 4, 40)?;
-                if !words.len().is_multiple_of(4) {
-                    return fault(at, "the form is '.dc source start stop step [source2 start2 stop2 step2]'");
-                }
-                let sweeps = words.chunks(4).map(|w| self.sweep(w)).collect::<Res<'d, Vec<_>>>()?;
-                if let Some(k) = (1..sweeps.len()).find(|&k| sweeps[..k].iter().any(|s| s.target == sweeps[k].target)) {
-                    return fault(words[4 * k], format!("'{}' is swept twice", words[4 * k]));
-                }
-                Analysis::Dc { sweeps }
-            }
-            ".ac" => {
-                let words = words("dec|oct|lin points start stop", 4, 4)?;
-                let (scale, points, start, stop) = self.frequencies(&words)?;
-                Analysis::Ac { scale, points, start, stop }
-            }
-            ".noise" => self.noise(rest, at)?,
-            ".tran" => {
-                let mut words = words("step stop [start [max_step]] [uic]", 2, 5)?;
-                let uic = words.last() == Some(&"uic");
-                words.truncate(words.len() - uic as usize);
-                if words.len() < 2 || words.len() > 4 {
-                    return fault(at, "the form is '.tran step stop [start [max_step]] [uic]'");
-                }
-                let v = words.iter().map(|w| self.number(w)).collect::<Res<'d, Vec<f64>>>()?;
-                let bad = |k: usize, what: &str| fault(words[k], format!("the {what} of '.tran' cannot be {}", show(v[k])));
-                if v[0] <= 0.0 {
-                    return bad(0, "step");
-                }
-                if v[1] <= 0.0 {
-                    return bad(1, "stop time");
-                }
-                let start = v.get(2).copied().unwrap_or(0.0);
-                if start < 0.0 || start >= v[1] {
-                    return bad(2, "start time");
-                }
-                if v.get(3).is_some_and(|&m| m <= 0.0) {
-                    return bad(3, "largest step");
-                }
-                Analysis::Tran { step: v[0], stop: v[1], start, max_step: v.get(3).copied(), uic }
-            }
-            _ => return Ok(None),
-        }))
-    }
-
-    fn sweep(&self, w: &[&'d str]) -> Res<'d, Sweep> {
-        let target = match self.find_device("", w[0]) {
-            Some(id) if matches!(self.circuit.devices[id as usize].kind, Kind::VSource | Kind::ISource) => SweepTarget::Source(id),
-            Some(_) => return fault(w[0], format!("'{}' cannot be swept: only sources and 'temp' can", w[0])),
-            None if w[0] == "temp" => SweepTarget::Temperature,
-            None => return self.unknown("", w[0], false),
-        };
-        let (start, stop, step) = (self.number(w[1])?, self.number(w[2])?, self.number(w[3])?);
-        if start != stop && (step == 0.0 || (stop > start) != (step > 0.0)) {
-            return fault(w[3], format!("steps of {} do not lead from {} to {}", show(step), show(start), show(stop)));
-        }
-        if target == SweepTarget::Temperature && start.min(stop) <= -273.15 {
-            return fault(w[1], format!("{} is below absolute zero", show(start.min(stop))));
-        }
-        Ok(Sweep { target, start, stop, step })
-    }
-
-    fn frequencies(&self, w: &[&'d str]) -> Res<'d, (SweepScale, usize, f64, f64)> {
-        let scale = match w[0] {
-            "dec" => SweepScale::Decade,
-            "oct" => SweepScale::Octave,
-            "lin" => SweepScale::Linear,
-            other => return fault(other, format!("expected 'dec', 'oct' or 'lin', not '{other}'")),
-        };
-        let (points, start, stop) = (self.number(w[1])?, self.number(w[2])?, self.number(w[3])?);
-        if points < 1.0 || points.fract() != 0.0 || points > 1e9 {
-            return fault(w[1], format!("the number of points cannot be {}", show(points)));
-        }
-        if start < 0.0 || start == 0.0 && scale != SweepScale::Linear {
-            return fault(w[2], format!("the first frequency cannot be {}", show(start)));
-        }
-        if stop < start {
-            return fault(w[3], format!("the last frequency, {}, is below the first", show(stop)));
-        }
-        Ok((scale, points as usize, start, stop))
-    }
-
-    fn noise(&self, rest: &'d str, at: &'d str) -> Res<'d, Analysis> {
-        const FORM: &str = "the form is '.noise v(out[, ref]) source dec|oct|lin points start stop'";
-        let items = items(rest)?;
-        let Some((&output, others)) = items.split_first() else { return fault(at, FORM) };
-        let Some(("v", nodes)) = function(output) else { return fault(at, FORM) };
-        let mut nodes = nodes.split(',').map(str::trim);
-        let mut node = |default: Option<NodeId>| match (nodes.next(), default) {
-            (Some(name), _) if !name.is_empty() => match self.find_node("", name) {
-                Some(n) => Ok(n),
-                None => self.unknown("", name, true),
-            },
-            (None, Some(d)) => Ok(d),
-            _ => fault(at, FORM),
-        };
-        let output = (node(None)?, node(Some(GROUND))?);
-        if nodes.next().is_some() || !(5..=6).contains(&others.len()) {
-            return fault(at, FORM);
-        }
-        let input = match self.find_device("", others[0]) {
-            Some(id) if matches!(self.circuit.devices[id as usize].kind, Kind::VSource | Kind::ISource) => id,
-            Some(_) => return fault(others[0], format!("'{}' is not an independent source", others[0])),
-            None => return self.unknown("", others[0], false),
-        };
-        // A sixth value asks for the noise of each device. We always give it.
-        let (scale, points, start, stop) = self.frequencies(&others[1..5])?;
-        Ok(Analysis::Noise { output, input, scale, points, start, stop })
-    }
-
     /// `.save v(a) i(v1) @m1[gm]`, and the like for `.print` and `.probe`.
-    fn save(&mut self, keyword: &str, rest: &'d str) -> Res<'d, ()> {
+    pub(crate) fn save(&mut self, keyword: &str, rest: &'d str) -> Res<'d, ()> {
         let mut items = items(rest)?;
         if matches!(keyword, ".print" | ".plot" | ".probe")
             && items.first().is_some_and(|w| matches!(*w, "tran" | "ac" | "dc" | "op" | "noise" | "disto"))
@@ -407,118 +297,44 @@ impl<'d> Elaborator<'d> {
             self.circuit.saves.push(Save::AllNodes);
         }
         for item in items {
+            if (keyword, item) == (".probe", "alli") {
+                self.scope.warn(item, "'alli' records the currents of voltage sources and inductors; name those of other devices, as i(r1)");
+            }
             self.save_item(item)?;
         }
         Ok(())
     }
 
-    fn save_item(&mut self, item: &'d str) -> Res<'d, ()> {
-        if matches!(item, "all" | "allv" | "alli") {
-            self.circuit.saves.push(Save::AllNodes);
-            return Ok(());
-        }
-        // Nothing in the circuit depends on what is recorded, so a name that
-        // does not exist is not worth refusing the whole deck.
-        let skip = |e: &Self, why: String| {
-            e.scope.warn(item, format!("cannot record '{item}': {why}"));
-            Ok(())
-        };
-        if let Some(inner) = item.strip_prefix('@') {
-            let Some((device, value)) = inner.strip_suffix(']').and_then(|i| i.split_once('[')) else {
-                return skip(self, "expected '@device[quantity]'".into());
-            };
-            let Some(id) = self.find_device("", device) else {
-                return skip(self, format!("there is no element '{device}'"));
-            };
-            let own_current = value == "i" && has_branch(self.circuit.devices[id as usize].kind);
-            self.circuit.saves.push(if own_current { Save::Current(id) } else { Save::Internal(id, value.to_string()) });
-            return Ok(());
-        }
-        if let Some(device) = item.strip_suffix("#branch") {
-            return match self.find_device("", device) {
-                Some(id) => self.save_current(id, item),
-                None => skip(self, format!("there is no element '{device}'")),
-            };
-        }
-        match function(item) {
-            Some(("v" | "vm" | "vp" | "vr" | "vi" | "vdb" | "vt", nodes)) => {
-                for name in nodes.split(',').map(str::trim) {
-                    match self.find_node("", name) {
-                        Some(GROUND) => {}
-                        Some(n) => self.circuit.saves.push(Save::Voltage(n)),
-                        None => return skip(self, format!("there is no node '{name}'")),
-                    }
-                }
-                Ok(())
+    pub(crate) fn save_item(&mut self, item: &'d str) -> Res<'d, ()> {
+        let mut found = Vec::new();
+        if let Err(why) = wanted(&self.circuit, item, &mut |w| found.push(w)) {
+            if self.save_expression(item)? {
+                return Ok(());
             }
-            Some(("i" | "im" | "ip" | "ir" | "ii" | "idb", device)) => match self.find_device("", device.trim()) {
-                Some(id) => self.save_current(id, item),
-                None => skip(self, format!("there is no element '{}'", device.trim())),
-            },
-            Some((f, _)) => skip(self, format!("'{f}(...)' is not supported")),
-            None => match self.find_node("", item) {
-                Some(GROUND) => Ok(()),
-                Some(n) => {
-                    self.circuit.saves.push(Save::Voltage(n));
-                    Ok(())
-                }
-                None => skip(self, format!("there is no node '{item}'")),
-            },
+            // Nothing in the circuit depends on what is recorded, so a name that
+            // does not exist is not worth refusing the whole deck.
+            self.scope.warn(item, format!("cannot record '{item}': {why}"));
         }
+        for wanted in found {
+            match wanted {
+                Wanted::Save(save) => self.circuit.saves.push(save),
+                Wanted::Current(device) => self.save_current(device, item, item)?,
+            }
+        }
+        Ok(())
     }
 
-    fn save_current(&mut self, device: u32, item: &'d str) -> Res<'d, ()> {
+    /// `at` is where the item stands in the deck.
+    pub(crate) fn save_current(&mut self, device: u32, item: &str, at: &'d str) -> Res<'d, ()> {
         let source = if has_branch(self.circuit.devices[device as usize].kind) {
             device
         } else {
-            let source = self.meter(device, item)?;
+            let source = self.meter(device, at)?;
             let name = &self.circuit.devices[source as usize].name;
-            self.scope.warn(item, format!("the current for '{item}' is that of the added source '{name}'"));
+            self.scope.warn(at, format!("the current for '{item}' is that of the added source '{name}'"));
             source
         };
         self.circuit.saves.push(Save::Current(source));
         Ok(())
     }
-}
-
-/// Splits a list such as `v(a, b) i(v1), out` at blanks and commas outside
-/// brackets.
-fn items(text: &str) -> Res<'_, Vec<&str>> {
-    let b = text.as_bytes();
-    let mut list = Vec::new();
-    let mut at = 0;
-    loop {
-        while at < b.len() && (is_blank(b[at]) || b[at] == b',') {
-            at += 1;
-        }
-        if at == b.len() {
-            return Ok(list);
-        }
-        let start = at;
-        while at < b.len() && !is_blank(b[at]) && b[at] != b',' {
-            if matches!(b[at], b'(' | b'{' | b'\'' | b'"') {
-                match skip_group(text, at) {
-                    Some(end) => at = end,
-                    None => return fault(&text[at..at + 1], format!("'{}' is never closed", b[at] as char)),
-                }
-            } else {
-                at += 1;
-            }
-        }
-        // `v (a)` is as good as `v(a)`.
-        let open = skip_blanks(text, at);
-        if b.get(open) == Some(&b'(') && b[start..at].iter().all(u8::is_ascii_alphabetic) {
-            match skip_group(text, open) {
-                Some(end) => at = end,
-                None => return fault(&text[open..open + 1], "'(' is never closed"),
-            }
-        }
-        list.push(&text[start..at]);
-    }
-}
-
-/// Splits `f(x)` into `f` and `x`.
-fn function(item: &str) -> Option<(&str, &str)> {
-    let (name, rest) = item.split_once('(')?;
-    Some((name.trim_end(), rest.strip_suffix(')')?))
 }

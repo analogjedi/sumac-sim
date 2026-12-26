@@ -1,0 +1,33 @@
+Peak current mode boost 5 V to 9 V whose latch is a pair of NOR gates
+* q and qb are two voltage sources that read each other, as a latch is drawn from gates.
+vin in 0 5
+vref ref 0 1.2
+vclk clk 0 pulse(0 5 0 10n 10n 60n 2u)
+vslope slp 0 pulse(0 0.1 0 1.9u 50n 50n 2u)
+l1 in sw 10u ic=0.7
+s1 sw src gd 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=60m roff=10meg)
+rsense src 0 50m
+d1 sw out sch
+.model sch d(is=5e-7 n=1.05 rs=30m cjo=150p vj=0.4 m=0.45)
+coss sw 0 100p
+cout out esr 47u ic=8.9
+resr esr 0 10m
+rload out 0 22
+rtop out fb 65k
+rbot fb 0 10k
+gea 0 comp ref fb 0.2m
+rea comp 0 1meg
+rc comp cz 10k
+cc cz 0 10n ic=0.15
+cp comp 0 47p ic=0.15
+* blanking of the sensed current by 100 ns
+rb src cs 1k
+cb cs 0 100p
+bcmp rst 0 v = v(cs) + v(slp) > v(comp) ? 5 : 0
+bq q 0 v = (v(rst) > 2.5) || (v(qb) > 2.5) ? 0 : 5
+bqb qb 0 v = (v(clk) > 2.5) || (v(q) > 2.5) ? 0 : 5
+rg q gd 10
+cg gd 0 1n
+.tran 20n 300u uic
+.end

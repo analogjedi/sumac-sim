@@ -14,15 +14,19 @@ from ._lib import lib
 class Handle:
     """Frees the object with the Python one. The lock is there because the
     library wants one thread at a time per object, and ctypes releases the
-    interpreter lock during a call."""
+    interpreter lock during a call. An object that is part of another one lives as
+    long as its ``owner``, which is kept, and is not freed here."""
 
-    def __init__(self, pointer, kind):
+    def __init__(self, pointer, kind, owner=None):
         self.pointer = pointer
+        self._owner = owner
         self._lock = threading.RLock()
         #: Threads in `run_interruptible` for this object.
         self.waiting = set()
-        self._error = getattr(lib, f"sumac_{kind}_error")
-        self._finalizer = weakref.finalize(self, getattr(lib, f"sumac_{kind}_free"), pointer)
+        # An outcome has an error for each step, so its function has another name.
+        self._error = getattr(lib, f"sumac_{kind}_message" if kind == "outcome" else f"sumac_{kind}_error")
+        if owner is None:
+            self._finalizer = weakref.finalize(self, getattr(lib, f"sumac_{kind}_free"), pointer)
 
     def alone(self):
         """The lock, for use in a ``with`` statement that keeps other threads out

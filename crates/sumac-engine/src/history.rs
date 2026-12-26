@@ -27,6 +27,10 @@ impl History {
     pub fn newest(&self) -> &[f64] {
         &self.points[0].1
     }
+    /// The point before that one, if there are two.
+    pub fn older(&self) -> &[f64] {
+        &self.points[1].1
+    }
     pub fn push(&mut self, t: f64, x: &[f64]) {
         self.points.rotate_right(1);
         self.points[0].0 = t;
@@ -76,6 +80,13 @@ impl History {
         let bend = ((x1 - x0) / (t1 - t0) - (x0 - xb) / (t0 - tb)) / (t1 - tb);
         linear + bend * (t - t0) * (t - t1)
     }
+}
+
+/// Value at `t` of the cubic through two points, each given as a time, a value and a slope.
+pub fn cubic((t0, x0, p0): (f64, f64, f64), (t1, x1, p1): (f64, f64, f64), t: f64) -> f64 {
+    let h = t1 - t0;
+    let (s, d) = ((t - t0) / h, x1 - x0);
+    x0 + s * (d + (1.0 - s) * ((1.0 - s) * (h * p0 - d) + s * (d - h * p1)))
 }
 
 /// Lagrange weights at `t` for points at the given times.

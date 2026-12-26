@@ -1,0 +1,32 @@
+Push-pull converter 12 V to 170 V at 50 kHz, the front end of an inverter, from zero
+vin in 0 12
+rin in c 5m
+la c d1 24u
+lb d2 c 24u
+kab la lb 0.997
+vga ga 0 pulse(0 10 0 50n 50n 9.2u 20u)
+vgb gb 0 pulse(0 10 10u 50n 50n 9.2u 20u)
+s1 d1 0 ga 0 fet
+s2 d2 0 gb 0 fet
+.model fet sw(vt=5 vh=1 ron=8m roff=1meg)
+db1 0 d1 body
+db2 0 d2 body
+.model body d(is=1e-11 n=1.2 rs=5m cjo=1.5n vj=0.7 m=0.4 tt=50n)
+rs1 d1 e1 4.7
+cs1 e1 0 10n
+rs2 d2 e2 4.7
+cs2 e2 0 10n
+ls s1 s2 5.4m
+ka la ls 0.996
+kb lb ls 0.996
+dr1 s1 p uf
+dr2 s2 p uf
+dr3 m s1 uf
+dr4 m s2 uf
+.model uf d(is=1e-10 n=1.8 rs=50m cjo=30p tt=40n)
+lo p out 470u
+cout out m 47u
+rload out m 300
+rg m 0 1meg
+.tran 200n 3m uic
+.end

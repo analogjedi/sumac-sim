@@ -25,7 +25,8 @@ transistors) it is ngspice with tight tolerances.  What each judge looks at, wha
 allows and why is said at its family; tests/referee/test_families.py gives every
 judge records that are right and records that are not.
 --check compares EXE with the table of expected outcomes, expected.txt, and
-fails if one is worse.  --table writes such a table: Sumac first, then ngspice.
+fails if one is worse.  --table writes such a table: Sumac first, then ngspice, and
+where Sumac is WRONG the reason that expected.txt gives, or a ? if it has none yet.
 A row that the table expects as WRONG or stop for Sumac is a defect that is
 known and not yet fixed.  In race the rings have no answer and in contradiction
 no circuit has one: there a stop is right.
@@ -111,6 +112,7 @@ import argparse
 import cmath
 import contextlib
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -148,12 +150,16 @@ class Case:
     returns whether they are right, and a remark.  `saves` are nodes, or
     currents written as i(v1).  `ng_body` is the circuit for ngspice where it
     needs other words for the same thing; `kit`: the circuit uses SKY130.
-    `seconds`: how long a run may take, where that is less than --timeout."""
+    `seconds`: how long a run may take, where that is less than --timeout.
+    `solved`: the judge takes one argument more, the times at which the circuit was
+    solved.  Sumac writes more rows than those.  Where a line from one to the next would
+    miss some of the charge that a source has delivered, a row between them holds it, and
+    the current in such a row is no value of that moment (docs/architecture.md, "Rows")."""
 
-    def __init__(self, name, body, analysis, saves, reltol, judge, ng_body=None, kit=False, seconds=math.inf):
+    def __init__(self, name, body, analysis, saves, reltol, judge, ng_body=None, kit=False, seconds=math.inf, solved=False):
         self.name, self.body, self.analysis = name, body, analysis
         self.saves, self.reltol, self.judge = saves, reltol, judge
-        self.ng_body, self.kit, self.seconds = ng_body or body, kit, seconds
+        self.ng_body, self.kit, self.seconds, self.solved = ng_body or body, kit, seconds, solved
 
 
 def root(f, lo, hi):
@@ -604,6 +610,19 @@ def falls(t, y, level):
     return crossings(t, [-v for v in y], -level)
 
 
+def trough(t, y, after):
+    """The lowest that a curve comes to later than `after`, between the rows: that of the
+    parabola through its lowest row and the ones before and after it."""
+    k = min((k for k in range(len(t)) if t[k] > after), key=lambda k: y[k])
+    a, c = (next((j for j in way if t[j] != t[k]), None) for way in (range(k - 1, -1, -1), range(k + 1, len(t))))
+    if a is None or c is None:
+        return y[k]
+    before, behind = t[k] - t[a], t[c] - t[k]
+    down, up = (y[k] - y[a]) / before, (y[c] - y[k]) / behind
+    slope = (down * behind + up * before) / (before + behind)
+    return y[k] - slope ** 2 * (before + behind) / (4 * (up - down)) if up > down else y[k]
+
+
 def rk4(f, t, y, h):
     k1 = f(t, y)
     k2 = f(t + h / 2, y + h / 2 * k1)
@@ -618,7 +637,7 @@ def simpson(f, a, b, n):
 
 def with_reltol(judge, reltol):
     """A judge whose limits depend on the tolerance asked for."""
-    return lambda t, d: judge(t, d, reltol)
+    return lambda t, d, *solved: judge(t, d, reltol, *solved)
 
 
 def current():
@@ -703,8 +722,8 @@ def flyback():
     1.19 A go through a diode into a rail, with 100 pF and 100 kilohm at the
     node.  Judged: the coil's current when the switch opens, the top of the
     clamp, the time the diode conducts (the integral of L di over the voltage
-    across the coil), and the first swing of the ring that follows, which dies
-    within 20 us.  And every row but those within a microsecond of a change: the current
+    across the coil), and the trough of the ring that follows, which may lie between two
+    rows and dies within 20 us.  And every row but those within a microsecond of a change: the current
     on its way up and down within 20 reltol, or 1 %, of its largest, the node where the
     switch or the diode holds it, and in the ring, whose later swings are not compared one
     by one, both within what is left of it by then and 5 % of its first swing."""
@@ -749,7 +768,7 @@ def flyback():
                         return False, "the clamp is never left"
                     time = abs((left - opens) / held - 1)
                     peak = max(x) - rail - drop(clamped, volts)
-                    ring = abs(min(v for s, v in zip(t, x) if s > left) - (12 - 0.9515 * swing)) / swing
+                    ring = abs(trough(t, x, left) - (12 - 0.9515 * swing)) / swing
                     good = amps < max(5 * reltol, 1e-3) and time < max(10 * reltol, 1e-2) and abs(peak) < 3 * volts + 1e-3 * rail and ring < 0.02 \
                         and amp < max(20 * reltol, 1e-2) * clamped and volt < 3 * volts + 1e-3 * rail and tail < 0.05
                     return good, f"coil {amps:.1e}, clamp time {time:.1e}, peak {peak:+.2g} V, ring {ring:.1e}; rows: current {amp / clamped:.1e}, node {volt:.2g} V, tail {tail:.1e}"
@@ -1127,7 +1146,9 @@ def sky():
     tolerances: the transistor equations are the same.  Judged there: the voltages in
     the mean within 10 reltol or 0.3 %, the charges that the currents move within 10
     reltol or 1 %, and every row of all of them within 20 reltol or 2 % of the range,
-    where it may be a step early or late.
+    where it may be a step early or late.  When the diode has let go, the coil's node rings
+    with a period of 20 ns.  With steps of up to 1 ns ngspice is up to 4 % of the range off
+    there, so its steps are 20 ps at most, and with those of 5 ps it says the same.
 
     The oscillator would take 2 RC ln 3 = 219.7 ns if its inverters did nothing
     but follow.  But an edge of the comparator reaches the second one through the
@@ -1142,12 +1163,12 @@ def sky():
     every row must lie within 20 mV of a wave that turns at 0.445 and 1.355 V."""
     head = kit_head()
 
-    def like_tight(body, analysis, saves, end):
+    def like_tight(body, analysis, saves, end, truth):
         def judge(t, d, reltol):
             # ngspice gives up on the coil with all of TIGHT.
             for options in (TIGHT, "reltol=1e-5 abstol=1e-13 vntol=1e-7"):
                 try:
-                    rt, rd = ngspice(head + body, analysis, saves, options, kit=True)
+                    rt, rd = ngspice(head + body, truth, saves, options, kit=True)
                     break
                 except Stopped as e:
                     said = str(e)
@@ -1171,12 +1192,12 @@ def sky():
     for n in (1.0, 0.01):
         circuits.append((f"switch n={n:g}", "Vdd vdd 0 1.8\nVin in 0 pulse(0 1.8 1n 100p 100p 4n 10n)\nXp out in vdd vdd pfet w=1.3 l=0.15\n"
                          "Xn out in 0 0 nfet w=0.65 l=0.15\nCl out 0 20f\nV5 v5 0 5\nS1 v5 y out 0 SW\n.model SW sw(vt=0.9 vh=0.1 ron=100 roff=1e9)\n"
-                         f"C2 y 0 1p\nR2 y 0 10k\nD1 y r DI\n.model DI D(is=1e-9 n={n:g})\nVr r 0 3.3\n", "tran 20p 30n", ["out", "y", "i(vr)"], 30e-9))
+                         f"C2 y 0 1p\nR2 y 0 10k\nD1 y r DI\n.model DI D(is=1e-9 n={n:g})\nVr r 0 3.3\n", "tran 20p 30n", ["out", "y", "i(vr)"], 30e-9, "tran 20p 30n"))
         circuits.append((f"coil n={n:g}", "Vdd vdd 0 3.3\nL1 vdd d 10u\nXn d g 0 0 nfet_5v w=100 l=0.5\nVg g 0 pulse(0 5 10n 1n 1n 100n 400n)\n"
-                         f"D1 d r DI\n.model DI D(is=1e-9 n={n:g})\nVr r 0 5\nC1 d 0 1p\n", "tran 1n 1u", ["d", "i(vr)", "i(vdd)"], 1e-6))
-    for name, body, analysis, saves, end in circuits:
+                         f"D1 d r DI\n.model DI D(is=1e-9 n={n:g})\nVr r 0 5\nC1 d 0 1p\n", "tran 1n 1u", ["d", "i(vr)", "i(vdd)"], 1e-6, "tran 20p 1u 0 20p"))
+    for name, body, analysis, saves, end, truth in circuits:
         for r in (1e-2, 1e-3, 1e-4):
-            yield Case(f"{name} {r:g}", head + body, analysis, saves, r, with_reltol(like_tight(body, analysis, saves, end), r),
+            yield Case(f"{name} {r:g}", head + body, analysis, saves, r, with_reltol(like_tight(body, analysis, saves, end, truth), r),
                        kit=True)
     for kind in ("comparison", "tanh"):
         for r in (1e-2, 1e-3, 1e-4):
@@ -1292,9 +1313,10 @@ def held():
     and a trapezoid with edges of 1 us.  Judged at every point but the one at time 0,
     which holds the operating point, where a capacitor carries nothing: the current of
     the source against 20 reltol of its peak (at a corner of the trapezoid the value on
-    either side is right), v(out) against 20 times what a node is solved to, reltol of its
-    1 V and the 1 uV of `vntol`, which counts here because reltol goes down to 1e-6, and
-    the charge that the source has delivered against the same on 1 nF.  With all three
+    either side is right).  Judged at every row, also those within a step: v(out) against
+    20 times what a node is solved to, reltol of its 1 V and the 1 uV of `vntol`, which
+    counts here because reltol goes down to 1e-6; and by the lines between all rows the
+    charge that the source has delivered, against the same on 1 nF.  With all three
     formulas."""
     w, tau, C = math.tau * 1e6, 1e-6, 1e-9
 
@@ -1321,16 +1343,17 @@ def held():
             start = stop
         raise AssertionError
 
-    def judge(t, d, reltol, exact, peak, at_corner):
+    def judge(t, d, reltol, exact, peak, at_corner, solved):
         i, out = d["i(v1)"], d["out"]
         worst = volts = 0.0
         for k in range(1, len(t)):
             near = [c for c in at_corner if abs(t[k] - c) <= 1e-12]
             want = [exact(near[0], -1.0), exact(near[0], 1.0)] if near else [exact(t[k])]
-            worst = max(worst, min(abs(i[k] - a) for a, _ in want))
+            if near or solved is None or t[k] in solved:
+                worst = max(worst, min(abs(i[k] - a) for a, _ in want))
             volts = max(volts, abs(out[k] - want[0][1]))
         # What the source has delivered from the first step on, by the lines between the
-        # points.
+        # rows.
         moved = trapezoid(t[1:], i[1:]) - sum((exact(t[k])[0] + exact(t[k + 1], -1.0)[0]) / 2 * (t[k + 1] - t[k]) for k in range(1, len(t) - 1))
         node = reltol + 1e-6
         good = worst < 20 * reltol * peak and volts < 20 * node and abs(moved) < 20 * node * 1e-9
@@ -1343,8 +1366,8 @@ def held():
             body = source + f"C1 in 0 1n\nR1 in out 1k\nC2 out 0 1n\n.options method={method}\n"
             for r in (1e-2, 1e-3, 1e-4, 1e-5, 1e-6):
                 yield Case(f"{name} {method} {r:g}", body, "tran 0.5u 5u", ["out", "i(v1)"], r,
-                           lambda t, d, r=r, exact=exact, peak=peak, at_corner=at_corner: judge(t, d, r, exact, peak, at_corner),
-                           body.replace("method=trbdf2", "method=trap"))
+                           lambda t, d, solved=None, r=r, exact=exact, peak=peak, at_corner=at_corner: judge(t, d, r, exact, peak, at_corner, solved),
+                           body.replace("method=trbdf2", "method=trap"), solved=True)
 
 
 def ammeter():
@@ -2520,12 +2543,14 @@ def charged(stored, cap, wave, slope, stop, corners=(), jumps=None):
     0: the current -C(v) dv/dt within 20 reltol of its peak, where at a corner either side
     is right, and also at the last row before and the first after the voltage passes
     `jumps`; and the charge that the lines between the rows have delivered by then, against
-    what is stored, within 20 reltol of all that moves in the run."""
+    what is stored, within 20 reltol of all that moves in the run.  If the times at which
+    the circuit was `solved` are given, only the currents there and at the corners are
+    values, and the charge is still judged at every row."""
     fine = [stop * k / 5000 for k in range(5001)]
     peak = max(abs(cap(wave(s)) * slope(s, 1)) for s in fine)
     moves = sum(abs(stored(wave(b)) - stored(wave(a))) for a, b in zip(fine, fine[1:]))
 
-    def judge(t, d, reltol):
+    def judge(t, d, reltol, solved=None):
         i, off, charge, given = d["i(v1)"], 0.0, 0.0, 0.0
         for k in range(1, len(t)):
             c, v = corner(t[k], corners), wave(t[k])
@@ -2535,7 +2560,8 @@ def charged(stored, cap, wave, slope, stop, corners=(), jumps=None):
                 if min(around) <= jumps <= max(around):
                     caps = [cap(jumps - 1e-9), cap(jumps + 1e-9)]
             slopes = [slope(t[k], 1)] if c is None else [slope(c, -1), slope(c, 1)]
-            off = max(off, min(abs(i[k] + a * b) for a in caps for b in slopes))
+            if c is not None or solved is None or t[k] in solved:
+                off = max(off, min(abs(i[k] + a * b) for a in caps for b in slopes))
             if k > 1:
                 given -= (i[k - 1] + i[k]) / 2 * (t[k] - t[k - 1])
             charge = max(charge, abs(given - stored(v) + stored(wave(t[1]))))
@@ -2562,7 +2588,7 @@ def varactor():
         for name, (source, analysis, judge) in waves.items():
             for r in RELTOLS if m == 0.5 else (1e-3,):
                 yield Case(f"{name} m={m:g} {r:g}", source + f"D1 0 a DV\n.model DV D(is=1e-14 cjo=1n vj=0.7 m={m:g})\n", analysis, ["i(v1)"], r,
-                           with_reltol(judge, r))
+                           with_reltol(judge, r), solved=True)
 
 
 def capjump():
@@ -2867,11 +2893,11 @@ def bridgeonset():
     ends lie equally far from the middle of the load and one equation is left,
     C dv/dt = 2 Is (exp(-v / 2 Vt) cosh(vs / 2 Vt) - 1) - v / R, and the source gives
     2 Is exp(-v / 2 Vt) sinh(vs / 2 Vt).  Integrated here in steps of 2 ns, and steps of 4
-    ns give the same.  With two ammeters in the bridge the circuit is the same.  Judged at
-    every row: the source's current within 20 reltol of its peak and the load's voltage
-    within 20 reltol of 10 V, as early or late as 20 reltol of 1 / w, the time in which
-    the sine passes 20 reltol of its height; and the charge that the source moves in each
-    half period, within 20 reltol."""
+    ns give the same.  With two ammeters in the bridge the circuit is the same.  Judged:
+    the source's current within 20 reltol of its peak at every point, and at every row the
+    load's voltage within 20 reltol of 10 V, both as early or late as 20 reltol of 1 / w, the
+    time in which the sine passes 20 reltol of its height; and by the lines between all rows
+    the charge that the source moves in each half period, within 20 reltol."""
     IS1, e, w, HALF = 1e-12, 2 * VT, math.tau * 42.9e3, 0.5 / 42.9e3
     source = lambda t: 10 * math.sin(w * t)
     for c, stop in ((2.2e-9, 70e-6), (22e-9, 70e-6)):
@@ -2886,11 +2912,12 @@ def bridgeonset():
         amps = [-math.copysign(diodes(source(t), v) * -math.expm1(-2 * abs(source(t)) / e), source(t)) for t, v in zip(ts, vs)]
         moved = [trapezoid(ts, amps, k * HALF, (k + 1) * HALF) for k in range(int(stop / HALF))]
 
-        def judge(t, d, reltol, ts=ts, vs=vs, amps=amps, moved=moved, stop=stop):
+        def judge(t, d, reltol, solved=None, ts=ts, vs=vs, amps=amps, moved=moved, stop=stop):
             slack = 20 * reltol / w
             low, top = min(amps), max(amps)
             peak = (top - low) / 2
-            row = distances(t, d["i(v1)"], lambda s: between(ts, amps, s), stop, slack)[1] * (top - low) / peak
+            points = [k for k, s in enumerate(t) if solved is None or s in solved]
+            row = distances([t[k] for k in points], [d["i(v1)"][k] for k in points], lambda s: between(ts, amps, s), stop, slack)[1] * (top - low) / peak
             load = distances(t, d["p"], lambda s: between(ts, vs, s), stop, slack)[1] * max(vs) / 10
             charge = max(abs(trapezoid(t, d["i(v1)"], k * HALF, (k + 1) * HALF) / q - 1) for k, q in enumerate(moved))
             high = max(max(d["i(v1)"]) / top, min(d["i(v1)"]) / low)
@@ -2901,7 +2928,8 @@ def bridgeonset():
             body = f"V1 a b sin(0 10 42.9k)\nD1 a {up} DI\nD2 b p DI\nD3 0 a DI\nD4 {down} b DI\nR1 p 0 2.5k\nC1 p 0 {c:g}\n.model DI D(is=1e-12 n=1)\n" \
                 + ("Vm1 p1 p 0\nVm2 0 q 0\n" if meters else "")
             for r in (1e-2, 1e-3, 1e-4) if (c < 1e-8) == meters else (1e-2, 1e-3):
-                yield Case(f"{c * 1e9:g}nF {'ammeters ' if meters else ''}{r:g}", body, f"tran 2.6u {stop * 1e6:g}u", ["p", "i(v1)"], r, with_reltol(judge, r))
+                yield Case(f"{c * 1e9:g}nF {'ammeters ' if meters else ''}{r:g}", body, f"tran 2.6u {stop * 1e6:g}u", ["p", "i(v1)"], r, with_reltol(judge, r),
+                           solved=True)
 
 
 # When something happens --------------------------------------------------------------------
@@ -3136,14 +3164,21 @@ def sumac(exe, case, folder, seconds):
     (folder / "deck.cir").write_text(deck)
     raw = folder / "out.raw"
     raw.unlink(missing_ok=True)
-    code, text = execute([exe, "run", "deck.cir", "--raw", "out.raw", "--reltol", f"{case.reltol:g}", "--threads", "1", "--quiet"],
-                         folder, seconds)
+    command = [exe, "run", "deck.cir", "--raw", "out.raw", "--reltol", f"{case.reltol:g}", "--threads", "1", "--quiet"]
+    code, text = execute(command, folder, seconds)
     if code != 0 or not raw.exists():
         said = " ".join(text.split())
         raise Stopped(said[-200:], code > 0 and "panicked" not in said and bool(said))
     if raw.stat().st_size > 50e6:
         raise Stopped(f"a record of {raw.stat().st_size / 1e6:.0f} MB, which nobody can read", False)
-    return result(raw)
+    record = result(raw)
+    if case.solved:
+        # The file does not say which rows these are.  An older engine does not know the
+        # option, and all its rows are judged as values.
+        code, _ = execute(command + ["--points-only"], folder, seconds)
+        if code == 0:
+            record += set(result(raw)[0]),
+    return record
 
 
 def ngspice(body, analysis, saves, options, seconds=600, kit=False):
@@ -3176,7 +3211,7 @@ def ngspice(body, analysis, saves, options, seconds=600, kit=False):
 
 def judge(case, run):
     try:
-        axis, data = run()
+        axis, data, *solved = run()
     except Stopped as e:
         return ("stop" if e.honest else "CRASH"), str(e)
     if not all(math.isfinite(v) for s in case.saves for v in data[s]):
@@ -3185,7 +3220,7 @@ def judge(case, run):
     if lacks:
         return "WRONG", lacks
     try:
-        good, remark = case.judge(axis, data)
+        good, remark = case.judge(axis, data, *solved)
     except (ArithmeticError, LookupError, ValueError) as e:
         # A run that ends early or holds nothing to measure is no right result.
         return "WRONG", f"cannot be judged: {e!r}"
@@ -3200,13 +3235,16 @@ HEAD = """\
 # ngspice 47 ran at the same reltol and its default options otherwise. "meter" in a setting is an ammeter in
 # series, not the integrator that the manual recommends.
 # The circuits were picked because they hurt one simulator or another. The counts say nothing about yours.
+# After each WRONG of Sumac stands what is wrong. "?" there means that nobody has said yet.
 """
 
 
 def expected():
-    """What expected.txt says of Sumac, for each setting."""
+    """What expected.txt says of Sumac, for each setting: (the outcome, the reason if it is
+    WRONG)."""
     rows = [line for line in (HERE / "expected.txt").read_text().splitlines() if line and not line.startswith("#")]
-    return {line[:44].rstrip(): line[45:].split()[0] for line in rows}
+    words = {line[:44].rstrip(): line[45:].split() for line in rows}
+    return {key: (said[0], " ".join(itertools.dropwhile(RANK.__contains__, said))) for key, said in words.items()}
 
 
 def main():
@@ -3270,10 +3308,12 @@ def main():
     if a.table and skipped:
         sys.exit(f"{a.table} is not written: the skipped families would be missing in it")
     if a.table:
-        lines = [f"{key:44} " + " ".join(f"{row[n][0]:6}" for n in names) for key, row in results.items()]
+        known = {key: why for key, (_, why) in expected().items()}
+        why = lambda key, outcome: f"  {known.get(key) or '?'}" if outcome in ("WRONG", "CRASH") else ""
+        lines = [f"{key:44} " + " ".join(f"{row[n][0]:6}" for n in names) + why(key, row[names[0]][0]) for key, row in results.items()]
         Path(a.table).write_text(HEAD + f"# {'setting':42} " + " ".join(f"{n:6}" for n in names) + "\n" + "\n".join(s.rstrip() for s in lines) + "\n")
     if a.check:
-        table = expected()
+        table = {key: outcome for key, (outcome, _) in expected().items()}
         rank = {k: RANK[row["sumac"][0]] for k, row in results.items()}
         missing = [k for k in rank if k not in table]
         worse = [k for k in rank if k in table and rank[k] > RANK[table[k]]]

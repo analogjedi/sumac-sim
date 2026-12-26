@@ -10,7 +10,7 @@ use crate::result::{raw_format, SumacResult, ResultBody};
 use sumac::circuit::{
     Analysis, Circuit, Device, Kind, ModelCard, ModelKind, Params, Save, Source, Sweep, SweepScale, SweepTarget, Wave,
 };
-use sumac::{raw::RawWriter, BinWidth, Design, Error, ErrorKind, LoadOptions, Memory, Sink};
+use sumac::{raw::RawWriter, BinWidth, Design, Error, ErrorKind, LoadOptions, Mark, Memory, Rules, Sink};
 use std::ffi::{c_char, c_double, c_int, CString};
 use std::path::{Path, PathBuf};
 use std::ptr;
@@ -76,6 +76,8 @@ pub type SumacCircuit = Handle<CircuitBody>;
 
 pub struct CircuitBody {
     pub(crate) design: Design,
+    /// The netlist, as the user named it.
+    pub(crate) name: String,
     load: LoadOptions,
     /// Something was loaded or added, so nothing else may be loaded.
     used: bool,
@@ -83,6 +85,8 @@ pub struct CircuitBody {
     /// or used.
     pub(crate) warnings: Vec<CString>,
     pub(crate) watch: Watch,
+    /// What the netlist may do when everything it asks for is done.
+    pub(crate) rules: Rules,
 }
 
 impl CircuitBody {
@@ -128,10 +132,12 @@ pub unsafe extern "C" fn sumac_circuit_create(out: *mut *mut SumacCircuit) -> c_
 fn create(out: &mut *mut SumacCircuit) -> c_int {
     *out = Handle::make(CircuitBody {
         design: Design::from_circuit(Circuit::new("")),
+        name: String::new(),
         load: LoadOptions::default(),
         used: false,
         warnings: Vec::new(),
         watch: Watch::default(),
+        rules: Rules::default(),
     });
     SUMAC_OK
 }
@@ -166,13 +172,14 @@ pub unsafe extern "C" fn sumac_circuit_add_include_dir(circuit: *mut SumacCircui
     })
 }
 
-fn load(c: &mut CircuitBody, read: impl FnOnce(&LoadOptions) -> Result<Design, Error>) -> Result<(), Error> {
+fn load(c: &mut CircuitBody, name: &str, read: impl FnOnce(&LoadOptions) -> Result<Design, Error>) -> Result<(), Error> {
     if c.used {
         return Err(Error::new(ErrorKind::State, "this circuit already has contents: create another"));
     }
     c.warnings.clear();
     let design = read(&c.load).map_err(|e| noticed(&mut c.warnings, e))?;
     c.design.replace_circuit(design);
+    c.name = name.into();
     c.used = true;
     Ok(())
 }
@@ -187,7 +194,7 @@ pub(crate) fn noticed(warnings: &mut Vec<CString>, e: Error) -> Error {
 pub unsafe extern "C" fn sumac_circuit_load_file(circuit: *mut SumacCircuit, path: *const c_char) -> c_int {
     call(circuit, |c| {
         let path = string(path, "path")?;
-        load(c, |how| Design::load(Path::new(path), how))
+        load(c, path, |how| Design::load(Path::new(path), how))
     })
 }
 
@@ -199,7 +206,7 @@ pub unsafe extern "C" fn sumac_circuit_load_string(
 ) -> c_int {
     call(circuit, |c| {
         let (netlist, name) = (string(netlist, "netlist")?, string(name, "name")?);
-        load(c, |how| Design::parse(netlist, Path::new(name), how))
+        load(c, name, |how| Design::parse(netlist, Path::new(name), how))
     })
 }
 
@@ -671,6 +678,10 @@ impl Sink for Both<'_> {
         self.0.point(row)?;
         self.1.point(row)
     }
+    fn row(&mut self, row: &[f64], mark: Mark) -> Result<(), Error> {
+        self.0.row(row, mark)?;
+        self.1.row(row, mark)
+    }
     fn incomplete(&mut self, why: &Error) {
         self.0.incomplete(why);
         self.1.incomplete(why);
@@ -711,7 +722,7 @@ pub unsafe extern "C" fn sumac_circuit_run(
     call(circuit, |c| {
         c.warnings.clear();
         let mut tell = c.watch.tell();
-        let mut control = c.watch.control(&mut tell);
+        let mut control = c.watch.control(ptr::null(), &mut tell);
         let mut writer = match raw_path.is_null() {
             true => None,
             false => {
@@ -730,7 +741,8 @@ pub unsafe extern "C" fn sumac_circuit_run(
         let mut run = run.map_err(|e| noticed(&mut c.warnings, e))?;
         // A file that cannot be completed must not cost the results in memory.
         let written = writer.map_or(Ok(()), RawWriter::finish);
-        c.warnings = run.warnings.iter().map(|w| text(w.as_str())).collect();
+        // A state that does not last changes what the results mean.
+        c.warnings = run.warnings.iter().chain(&run.notes).map(|w| text(w.as_str())).collect();
         run.plots = memory.plots;
         // That it was cancelled matters more than what failed before.
         let failed = run.cancelled().or(run.error()).cloned().or(written.err());

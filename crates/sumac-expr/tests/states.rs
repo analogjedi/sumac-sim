@@ -49,6 +49,25 @@ fn each_side_goes_on_as_if_there_were_no_jump() {
     assert_eq!(seen_from(&p, 2.0, 2.5), (8.0, 2.0));
 }
 
+/// What one comparison decides may be the level of another, as in a comparator with hysteresis. The
+/// states asked for are those of the law as a whole, not of each of them with the other one held.
+#[test]
+fn comparisons_in_each_other_ask_for_states_that_go_together() {
+    // x < (y > 2 ? 3 : 1) ? 5 : 0
+    let y_above = Expr::Bin(BinOp::Gt, Box::new(Expr::Var(1)), num(2.0));
+    let level = Expr::If(Box::new(y_above), num(3.0), num(1.0));
+    let p = Program::new(Expr::If(Box::new(Expr::Bin(BinOp::Lt, x(), Box::new(level))), num(5.0), num(0.0)), 2);
+    let free = |x: f64, y: f64| {
+        let mut now = vec![0.0; p.n_states()];
+        (p.held(&[x, y], None, None, &mut now), now)
+    };
+    // Held where the first is true and the second is not, although y has got to 5 by now.
+    let ((_, from), (_, there)) = (free(0.0, 0.0), free(2.0, 5.0));
+    let mut now = from.clone();
+    assert_eq!(p.held(&[2.0, 5.0], None, Some(&from), &mut now), 5.0);
+    assert!(from != there && now == there, "asks for {now:?} and not for {there:?}");
+}
+
 #[test]
 fn only_what_jumps_has_a_state() {
     let f = |f, args| Program::new(Expr::Call(f, args), 1).n_states();

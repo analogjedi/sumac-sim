@@ -12,6 +12,8 @@
  *   sumac_circuit   a circuit and its settings: read from a netlist, or built
  *                   element by element.
  *   sumac_result    the results of one run. Independent of the circuit.
+ *   sumac_outcome   everything a netlist asks for: the results of each step of
+ *                   its sweep. Independent of the circuit.
  *   sumac_sim       a simulation stepped by hand. Independent of the circuit.
  *   sumac_cancel    a flag that stops a run or a simulation from outside.
  * Free each with its _free function; freeing NULL does nothing. Nor does freeing
@@ -33,9 +35,11 @@
  *   SUMAC_ERR_STATE and does not disturb the call under way. Until that one
  *   returns, _error says that the object is in use.
  *   Arrays and strings obtained from a sumac_result may be read by any number
- *   of threads until the result is freed. The simulator may start worker threads
- *   of its own (option "threads"). sumac_cancel is the exception: all its
- *   functions but _free may be called at any time from any thread.
+ *   of threads until the result is freed. A sumac_outcome may be used by any
+ *   number of threads at once: nothing but _free changes it. The simulator may
+ *   start worker threads of its own (option "threads"). sumac_cancel is the
+ *   exception: all its functions but _free may be called at any time from any
+ *   thread.
  *
  * Strings are UTF-8 and end in a zero byte. Names of nodes and devices ignore
  * case; a name with white space or control
@@ -58,7 +62,7 @@ extern "C" {
 #endif
 
 #define SUMAC_API_VERSION_MAJOR 0
-#define SUMAC_API_VERSION_MINOR 3
+#define SUMAC_API_VERSION_MINOR 4
 
 /* Status of a call. */
 #define SUMAC_OK 0
@@ -74,6 +78,7 @@ extern "C" {
 
 typedef struct sumac_circuit sumac_circuit;
 typedef struct sumac_result sumac_result;
+typedef struct sumac_outcome sumac_outcome;
 typedef struct sumac_sim sumac_sim;
 typedef struct sumac_cancel sumac_cancel;
 
@@ -144,6 +149,11 @@ int sumac_circuit_set_param(sumac_circuit *circuit, const char *name, double val
 /* reltol vntol abstol chgtol gmin trtol tnom itl1 itl2 itl4 threads method
  * (0 trapezoidal, 1 Gear), temp, seed. At most 256 threads. */
 int sumac_circuit_set_option(sumac_circuit *circuit, const char *name, double value);
+/* After loading: a number in the place of the one in the netlist. "r1", "v1" and
+ * "x1.c2" are the value of a device, "m1[w]" is a parameter of one, "rm(tc1)" a
+ * parameter of a model. The next run works the whole circuit out anew, as if the
+ * number had been written there, and refuses a name that does not exist. */
+int sumac_circuit_alter(sumac_circuit *circuit, const char *target, double value);
 /* The program will drive this independent source. It starts at initial, or,
  * if initial is NaN, at its DC value. */
 int sumac_circuit_source_external(sumac_circuit *circuit, const char *source, double initial);
@@ -195,15 +205,18 @@ int sumac_circuit_add_ac(sumac_circuit *circuit, int scale, size_t points, doubl
  * over frequency, then the totals over the whole range as RMS values. */
 int sumac_circuit_add_noise(sumac_circuit *circuit, uint32_t output, uint32_t reference,
                             const char *input, int scale, size_t points, double start, double stop);
-/* max_step 0 means the default. Nothing before start is recorded. */
+/* step 0 means none is given; max_step 0 means the default, which is step or a
+ * fiftieth of the time recorded, whichever is shorter. Nothing before start is
+ * recorded. */
 int sumac_circuit_add_tran(sumac_circuit *circuit, double step, double stop, double start,
                            double max_step, int uic);
 /* "all", "v(node)" or "i(device)". Without any, everything is recorded. */
 int sumac_circuit_save(sumac_circuit *circuit, const char *what);
 
-/* Warnings of the last run. When a netlist cannot be loaded, or a circuit cannot
- * be run or stepped, they are what had been noticed until then: the cause is
- * often there. The strings live until the next call that loads, runs or makes a
+/* Warnings of the last run, and what it found out about states that the circuit
+ * does not stay in, such as an oscillator at rest. When a netlist cannot be
+ * loaded, or a circuit cannot be run or stepped, they are what had been noticed
+ * until then: the cause is often there. The strings live until the next call that loads, runs or makes a
  * sumac_sim. */
 int sumac_circuit_warning_count(sumac_circuit *circuit, size_t *count);
 int sumac_circuit_warning(sumac_circuit *circuit, size_t index, const char **warning);
@@ -228,6 +241,122 @@ int sumac_circuit_warning(sumac_circuit *circuit, size_t index, const char **war
  * error is in the statistics. If nothing could be run, *result is NULL. */
 int sumac_circuit_run(sumac_circuit *circuit, const char *raw_path, int format, sumac_result **result);
 
+/* ---- Everything a netlist asks for -------------------------------------- */
+
+/* sumac_circuit_run does the analyses, once. sumac_circuit_simulate does all
+ * that the netlist asks for: .step, and .temp with several values, ask for one
+ * run with each set of values. Each of these steps is the run that you get by
+ * giving the values with sumac_circuit_set_param, _set_temp or _alter, to the
+ * last bit. A netlist without a sweep has one step, without values.
+ *
+ * The steps run side by side on as many threads as the option "threads" says, or
+ * as the machine has; the numbers do not depend on it. All results are kept in
+ * memory. For a sweep, progress counts steps: reached is how many have ended, end
+ * how many there are, analysis is 0.
+ *
+ * A step that fails does not stop the others. The call then returns the status of
+ * the first that failed, its message says which one, and *outcome is still set.
+ * If no step could begin, *outcome is NULL. cancel stops all steps, which gives
+ * SUMAC_ERR_CANCELLED with the steps as far as they came; NULL means the flag
+ * given to sumac_circuit_set_cancel, if any. Warnings are those of
+ * sumac_circuit_warning, each once, however many steps gave it. */
+int sumac_circuit_simulate(sumac_circuit *circuit, const sumac_cancel *cancel,
+                           sumac_outcome **outcome);
+/* The same steps with their values and nothing else: nothing is run. */
+int sumac_circuit_steps(sumac_circuit *circuit, sumac_outcome **outcome);
+/* Whether the netlist may write files outside the current folder: 1 or 0, which
+ * it is from the start. */
+int sumac_circuit_write_outside(sumac_circuit *circuit, int allow);
+
+/* Steps, values and plots are counted from 0. Functions that return no status
+ * give 0 or NULL for what does not exist. */
+void sumac_outcome_free(sumac_outcome *outcome);
+/* The message of the last call that returned an error status, valid until the
+ * next one that does. */
+const char *sumac_outcome_message(const sumac_outcome *outcome);
+size_t sumac_outcome_step_count(const sumac_outcome *outcome);
+/* What a step ran with, the innermost loop first: "rx", "temp", "r1", "rm(tc1)". */
+size_t sumac_outcome_value_count(const sumac_outcome *outcome, size_t step);
+int sumac_outcome_value(const sumac_outcome *outcome, size_t step, size_t index, const char **name,
+                        double *value);
+/* The plots of a step, for all functions of a sumac_result. It belongs to the
+ * outcome and goes with it: freeing it does nothing. NULL if the circuit could not
+ * be built with these values. */
+sumac_result *sumac_outcome_result(const sumac_outcome *outcome, size_t step);
+/* The name ngspice gives to a plot: "op1", "tran1", "noise1", "noise2". */
+const char *sumac_outcome_plot_name(const sumac_outcome *outcome, size_t step, size_t plot);
+/* Why the step ended early. NULL if it did not. */
+const char *sumac_outcome_error(const sumac_outcome *outcome, size_t step);
+/* One raw file with the plots of all steps, step after step. In a sweep the title
+ * of each plot ends in the step, "[step 2 of 6: rx=2000 temp=85]". As for
+ * sumac_result_write_raw, the files the netlist was read from are not
+ * overwritten, and without any plot there is no file. */
+int sumac_outcome_write_raw(const sumac_outcome *outcome, const char *path, int format);
+
+/* ---- Measurements and tables --------------------------------------------- */
+
+/* What a .meas card found. Numbers are in SI units, and one that does not apply is
+ * NaN. If the measurement failed, ok is 0, why says why, and all numbers are NaN;
+ * otherwise why is NULL. All strings and arrays here belong to the outcome. */
+typedef struct sumac_measure {
+    const char *name;     /* in lower case */
+    const char *analysis; /* "tran", "ac", "dc", "noise", "spectrum" */
+    /* "trig-targ", "when", "find-at", "find-when", "deriv-at", "deriv-when", "avg",
+     * "rms", "integ", "min", "max", "pp", "min_at", "max_at", "param" */
+    const char *form;
+    const char *why;
+    int ok;
+    double value;
+    double at;       /* the place on the scale: for find, deriv, min and max */
+    double from, to; /* the window that was used, as far as there are data */
+    double trig;     /* the two places whose distance trig-targ gives */
+    double targ;
+} sumac_measure;
+size_t sumac_outcome_measure_count(const sumac_outcome *outcome, size_t step);
+int sumac_outcome_measure(const sumac_outcome *outcome, size_t step, size_t index,
+                          sumac_measure *measure);
+/* By name, in either case. If a netlist has two analyses of one kind there are two
+ * results of each name, and this is the last. */
+int sumac_outcome_measure_find(const sumac_outcome *outcome, size_t step, const char *name,
+                               sumac_measure *measure);
+
+/* What a .print card asks for, on the grid of the analysis card. The first column
+ * is time, frequency or the swept value; an operating point has none. */
+size_t sumac_outcome_table_count(const sumac_outcome *outcome, size_t step);
+int sumac_outcome_table_shape(const sumac_outcome *outcome, size_t step, size_t table, size_t *rows,
+                              size_t *columns);
+const char *sumac_outcome_table_analysis(const sumac_outcome *outcome, size_t step, size_t table);
+/* The heading of a column: a signal, or an expression as it is written. */
+const char *sumac_outcome_table_column(const sumac_outcome *outcome, size_t step, size_t table,
+                                       size_t column);
+/* "V", "A", "s", "Hz"; empty if none is known. */
+const char *sumac_outcome_table_unit(const sumac_outcome *outcome, size_t step, size_t table,
+                                     size_t column);
+int sumac_outcome_table_complex(const sumac_outcome *outcome, size_t step, size_t table, size_t column);
+/* As many numbers as the table has rows, twice as many if the column is complex:
+ * real and imaginary parts in turn. */
+const double *sumac_outcome_table_data(const sumac_outcome *outcome, size_t step, size_t table,
+                                       size_t column);
+
+/* Everything but the waveforms: what the command prints with --json, and what it
+ * prints without. The Fourier analyses of .four are in both. */
+const char *sumac_outcome_json(const sumac_outcome *outcome);
+const char *sumac_outcome_text(const sumac_outcome *outcome);
+
+/* ---- What a block says -------------------------------------------------- */
+
+/* sumac_circuit_simulate carries out the .control block of a netlist, once for
+ * each step. What the block prints comes line by line, in its order. is_error, which
+ * may be NULL, is set to 1 for a line that says what a command could not do, as
+ * "rc.cir:12: there is no vector 'x'", and to 0 for the others. The block goes on
+ * after such a line; the step then has an error. */
+size_t sumac_outcome_output_count(const sumac_outcome *outcome, size_t step);
+const char *sumac_outcome_output(const sumac_outcome *outcome, size_t step, size_t index, int *is_error);
+/* The number after "quit", 0 if there is none. SUMAC_ERR_STATE if the block did
+ * not end with it. A number other than 0 is no error of the step: what it means
+ * is up to the netlist. */
+int sumac_outcome_quit(const sumac_outcome *outcome, size_t step, int *code);
+
 /* ---- Watching and stopping ---------------------------------------------- */
 
 /* One flag may serve any number of runs and simulations. They keep what they
@@ -249,14 +378,14 @@ int sumac_cancel_requested(const sumac_cancel *cancel);
  * steps the number of time steps taken. reached is the simulated time and end
  * the stop time; in other analyses both count points, as steps does.
  *
- * It is called on the thread that called sumac_circuit_run, which waits for
- * it. It may call the sumac_cancel functions, and any function on other
+ * It is called on the thread that called sumac_circuit_run or _simulate, which
+ * waits for it. It may call the sumac_cancel functions, and any function on other
  * handles. The circuit that is running refuses every call with
  * SUMAC_ERR_STATE. The callback must return normally: no longjmp and no C++
  * exception. To stop the run, call sumac_cancel_request. */
 typedef void (*sumac_progress)(void *user, size_t analysis, double reached, double end, uint64_t steps);
 
-/* Settings for later calls of sumac_circuit_run.
+/* Settings for later calls of sumac_circuit_run and sumac_circuit_simulate.
  *
  * Let the flag stop them. NULL detaches the circuit from its flag. A cancelled
  * run returns SUMAC_ERR_CANCELLED. *result is set, and holds the waveform up
@@ -397,9 +526,31 @@ int sumac_sim_external(sumac_sim *sim, size_t index, const char **name, double *
  * begins at time 0; what comes before start is not meant to be recorded. */
 int sumac_sim_tran_count(sumac_sim *sim, size_t *count);
 int sumac_sim_tran(sumac_sim *sim, size_t index, double *step, double *stop, double *start, double *max_step, int *uic);
-/* Warnings about the netlist. The strings live as long as the simulation. */
+/* Warnings about the netlist, and after them those about the present operating
+ * point or transient analysis, with what there is to say about a state that the
+ * circuit does not stay in: ask for their number again after an operating
+ * point, a start or a step. The strings about the netlist live as long as the
+ * simulation, the others until their number is asked for again. */
 int sumac_sim_warning_count(sumac_sim *sim, size_t *count);
 int sumac_sim_warning(sumac_sim *sim, size_t index, const char **warning);
+
+/* Whether the circuit can stay in the state that it is in: at the committed
+ * time, or at the operating point, which is solved if nothing has been. A state
+ * that satisfies all equations need not last: an oscillator at rest leaves it at
+ * the smallest disturbance. verdict is one of the three below, and modes the
+ * number of small deviations that grow and have been found; 0 unless it is
+ * SUMAC_UNSTABLE. Undecided means that the question took more work than it may;
+ * option "stability" set to 2 allows 50 times as much. */
+#define SUMAC_STABLE 0
+#define SUMAC_UNSTABLE 1
+#define SUMAC_UNDECIDED 2
+int sumac_sim_stability(sumac_sim *sim, int *verdict, size_t *modes);
+/* One of them, the fastest first: its frequency in Hz, or 0 if it does not
+ * oscillate, and its rate in 1/s: it grows by a factor of e in 1 / rate. nodes
+ * points to 3 strings, which receive the signals that move most, or NULL where
+ * there are fewer. The names live until sumac_sim_stability is called again. */
+int sumac_sim_growing(sumac_sim *sim, size_t index, double *frequency, double *rate,
+                      const char **nodes);
 
 /* Work done since the last start or operating point. evaluations counts every
  * evaluation of all devices, with or without derivatives. */

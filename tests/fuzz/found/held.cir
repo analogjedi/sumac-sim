@@ -1,0 +1,27 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 11936 (chain), shrunk for R1
+* R1 (refine) is violated: i(h1) tube, reference's row: 605 tolerances at 1.00007e-05 s
+* The limit is 20 tolerances.  Shrunk from seed 11936.
+* To see it, compare:
+*   sumac run DECK --raw out.raw --threads 1 --quiet --reltol 0.001
+*   sumac run DECK --raw tight10.raw --threads 1 --quiet --reltol 0.0001
+*   sumac run DECK --raw tight100.raw --threads 1 --quiet --reltol 1e-05
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R1
+* C2 lies straight across the source H1, so i(h1) = -C2 * 10 * d i(v2)/dt, with i(v2) = (v(n1) - v(n3)) / 100 and v(n3)
+* half of v(n1), 5 ns late.  The right answer at 1.0169325e-05 s is 407 uA; the row has 318 uA, 91 reltol of the peak away.
+*! seed=11936
+*! motifs=chain
+*! reltol=0.001
+*! relation=R1
+V1 n1 0 exp(0 1 1e-06 4e-06 1e-05 1e-06)
+R1 n1 n2 100
+V2 n2 n3 0
+R2 n3 0 100
+C1 n3 0 1e-10
+H1 n4 0 V2 10
+C2 n4 0 1e-08
+.tran 2e-05 2.4e-05
+.save v(n1) v(n2) v(n3) v(n4) i(v1) i(v2) i(h1)
+.end

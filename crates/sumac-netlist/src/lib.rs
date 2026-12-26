@@ -53,11 +53,20 @@
 //! - Numbers in behavioural expressions count with all their digits. ngspice
 //!   rounds them to 11, and takes `0.5` for 0.49999999999999994.
 //! - `POLY(1)` with a single coefficient takes it for the gain, as SPICE2 did.
+//! - A delay of 0 in `EXP` is 0. ngspice takes it for one that is left out, which
+//!   is one print step: such a source begins that much later there. A second delay
+//!   of 0 after a first one is left out here, too: nothing falls before it rises.
+//! - Two `K` lines for the same pair of coils are an error, and so are couplings
+//!   that no coils can have together, such as 0.99, 0.99 and 0.1. ngspice adds
+//!   the values of the lines, and runs both with a warning.
 //! - `sa`, `sb`, `sd` and `sc` are scaled like all other lengths, whatever the
 //!   version of the BSIM4 model.
 //! - A call with a parameter that the subcircuit does not have is an error,
 //!   except for sizes, which give a warning. ngspice ignores it in silence, or
 //!   stops if the subcircuit has no parameters at all.
+//! - `.ends a` inside subcircuit `b` of subcircuit `a` is an error: the `.ends`
+//!   of `b` is missing. ngspice counts `.ends` cards and does not read their
+//!   names, so it closes `b` and goes on inside `a`.
 //! - An option inside `.if` counts only if its branch does, and `scale`, `seed`,
 //!   `wnflag` and `cshunt` may be given by an expression.
 //! - `.temp` inside a subcircuit that is called is an error. ngspice reads it
@@ -68,7 +77,11 @@
 
 #![forbid(unsafe_code)]
 
+mod after;
+mod alter;
+mod analysis;
 mod behavior;
+mod block;
 mod card;
 mod controlled;
 mod controls;
@@ -83,9 +96,16 @@ mod options;
 mod random;
 mod scope;
 mod sources;
+mod step;
 mod suggest;
 mod text;
 mod warnings;
+
+pub use alter::{Change, Target};
+pub use analysis::{analysis, left_out, saves, takes_a_meter};
+pub use block::BlockLine;
+pub use number::{number, show};
+pub use step::{Loop, Over, Steps};
 
 use sumac_circuit::Circuit;
 use std::fmt;
@@ -118,6 +138,15 @@ pub struct Variant {
     pub params: Vec<(String, f64)>,
     /// Seed for the random functions, instead of the deck's.
     pub seed: Option<u64>,
+    /// Values of devices and model cards, instead of the deck's. Of two for the same thing the
+    /// last counts.
+    pub changes: Vec<Change>,
+    /// What to record, in the words of `.save` and in lower case, instead of what the `.save`
+    /// cards say.
+    pub saves: Option<Vec<String>>,
+    /// Step and stop time that sources take the times from that they leave out, instead of
+    /// those of the first `.tran` card. A step of 0 is none.
+    pub timing: Option<(f64, f64)>,
 }
 
 /// A problem in the text, with the place it was found.
@@ -169,8 +198,18 @@ impl Deck {
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         self.index.files.iter().map(|f| f.path.as_path())
     }
+    pub fn title(&self) -> &str {
+        &self.index.title
+    }
 
-    /// Expand the circuit and evaluate everything it uses.
+    /// What the deck is to be run over: its `.step` cards, and `.temp` with several values. What
+    /// `variant` gives a value for is not swept.
+    pub fn steps(&self, variant: &Variant) -> Result<Steps, Error> {
+        step::steps(&self.index, &self.dialect, variant)
+    }
+
+    /// Expand the circuit and evaluate everything it uses. This is a single run, so the variant
+    /// must give a value to everything that the deck sweeps.
     pub fn elaborate(&self, variant: &Variant) -> Result<Circuit, Error> {
         elaborate::elaborate(&self.index, &self.dialect, variant)
     }

@@ -11,12 +11,14 @@
 
 The names are those of the table: out for v(out), i(v1) for the current through v1. X may be written as 1.5u.
 The results of an AC analysis are complex numbers: the table and the picture show their magnitude.
+Where the netlist sweeps something, each step has plots of its own, and they are shown one after the other.
 It needs nothing but Python 3.
 """
 
 import cmath
 import math
 import os
+import re
 import sys
 
 # The reader of raw files that the tests use as well.
@@ -107,6 +109,12 @@ def picture(plot, name):
     print(f"{'':12} +{'-' * WIDTH}\n{'':14}{left}{middle:^{WIDTH - len(left) - len(right)}}{right}")
 
 
+def title(plot):
+    """The kind of analysis, and in a sweep the values of the step."""
+    step = re.search(r"\[(step \d+ of \d+: .*)\]$", plot.heading)
+    return f"{plot.title}, {step[1]}" if step else plot.title
+
+
 def main(file, signal=None, where=None):
     plots = rawfile.read(file)
     signal = signal and rawfile.normalise(signal)
@@ -122,15 +130,15 @@ def main(file, signal=None, where=None):
             if v is not None:
                 found = True
                 phase = f", {math.degrees(cmath.phase(v)):.3f} degrees" if isinstance(v, complex) else ""
-                print(f"{plot.title}: {signal} is {abs(v) if phase else v:.6g}{phase} at {plot.names[0]} {number(where):g}")
+                print(f"{title(plot)}: {signal} is {abs(v) if phase else v:.6g}{phase} at {plot.names[0]} {number(where):g}")
         elif len(x) == 1:
             # An operating point, or the noise over all frequencies: nothing to draw.
-            print(f"{plot.title}:")
+            print(f"{title(plot)}:")
             for name, v in ([] if plot.names[0] == "sweep" else [(plot.names[0], x)]) + list(plot.data.items()):
                 if signal in (None, name):
                     print(f"  {name} {real(v)[0]:.6g}")
         else:
-            print(f"{plot.title}: {len(x)} rows, {plot.names[0]} from {x[0]:g} to {x[-1]:g}")
+            print(f"{title(plot)}: {len(x)} rows, {plot.names[0]} from {x[0]:g} to {x[-1]:g}")
             picture(plot, signal) if signal else table(plot)
     if where is not None and not found:
         raise ValueError(f"no plot with '{signal}' has a row on both sides of {where}")

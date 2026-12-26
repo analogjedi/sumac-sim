@@ -8,8 +8,8 @@
 //! returns exactly what an undisturbed one returns.
 
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelCard, ModelKind, Params, Source, Sweep, SweepTarget, Wave};
-use sumac_device::{BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, NoiseSource, System, Topology};
-use sumac_engine::{Cancel, Error, Simulator, TranSpec};
+use sumac_device::{BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, NoiseSource, System, Topology, Unknown};
+use sumac_engine::{Cancel, Error, Mark, Row, Simulator, TranSpec};
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
@@ -137,6 +137,10 @@ fn simulator(b: &Bench, at: &[usize]) -> Run {
 }
 
 const SPEC: TranSpec = TranSpec { step: 1e-9, stop: 4e-7, max_step: None, uic: false };
+/// The lines between the points of steps so long miss some of what flows, and with this `reltol`
+/// that has to be told by rows within them.
+const LONG: TranSpec = TranSpec { max_step: Some(4e-8), ..SPEC };
+const FINE: f64 = 1e-4;
 
 type Trace = Vec<(f64, Vec<f64>)>;
 
@@ -212,8 +216,9 @@ fn a_transient_goes_on_as_if_it_had_not_been_stopped() {
             assert!(stopped <= 1, "evaluation {at}: stopped {stopped} times");
             seen += stopped;
         }
-        // Only a request during the very last evaluation comes too late.
-        assert!(seen + 1 >= evaluations, "uic {uic}: {seen} of {evaluations} requests were seen");
+        // Only a request during the last evaluation of the last step comes too late, or during the
+        // one after it, for the question whether the state at the end lasts.
+        assert!(seen + 2 >= evaluations, "uic {uic}: {seen} of {evaluations} requests were seen");
         // Twice in a row, and twice within one step.
         for at in (0..evaluations - 3).step_by(7) {
             for gap in [1, 2, 3] {
@@ -225,15 +230,29 @@ fn a_transient_goes_on_as_if_it_had_not_been_stopped() {
     }
 }
 
+/// Every unknown.
+fn all(r: &Run) -> Vec<Unknown> {
+    (1..r.sim.committed().len() as Unknown).collect()
+}
+/// Whether two runs have written the same rows, to the last bit.
+fn same_rows(a: &[Row], b: &[Row], what: &str) {
+    let trace = |rows: &[Row]| -> Trace { rows.iter().map(|row| (row.time, row.x.clone())).collect() };
+    same(&trace(a), &trace(b), what);
+    assert!(a.iter().zip(b).all(|(a, b)| a.mark == b.mark), "{what}: a row is said to be another thing");
+}
+
 /// What a caller does that advances several simulators together: it asks how
-/// far a step could go and then takes a shorter one.
+/// far a step could go and then takes a shorter one. The lines between the rows go on holding
+/// what they have held, so neither may a row know of it.
 #[test]
 fn a_proposal_that_is_given_up_leaves_nothing_behind() {
-    let b = bench(pulses());
+    let mut b = bench(pulses());
+    b.circuit.options.reltol = FINE;
     let steps = |far: bool| {
         let mut r = simulator(&b, &[]);
         r.sim.start_transient(&SPEC).unwrap();
-        let (mut trace, mut longer) = (Vec::new(), 0);
+        r.sim.keep_rows(&all(&r));
+        let (mut trace, mut rows, mut longer) = (Vec::new(), Vec::new(), 0);
         while r.sim.time() < SPEC.stop {
             let limit = (r.sim.time() + 3e-10).min(SPEC.stop);
             if far {
@@ -243,13 +262,76 @@ fn a_proposal_that_is_given_up_leaves_nothing_behind() {
             let x = r.sim.proposed().unwrap().1.to_vec();
             r.sim.commit(false);
             trace.push((t, x));
+            rows.extend(r.sim.take_rows());
         }
-        (trace, longer)
+        (trace, rows, longer)
     };
-    let (expected, _) = steps(false);
-    let (got, longer) = steps(true);
-    assert!(longer > 100, "only {longer} of {} steps were cut short", got.len());
+    let (expected, rows, _) = steps(false);
+    let (got, again, longer) = steps(true);
+    assert!(longer > 1000, "only {longer} of {} steps were cut short", got.len());
     same(&expected, &got, "with a longer proposal before every step");
+    let within = rows.iter().filter(|row| row.mark == Mark::Within).count();
+    assert!(within > 15, "only {within} of {} rows depend on what the lines have missed", rows.len());
+    same_rows(&rows, &again, "rows with a longer proposal before every step");
+}
+
+/// A run as its rows are written down: those that are complete after every step, and what is
+/// held back in the end. At every stop somebody has a look at what is held back.
+fn written(r: &mut Run, spec: &TranSpec) -> (Vec<Row>, usize) {
+    let mut stopped = 0;
+    let mut again = |r: &mut Run, e: Error| {
+        assert!(matches!(e, Error::Cancelled), "{e}");
+        r.cancel.reset();
+        stopped += 1;
+    };
+    while let Err(e) = r.sim.start_transient(spec) {
+        again(r, e);
+    }
+    r.sim.keep_rows(&all(r));
+    let mut rows = Vec::new();
+    while r.sim.time() < spec.stop {
+        while let Err(e) = r.sim.propose(spec.stop) {
+            again(r, e);
+            let last = r.sim.last_rows();
+            assert_eq!(last.last().map(|row| (row.time, &row.x[..])), Some((r.sim.time(), r.sim.committed())));
+            assert_eq!(last, r.sim.last_rows());
+        }
+        r.sim.commit(false);
+        rows.extend(r.sim.take_rows());
+    }
+    rows.extend(r.sim.last_rows());
+    (rows, stopped)
+}
+
+/// What a run that was stopped has written down is what it would have written, also where a row
+/// depends on what the lines have missed before, and the rows are in order. Every committed point
+/// is one of them.
+#[test]
+fn the_rows_of_a_stopped_run_go_on_too() {
+    let mut b = bench(pulses());
+    b.circuit.options.reltol = FINE;
+    // Where the pulse has a corner the current of its source jumps.
+    let a = b.circuit.node("a");
+    b.circuit.add(Device::new("c4", Kind::Capacitor, &[a, 0]).with("c", 1e-11)).unwrap();
+    let mut whole = simulator(&b, &[]);
+    let (expected, _) = written(&mut whole, &LONG);
+    assert!(expected.windows(2).all(|w| w[0].time < w[1].time), "two rows at one time");
+    assert_eq!((expected[0].time, expected.last().unwrap().time), (0.0, SPEC.stop));
+    let (points, _) = transient(&mut simulator(&b, &[]), &LONG);
+    let solved: Vec<&Row> = expected.iter().filter(|row| row.mark == Mark::Point).collect();
+    assert_eq!(solved.len(), points.len());
+    for ((t, x), row) in points.iter().zip(solved) {
+        // The currents just after a corner may be those of another row.
+        let volts = |x: &[f64]| x[1..5].to_vec();
+        assert_eq!((row.time, volts(&row.x)), (*t, volts(x)));
+    }
+    // Three pulses have twelve corners.
+    let count = |mark: Mark| expected.iter().filter(|row| row.mark == mark).count();
+    assert!(count(Mark::After) >= 12 && count(Mark::Within) > 20, "{} and {} rows more", count(Mark::After), count(Mark::Within));
+    for at in (0..whole.count.load(Relaxed)).step_by(3) {
+        let (got, _) = written(&mut simulator(&b, &[at]), &LONG);
+        same_rows(&expected, &got, &format!("stopped at evaluation {at}"));
+    }
 }
 
 /// Equal but for rounding. A simulator keeps the order in which it eliminates

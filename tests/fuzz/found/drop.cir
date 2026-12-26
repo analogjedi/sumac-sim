@@ -1,0 +1,20 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 10231 (ladder), shrunk for R8
+* R8 (exact answer) is violated: i(v1) step: 31.7 tolerances at 0.00081 s
+* The limit is 20 tolerances.
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R8
+* A ramp of 0.25 V/us behind 700 Ohm and 0.1 nF: 70 ns.  Right, by formula: i(v1) = -0.1 nF * 0.25 V/us = -25 uA from 1 us
+* after the corner on.  The engine records -25.79, -24.23, -25.74 and -25.04 uA in the first rows after it, which are 8 to
+* 10 us apart.  The voltage v(n2) is right to a hundredth of a tolerance all the time.  But the current is the difference
+* of two voltages of up to 50 V over the resistor, 17.5 mV, so that hundredth is 3 % of the current.
+*! seed=10231
+*! reltol=0.001
+*! relation=R8
+V1 n1 0 pwl(0.0008 0 0.001 50)
+R1 n1 n2 700
+C1 n2 0 1e-10
+.tran 1e-05 0.001
+.save v(n1) v(n2) i(v1)
+.end

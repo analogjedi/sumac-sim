@@ -59,14 +59,15 @@ fn unsupported_options_are_refused_by_name_and_value() {
     for (name, values) in [
         ("mobmod", &[2.0, -1.0, 0.5][..]),
         ("capmod", &[0.0, 1.0]),
-        ("diomod", &[0.0, 2.0]),
+        ("diomod", &[3.0, 0.5]),
         ("rdsmod", &[2.0]),
         ("rgatemod", &[1.0, 2.0, 4.0]),
         ("rbodymod", &[2.0]),
         ("permod", &[0.0]),
-        ("geomod", &[1.0, 5.0, 10.0]),
+        ("geomod", &[11.0, -1.0, 2.5]),
+        ("rgeomod", &[9.0, -1.0, 0.5]),
         ("fnoimod", &[0.0]),
-        ("tnoimod", &[0.0, 2.0]),
+        ("tnoimod", &[2.0, 0.5]),
         ("igcmod", &[1.0, 2.0]),
         ("igbmod", &[1.0]),
         ("acnqsmod", &[1.0]),
@@ -87,30 +88,43 @@ fn every_supported_option_occurs_in_the_reference_tables() {
     let mut tables = read("sky130");
     tables.extend(read("options"));
     tables.extend(read("version46"));
+    tables.extend(read("selectors"));
+    let found = |kind: &str, name: &str, default: f64, value: f64| {
+        tables.iter().filter(|t| t.kind == kind).any(|t| {
+            let on_line = t.instance.iter().find(|(n, _)| n == name).map(|x| x.1);
+            on_line.unwrap_or(t.card.params.get_or(name, default)) == value
+        })
+    };
+    // ngspice's versions 4.5 and 4.6 know no more than 0 and 1 of rgeomod: the unit tests of
+    // geometry.rs hold the others.
     for (name, default, supported) in [
-        ("mobmod", 0.0, [0.0, 1.0]),
-        ("rdsmod", 0.0, [0.0, 1.0]),
-        ("rgatemod", 0.0, [0.0, 3.0]),
-        ("rbodymod", 0.0, [0.0, 1.0]),
-        ("wpemod", 0.0, [0.0, 1.0]),
-        ("binunit", 1.0, [1.0, 2.0]),
-        ("paramchk", 1.0, [0.0, 1.0]),
-        ("version", 0.0, [4.5, 4.62]),
+        ("mobmod", 0.0, &[0.0, 1.0][..]),
+        ("diomod", 1.0, &[0.0, 1.0, 2.0]),
+        ("rdsmod", 0.0, &[0.0, 1.0]),
+        ("rgatemod", 0.0, &[0.0, 3.0]),
+        ("rbodymod", 0.0, &[0.0, 1.0]),
+        ("rgeomod", 0.0, &[0.0, 1.0]),
+        ("tnoimod", 0.0, &[0.0, 1.0]),
+        ("wpemod", 0.0, &[0.0, 1.0]),
+        ("binunit", 1.0, &[1.0, 2.0]),
+        ("paramchk", 1.0, &[0.0, 1.0]),
+        ("version", 0.0, &[4.5, 4.62]),
     ] {
-        for value in supported {
+        for &value in supported {
             for kind in ["dc", "ac", "noise"] {
-                let found = tables.iter().any(|t| t.kind == kind && t.card.params.get_or(name, default) == value);
-                assert!(found, "no {kind} table with {name} = {value}");
+                assert!(found(kind, name, default, value), "no {kind} table with {name} = {value}");
             }
+        }
+    }
+    for geomod in 0..=10 {
+        for kind in ["dc", "ac"] {
+            assert!(found(kind, "geomod", 0.0, geomod as f64), "no {kind} table with geomod = {geomod}");
         }
     }
 }
 
 #[test]
 fn unsupported_defaults_are_refused_too() {
-    let mut t = nfet();
-    t.card = without(&t.card, "tnoimod");
-    expect(refusal(&circuit(&t, 1)), &["tnoimod = 0", "default"]);
     let mut t = nfet();
     t.card = without(&t.card, "version");
     expect(refusal(&circuit(&t, 1)), &["'version' is not given", "4.5"]);
@@ -122,8 +136,108 @@ fn unknown_parameters_are_refused() {
         expect(refusal(&with_model(name, 1.0)), &["model 'nfet_01v8__", &format!("unknown parameter '{name}'")]);
     }
     // Among them are options the reference has per transistor.
-    for name in ["geomod", "rbodymod", "min", "rbdb", "area", "vth0"] {
+    for name in ["trnqsmod", "rbodymod", "rgatemod", "rbdb", "area", "vth0"] {
         expect(refusal(&with_instance(name, 1.0)), &[&format!("unknown parameter '{name}'")]);
+    }
+}
+
+/// What the device line says about the layout wins over the card, value by value.
+#[test]
+fn layout_on_the_device_line() {
+    for (name, value, words) in [
+        ("geomod", 11.0, "geomod = 11 must be a whole number from 0 to 10"),
+        ("geomod", 0.5, "geomod = 0.5 must be a whole number"),
+        ("rgeomod", 9.0, "rgeomod = 9 must be a whole number from 0 to 8"),
+        ("min", 2.0, "min = 2 must be a whole number from 0 to 1"),
+        ("min", 0.5, "min = 0.5 must be a whole number"),
+        ("ngcon", 3.0, "ngcon = 3 must be 1 or 2"),
+    ] {
+        expect(refusal(&with_instance(name, value)), &[words]);
+    }
+    // The end that `geomod` leaves isolated has to have a contact, unless the squares are given.
+    let mut t = nfet();
+    t.card.params.set("rsh", 10.0);
+    let squares: Vec<(String, f64)> = t.instance.iter().filter(|(n, _)| n == "nrs" || n == "nrd").cloned().collect();
+    assert_eq!(squares.len(), 2);
+    t.instance.retain(|(n, _)| n != "nrs" && n != "nrd");
+    let mut c = circuit(&t, 1);
+    c.devices[0].params.set("rgeomod", 5.0);
+    expect(refusal(&c), &["model 'nfet_01v8__", "rgeomod = 5", "end of the drain is merged", "geomod = 0"]);
+    for (n, v) in &squares {
+        c.devices[0].params.set(n, *v);
+    }
+    assert_eq!(refusal(&c), "accepted");
+    let mut c = circuit(&t, 1);
+    c.devices[0].params.set("rgeomod", 5.0);
+    c.devices[0].params.set("geomod", 4.0);
+    assert_eq!(refusal(&c), "accepted");
+
+    // The same said by the card and by the line gives the same transistor.
+    let results = |on_card: &[(&str, f64)], on_line: &[(&str, f64)]| {
+        let mut t = nfet();
+        let names = ["as", "ad", "ps", "pd", "nrs", "nrd"];
+        t.instance.retain(|(n, _)| !names.contains(&n.as_str()));
+        for (n, v) in [("rsh", 40.0), ("dmcg", 2e-7), ("dmci", 1e-7), ("dmdg", 1.5e-7), ("rgatemod", 3.0), ("rshg", 5.0)] {
+            t.card.params.set(n, v);
+        }
+        for (n, v) in on_card {
+            t.card.params.set(n, *v);
+        }
+        let mut c = circuit(&t, 1);
+        for (n, v) in on_line {
+            c.devices[0].params.set(n, *v);
+        }
+        c.analyses.push(noise_analysis(&c));
+        let voltage = |node: &str| if node.starts_with('d') || node.ends_with("drain") { 0.7 } else { 0.2 };
+        everything(&c, &lower(&c, &[&Bsim4]).unwrap(), &voltage).concat()
+    };
+    let plain = results(&[], &[]);
+    for (name, value) in [("geomod", 4.0), ("rgeomod", 4.0), ("xgw", 1e-6), ("ngcon", 2.0)] {
+        let on_line = results(&[], &[(name, value)]);
+        assert_eq!(on_line, results(&[(name, value)], &[]), "{name}");
+        assert_ne!(on_line, plain, "{name}");
+    }
+    let two = [("nf", 2.0)];
+    assert_ne!(results(&[], &two), results(&[], &[("nf", 2.0), ("min", 1.0)]));
+}
+
+/// A transistor with fingers makes as much noise as so many transistors with one, with the
+/// resistance that its current includes. In version 4.5 of ngspice, not in 4.6, that is the
+/// resistance of one finger for all of them, so that four fingers of a short transistor have
+/// a quarter less noise than four transistors.
+#[test]
+fn fingers_make_as_much_noise_as_so_many_transistors() {
+    let noise = |version: f64, fingers: f64, copies: f64| {
+        let mut t = read("selectors").into_iter().find(|t| t.card.name == "charge_noise_n").unwrap();
+        for (n, v) in [("version", version), ("rdsw", 300.0), ("ntnoi", 0.8)] {
+            t.card.params.set(n, v);
+        }
+        let w = 2e-6;
+        t.instance = [("l", 3e-7), ("w", w * fingers), ("nf", fingers), ("m", copies)].map(|(n, v)| (n.into(), v)).into();
+        let mut c = circuit(&t, 1);
+        c.analyses.push(noise_analysis(&c));
+        let system = lower(&c, &[&Bsim4]).unwrap();
+        let b = &system.batches[0];
+        assert_eq!(b.topology().n_local, 4, "no inner nodes are needed to tell the noise of this resistance");
+        let volts = |name: &str| match name.as_bytes()[0] {
+            b'd' => 1.2,
+            b'g' => 1.0,
+            _ => 0.0,
+        };
+        let x: Vec<f64> =
+            (0..system.len()).map(|u| if u == 0 { 0.0 } else { volts(system.name(u as Unknown)) }).collect();
+        let mut sources = Vec::new();
+        b.noise(&at(&x), 0, &mut sources);
+        sources.iter().find(|s| s.label == "id").unwrap().white
+    };
+    for version in [4.5, 4.62] {
+        let one = noise(version, 1.0, 1.0);
+        for n in [2.0, 3.0, 4.0] {
+            for (fingers, copies) in [(n, 1.0), (1.0, n)] {
+                let ratio = noise(version, fingers, copies) / one;
+                assert!((ratio / n - 1.0).abs() < 1e-12, "{version}: {fingers} fingers, {copies} copies: {ratio}");
+            }
+        }
     }
 }
 
@@ -392,6 +506,64 @@ fn junction_values_out_of_range_at_a_temperature_are_reported() {
     assert_eq!(warnings(&[("cjs", 0.0), ("cjd", 0.0), ("tcj", -0.05)]), [""; 0]);
 }
 
+/// A transistor for each perimeter of drain and source. The card has side walls with a
+/// capacitance and both kinds of current, or none of these if `amount` is 0.
+fn with_side_walls(version: f64, amount: f64, perimeters: &[f64]) -> Circuit {
+    let mut t = nfet();
+    t.card.params.set("version", version);
+    for (name, value) in [("cjsw", 3e-10), ("jsw", 1e-6), ("jtssw", 1e-6)] {
+        t.card.params.set(&format!("{name}s"), amount * value);
+        t.card.params.set(&format!("{name}d"), amount * value);
+    }
+    let mut c = circuit(&t, perimeters.len());
+    for (d, p) in c.devices.iter_mut().zip(perimeters) {
+        for (name, value) in [("ad", 1e-12), ("as", 1e-12), ("pd", *p), ("ps", *p)] {
+            d.params.set(name, value);
+        }
+    }
+    c
+}
+
+/// A perimeter includes the edge along the gate. One that is shorter leaves no side wall,
+/// whatever the version: nothing tells the transistor from one whose card has none. What is
+/// left was negative, and counted in forward bias.
+#[test]
+fn a_perimeter_shorter_than_the_gate_edge_leaves_no_side_wall() {
+    let forward = |node: &str| if node.starts_with('b') || node.ends_with("body") { 0.6 } else { 0.1 };
+    let all = |c: &Circuit| -> Vec<u64> {
+        everything(c, &lower(c, &[&Bsim4]).unwrap(), &forward).concat().iter().map(|v| v.to_bits()).collect()
+    };
+    for version in [4.5, 4.62] {
+        for (perimeter, same) in [(0.0, true), (0.1e-6, true), (20e-6, false)] {
+            let (with, without) = (with_side_walls(version, 1.0, &[perimeter]), with_side_walls(version, 0.0, &[perimeter]));
+            assert_eq!(all(&with) == all(&without), same, "version {version}, {perimeter} m");
+        }
+    }
+}
+
+/// A subcircuit may be called a thousand times: one message names the first transistor and
+/// says how many there are. Without an area, too, there is no junction, and that is no
+/// mistake: the subcircuits of SKY130 write it where the junction is another device, and
+/// netlists from a layout where a neighbour counts it.
+#[test]
+fn perimeters_shorter_than_the_gate_edge_are_reported_once() {
+    let warnings = |c: Circuit| lower(&c, &[&Bsim4]).unwrap().warnings;
+    let words = "ps or pd is shorter than the edge along the gate, which is part of it: the side wall of that junction counts as 0";
+    for version in [4.5, 4.62] {
+        assert_eq!(warnings(with_side_walls(version, 1.0, &[20e-6])), [""; 0]);
+        let one = warnings(with_side_walls(version, 1.0, &[0.0]));
+        assert!(one.len() == 1 && one[0].starts_with(&format!("m0: {words}. ngspice")), "{one:?}");
+        let mut c = with_side_walls(version, 1.0, &[20e-6, 0.0, 0.1e-6, 0.0, 0.0]);
+        for area in ["as", "ad"] {
+            c.devices[3].params.set(area, 0.0);
+        }
+        let some = warnings(c);
+        assert!(some.len() == 1 && some[0].starts_with(&format!("m1: {words} (3 such transistors in all).")), "{some:?}");
+        // The perimeter does not matter to a card without side walls.
+        assert_eq!(warnings(with_side_walls(version, 0.0, &[0.0])), [""; 0]);
+    }
+}
+
 #[test]
 fn parameters_of_version_46_need_that_version() {
     for name in ["agisl", "lbgisl", "njtsd", "jtweff", "mtrlmod"] {
@@ -435,6 +607,7 @@ fn mixture(random: &mut Random) -> Circuit {
     let mut tables: Vec<Table> = read("sky130");
     tables.extend(read("options"));
     tables.extend(read("version46"));
+    tables.extend(read("selectors"));
     let mut c = Circuit::new("mixture");
     let nodes: Vec<NodeId> = (0..60).map(|k| c.node(&format!("n{k}"))).collect();
     for k in 0..700 {

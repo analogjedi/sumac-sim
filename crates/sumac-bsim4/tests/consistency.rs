@@ -6,7 +6,7 @@
 //! reference tables: SKY130 cards and cards that exercise the other options.
 
 mod support;
-use sumac_device::testing::{check_batch, eval_all, Checks};
+use sumac_device::testing::{check_batch, check_bend, eval_all, Checks};
 use sumac_device::{EvalCx, Limiting};
 use support::*;
 
@@ -16,28 +16,29 @@ fn inner_node(r: &Rebuilt, name: &str) -> Option<usize> {
     (4..t.n_local).find(|&k| r.system.name(t.index[k]) == format!("m0#{name}"))
 }
 
-/// Move points away from the places where the slope of a charge jumps.
+/// Move points `by` that much away from the places where the slope of a charge jumps, if
+/// they are closer than a fifth of it.
 ///
 /// At zero drain voltage source and drain exchange their roles, and BSIM4 is not
 /// symmetric there. At zero junction voltage the capacitance jumps if the given
 /// perimeter is shorter than the gate edge.
-fn step_off_the_kinks(table: &Table, r: &Rebuilt, x: &mut [f64]) {
+fn step_off_the_kinks(table: &Table, r: &Rebuilt, x: &mut [f64], by: f64) {
     let t = r.batch().topology();
     let terminal = terminals(r);
     let last = |n: usize| terminal.iter().rposition(|&k| k == n).unwrap();
     let (drain, source) = (last(0), last(2));
-    let no_perimeter = table.instance.iter().any(|(n, v)| n == "ps" && *v == 0.0);
+    let no_perimeter = |name: &str| table.instance.iter().any(|(n, v)| n == name && *v == 0.0);
     for unknowns in t.index.chunks(t.n_local) {
         let mut shift = |a: usize, b: usize, by: f64| {
-            if (x[unknowns[a] as usize] - x[unknowns[b] as usize]).abs() < 2e-4 {
+            if (x[unknowns[a] as usize] - x[unknowns[b] as usize]).abs() < 0.2 * by.abs() {
                 for (k, _) in terminal.iter().enumerate().filter(|(_, &n)| n == terminal[a]) {
                     x[unknowns[k] as usize] += by;
                 }
             }
         };
-        shift(drain, source, 1e-3);
-        if no_perimeter {
-            shift(3, source, -1e-3);
+        shift(drain, source, by);
+        for (_, end) in [("ps", source), ("pd", drain)].into_iter().filter(|end| no_perimeter(end.0)) {
+            shift(3, end, -by);
         }
     }
 }
@@ -48,8 +49,23 @@ fn derivatives_conservation_and_determinism() {
     for t in read("sky130").iter().chain(&read("options")).filter(|t| t.kind == "dc") {
         let r = Rebuilt::new(t);
         let mut x = r.solution(t);
-        step_off_the_kinks(t, &r, &mut x);
+        step_off_the_kinks(t, &r, &mut x, 1e-3);
         if let Err(e) = check_batch(r.batch(), &x, 1e-12, &Checks::default()) {
+            problems.push(format!("{}: {e}", t.title()));
+        }
+    }
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+}
+
+/// Newton's method trusts what the transistors say about how fast they bend.
+#[test]
+fn bend_no_faster_than_they_declare() {
+    let mut problems = Vec::new();
+    for t in read("sky130").iter().chain(&read("options")).filter(|t| t.kind == "dc") {
+        let r = Rebuilt::new(t);
+        let mut x = r.solution(t);
+        step_off_the_kinks(t, &r, &mut x, 50e-3);
+        if let Err(e) = check_bend(r.batch(), &x, 1e-12) {
             problems.push(format!("{}: {e}", t.title()));
         }
     }

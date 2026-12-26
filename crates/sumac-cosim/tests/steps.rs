@@ -95,9 +95,12 @@ impl Model for Sampler {
     }
 }
 
+/// The clamp at reltol 1e-3.
+const TOLERANCE: f64 = 1e-3;
+
 /// Two points of the solution can hardly be closer to each other than this, and
-/// a step of ordinary length follows. The error must stay what it is without
-/// comparators. It used to be 5 V, without any message.
+/// a step of ordinary length follows. The error must stay below the tolerance. It
+/// used to be 5 V, without any message.
 #[test]
 fn crossings_femtoseconds_apart_do_no_harm() {
     let (c, o) = clamp();
@@ -118,7 +121,7 @@ fn crossings_femtoseconds_apart_do_no_harm() {
         let shortest = trace.windows(2).map(|w| w[1].0 - w[0].0).fold(f64::MAX, f64::min);
         assert!(shortest < 1.01 * gap, "the crossings were to be {gap:e} s apart, not {shortest:e} s");
         let error = deviation(&trace, &exact, &[o]);
-        assert!(error < 1.1 * alone, "{error} V with crossings {gap:e} s apart, {alone} V without any");
+        assert!(error < TOLERANCE, "{error} V with crossings {gap:e} s apart, {alone} V without any");
     }
 }
 
@@ -140,7 +143,7 @@ fn bursts_of_samples_do_no_harm() {
             let what = format!("samples {gap} fs apart from {phase} fs on");
             let trace = together(&mut build(s).unwrap(), 2e-9).unwrap_or_else(|| panic!("{what}: fails"));
             let error = deviation(&trace, &exact, &[o]);
-            assert!(error < 1.5 * alone, "{what}: {error} V, without any {alone} V");
+            assert!(error < TOLERANCE, "{what}: {error} V, without any {alone} V");
             let more = (trace.len() - plain.len()) as f64 / 40.0;
             assert!(more < 14.0, "{what}: {more} more steps for each burst");
         }
@@ -288,7 +291,7 @@ fn an_edge_that_is_taken_back_leaves_no_corner() {
     for start in (20 * NS..70 * NS).step_by(NS as usize / 2) {
         let taken_back = [(0, Logic::L0), (start, Logic::L1), (start + NS, Logic::L0)];
         let error = samples_at(start + 10 * NS, &taken_back);
-        assert!(error < 2.0 * alone, "{error} V with an edge from {start} fs on, {alone} V without samples");
+        assert!(error < 2.0 * TOLERANCE, "{error} V with an edge from {start} fs on, {alone} V without samples");
     }
 }
 

@@ -84,8 +84,13 @@ impl Watch {
             }
         }
     }
-    pub(crate) fn control<'a>(&self, tell: &'a mut dyn FnMut(&Progress)) -> Control<'a> {
-        let control = Control::new(self.cancel.clone());
+    /// Stopped by `cancel`, or by the flag of the circuit if that is null.
+    pub(crate) unsafe fn control<'a>(
+        &self,
+        cancel: *const SumacCancel,
+        tell: &'a mut dyn FnMut(&Progress),
+    ) -> Control<'a> {
+        let control = Control::new(cancel.as_ref().map_or(&self.cancel, |c| &c.0).clone());
         if self.progress.is_some() { control.on_progress(self.interval, tell) } else { control }
     }
 }

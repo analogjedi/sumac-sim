@@ -20,13 +20,13 @@ fn device_name(device: &str) -> String {
     }
 }
 
-fn current_name(device: &str) -> String {
+pub(crate) fn current_name(device: &str) -> String {
     format!("i({})", device_name(device))
 }
 
 /// Signal for an internal value, named as in a raw file of ngspice:
 /// `i(@m.x1.m1[id])`, `v(@m.x1.m1[vth])`, `@m.x1.m1[gm]`.
-fn internal_signal(device: &str, what: &str) -> Signal {
+pub(crate) fn internal_signal(device: &str, what: &str) -> Signal {
     let name = format!("@{}[{what}]", device_name(device));
     match what.as_bytes().first() {
         Some(b'i') => Signal::new(format!("i({name})"), Unit::Ampere),

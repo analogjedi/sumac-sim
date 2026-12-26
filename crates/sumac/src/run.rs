@@ -7,9 +7,10 @@
 use crate::data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
 use crate::signals::{check_transient, Record};
 use crate::{builders, Control, Design, Error, ErrorKind, Inputs, Progress, TranSpec};
-use sumac_circuit::{Analysis, Circuit, Sweep, SweepScale, SweepTarget};
+use sumac_circuit::{longest_step, Analysis, Circuit, NodeId, Sweep, SweepList, SweepScale, SweepTarget};
 use sumac_device::{System, Unknown, UnknownKind};
-use sumac_engine::{Cancel, Simulator};
+use sumac_engine::{Cancel, Mark, Remark, Simulator};
+use sumac_num::{math, real};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -44,8 +45,11 @@ impl Stats {
         let one = |r: &Report| {
             let error = r.error.as_ref().map_or(String::new(), |e| format!(",\"error\":{}", quote(&e.to_string())));
             format!(
-                "{{\"type\":\"{}\",\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"jumps\":{},\"refined\":{},\"renewed\":{}{error}}}",
-                r.analysis, r.seconds, r.points, r.work.accepted, r.work.rejected, r.work.diverged, r.work.unstable, r.work.evaluations, r.work.checks, r.work.jumps, r.work.refined, r.work.renewed
+                "{{\"type\":\"{}\",\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"factorizations\":{},\"solves\":{},\"drawn\":{},\"kinks\":{},\"jumps\":{},\"unheld\":{},\"events_not_located\":{},\"blind_first_steps\":{},\"refined\":{},\"renewed\":{},\"questions\":{},\"short_questions\":{},\"limited_steps\":{}{error}}}",
+                r.analysis, r.seconds, r.points, r.work.accepted, r.work.rejected, r.work.diverged, r.work.unstable, r.work.evaluations, r.work.checks, r.work.factorizations, r.work.solves, r.work.drawn, r.work.kinks, r.work.jumps, r.work.unheld,
+                r.work.events_not_located, r.work.blind_first_steps, r.work.refined, r.work.renewed, r.work.questions,
+                r.work.short_questions,
+                r.work.limited_steps
             )
         };
         format!(
@@ -60,7 +64,7 @@ impl Stats {
     }
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     let mut out = String::from("\"");
     for c in s.chars() {
         match c {
@@ -83,6 +87,12 @@ pub struct Run {
     pub plot_analysis: Vec<usize>,
     pub stats: Stats,
     pub warnings: Vec<String>,
+    /// What may be good to know and is no reason to worry, such as a voltage that no
+    /// direct current decides about. One for each topic, about all analyses together.
+    pub remarks: Vec<Remark>,
+    /// Operating points and other states that the circuit does not stay in, such as that of an
+    /// oscillator at rest: see [`sumac_engine::Simulator::notes`].
+    pub notes: Vec<String>,
     /// The files the circuit was read from. Results must not go there.
     pub inputs: Inputs,
 }
@@ -102,6 +112,12 @@ impl Run {
     }
 }
 
+/// A value as a result shows it. The sign of a zero, and of what is not a number, says
+/// nothing about a circuit, but it is up to the processor and the compiler.
+fn plain(v: f64) -> f64 {
+    if v.is_nan() { math::NAN } else { v + 0.0 }
+}
+
 /// Counts what passes through to the caller's sink, and opens a plot there
 /// with its first point: an analysis that fails or is stopped before it has a
 /// result leaves no plot behind, whichever kind it is.
@@ -112,6 +128,8 @@ struct Counted<'a> {
     waiting: Option<PlotInfo>,
     open: bool,
     plots: usize,
+    /// The point that is passed on.
+    row: Vec<f64>,
 }
 
 impl Sink for Counted<'_> {
@@ -120,6 +138,12 @@ impl Sink for Counted<'_> {
         Ok(())
     }
     fn point(&mut self, row: &[f64]) -> Result<(), Error> {
+        self.row(row, Mark::Point)
+    }
+    fn row(&mut self, row: &[f64], mark: Mark) -> Result<(), Error> {
+        if mark != Mark::Point && self.sink.points_only() {
+            return Ok(());
+        }
         if let Some(info) = self.waiting.take() {
             self.sink.begin(&info)?;
             self.open = true;
@@ -129,7 +153,12 @@ impl Sink for Counted<'_> {
         if self.plots == 1 {
             self.points += 1;
         }
-        self.sink.point(row)
+        self.row.clear();
+        self.row.extend(row.iter().map(|&v| plain(v)));
+        self.sink.row(&self.row, mark)
+    }
+    fn points_only(&self) -> bool {
+        self.sink.points_only()
     }
     fn incomplete(&mut self, why: &Error) {
         self.sink.incomplete(why);
@@ -164,8 +193,26 @@ impl Design {
     /// and those that had not begun are reported as cancelled too.
     pub fn run_controlled(&self, sink: &mut dyn Sink, control: &mut Control<'_>) -> Result<Run, Error> {
         let started = Instant::now();
-        let circuit = self.circuit()?;
-        let first = prepared(&circuit)?;
+        let mut circuit = self.circuit()?;
+        crate::session::tell_not_run(self, &mut circuit.warnings);
+        let mut run = self.run_circuit(&circuit, started, sink, control)?;
+        // `.print` has always been a wish for what to record, and that is done.
+        if let Some(card) = circuit.after.iter().find(|c| c.word != ".print") {
+            run.warnings.push(format!("'{}' is not worked out by run(), only by simulate()", card.word));
+        }
+        Ok(run)
+    }
+
+    /// Run the analyses of a circuit that has been worked out from this design, for whoever has
+    /// to see it as well. `started` is when that began.
+    pub(crate) fn run_circuit(
+        &self,
+        circuit: &Circuit,
+        started: Instant,
+        sink: &mut dyn Sink,
+        control: &mut Control<'_>,
+    ) -> Result<Run, Error> {
+        let first = prepared(circuit)?;
         let mut run = Run {
             stats: Stats {
                 elaborate_s: started.elapsed().as_secs_f64(),
@@ -181,7 +228,7 @@ impl Design {
         let mut first = Some(first);
         for (index, analysis) in circuit.analyses.iter().enumerate() {
             let started = Instant::now();
-            let mut out = Counted { sink: &mut *sink, points: 0, waiting: None, open: false, plots: 0 };
+            let mut out = Counted { sink: &mut *sink, points: 0, waiting: None, open: false, plots: 0, row: Vec::new() };
             let mut work = sumac_engine::Stats::default();
             // Each analysis starts afresh, as in SPICE: where an earlier one
             // ended must not choose between several solutions of this one.
@@ -192,7 +239,7 @@ impl Design {
             };
             let mut result = sim.and_then(|mut sim| {
                 sim.set_cancel(control.cancel().clone());
-                let result = self.analyse(&circuit, &mut sim, (index, analysis), &mut out, &mut work, control);
+                let result = self.analyse(circuit, &mut sim, (index, analysis), &mut out, &mut work, &mut run.remarks, control);
                 // A temperature sweep has counted the work of its own circuits.
                 if work == sumac_engine::Stats::default() {
                     work = sim.stats();
@@ -200,6 +247,8 @@ impl Design {
                 for w in sim.warnings() {
                     run.warnings.push(format!("{}: {w}", short_name(analysis)));
                 }
+                sim.remarks().iter().for_each(|r| r.clone().join(&mut run.remarks));
+                run.notes.extend_from_slice(sim.notes());
                 result
             });
             if out.open {
@@ -217,6 +266,9 @@ impl Design {
                 error: result.err(),
             });
         }
+        let (doubtful, remarks): (Vec<_>, Vec<_>) = run.remarks.into_iter().partition(Remark::is_warning);
+        run.remarks = remarks;
+        run.warnings.extend(doubtful.iter().map(Remark::to_string));
         Ok(run)
     }
 
@@ -227,6 +279,7 @@ impl Design {
         (index, analysis): (usize, &Analysis),
         out: &mut dyn Sink,
         work: &mut sumac_engine::Stats,
+        remarks: &mut Vec<Remark>,
         control: &mut Control<'_>,
     ) -> Result<(), Error> {
         let mut done = 0;
@@ -252,15 +305,16 @@ impl Design {
                 count(control, 1);
                 Ok(())
             }
-            Analysis::Dc { sweeps } => {
-                let header = info(PlotKind::DcSweep, Some(sweep_signal(circuit, sweeps)?));
+            Analysis::Dc { .. } | Analysis::DcList { .. } => {
+                let loops = loops(analysis);
+                let header = info(PlotKind::DcSweep, Some(sweep_signal(circuit, &loops)?));
                 out.begin(&header)?;
-                if sweeps.iter().any(|s| s.target == SweepTarget::Temperature) {
-                    return self.temperature_sweep(&header, sweeps, out, work, &mut |total| count(control, total), &cancel);
+                if loops.iter().any(|l| l.target() == SweepTarget::Temperature) {
+                    return self.temperature_sweep(circuit, &header, &loops, out, work, remarks, &mut |total| count(control, total), &cancel);
                 }
-                let total = sweeps.iter().map(sweep_points).product::<Result<usize, _>>()?;
+                let total = loops.iter().map(Loop::count).product::<Result<usize, _>>()?;
                 let mut failed = Ok(());
-                let solved = sim.dc_sweep_with(sweeps, |sim, at| {
+                let each = |sim: &Simulator, at: &[f64]| {
                     if failed.is_ok() {
                         row.clear();
                         row.push(at[0]);
@@ -268,7 +322,12 @@ impl Design {
                         failed = out.point(&row);
                         count(control, total);
                     }
-                });
+                };
+                let solved = match analysis {
+                    Analysis::DcList { sweeps } => sim.dc_lists_with(sweeps, each),
+                    Analysis::Dc { sweeps } => sim.dc_sweep_with(sweeps, each),
+                    _ => unreachable!("matched above"),
+                };
                 solved.map_err(Error::from).and(failed)
             }
             &Analysis::Ac { scale, points, start, stop } => {
@@ -278,7 +337,7 @@ impl Design {
                 // Internal values belong to the operating point, as in ngspice: the
                 // same at every frequency.
                 let inside = if record.has_internals() {
-                    sim.op()?;
+                    sim.small_signal_point()?;
                     record.internals_at(sim, sim.solution())
                 } else {
                     Vec::new()
@@ -308,8 +367,13 @@ impl Design {
                 if !(start >= 0.0 && start < stop) {
                     return Err(Error::argument(format!("transient analysis cannot record from {start} to {stop}")));
                 }
-                let max_step = max_step.unwrap_or_else(|| step.min((stop - start) / 50.0));
-                sim.start_transient(&TranSpec { step, stop, max_step: Some(max_step), uic })?;
+                let longest = longest_step(start, stop);
+                let step = if step == 0.0 { longest } else { step };
+                let given = max_step;
+                let max_step = given.unwrap_or_else(|| step.min(longest));
+                // From the start on the engine finds the same length and knows that nobody asked for it.
+                let limit = if start > 0.0 { Some(max_step) } else { given };
+                sim.start_transient(&TranSpec { step, stop, max_step: limit, uic })?;
                 out.begin(&info(PlotKind::Transient, Some(Signal::new("time", Unit::Second))))?;
                 transient(sim, &record, (start, stop, max_step), out, &mut |reached, steps| {
                     control.report(Progress { analysis: index, reached, end: stop, steps })
@@ -362,35 +426,45 @@ impl Design {
     /// over, and each run of the first sweep starts afresh.
     fn temperature_sweep(
         &self,
+        circuit: &Circuit,
         header: &PlotInfo,
-        sweeps: &[Sweep],
+        loops: &[Loop<'_>],
         out: &mut dyn Sink,
         work: &mut sumac_engine::Stats,
+        remarks: &mut Vec<Remark>,
         count: &mut dyn FnMut(usize),
         cancel: &Cancel,
     ) -> Result<(), Error> {
-        let counts = sweeps.iter().map(sweep_points).collect::<Result<Vec<_>, _>>()?;
+        let counts = loops.iter().map(Loop::count).collect::<Result<Vec<_>, _>>()?;
         let total = counts.iter().product();
         let mut sims: HashMap<u64, (Simulator, Record)> = HashMap::new();
         let mut last = None;
-        let mut at = vec![0.0; sweeps.len()];
+        let mut at = vec![0.0; loops.len()];
         let mut row = Vec::new();
         let mut result = Ok(());
         for k in 0..total {
             let mut rest = k;
             let mut temp = None;
             let mut sources = Vec::new();
-            for ((v, s), &n) in at.iter_mut().zip(sweeps).zip(&counts) {
-                *v = s.start + (rest % n) as f64 * s.step;
+            for ((v, l), &n) in at.iter_mut().zip(loops).zip(&counts) {
+                *v = l.at(rest % n);
                 rest /= n;
-                match s.target {
+                match l.target() {
                     SweepTarget::Temperature => temp = Some(*v),
                     SweepTarget::Source(dev) => sources.push((dev, *v)),
                 }
             }
             let t = temp.expect("a temperature sweep");
             if let Entry::Vacant(slot) = sims.entry(t.to_bits()) {
-                let mut sim = Simulator::new(self.circuit_at(Some(t))?, &builders())?;
+                let mut there = self.circuit_at(Some(t))?;
+                // A block of commands records more than the netlist says. These go by number, so the
+                // devices and nodes have to be the same.
+                let names = |c: &Circuit| c.devices.iter().map(|d| d.name.clone()).collect::<Vec<_>>();
+                let nodes = |c: &Circuit| (0..c.node_count() as NodeId).map(|n| c.node_name(n).to_string()).collect::<Vec<_>>();
+                if there.saves != circuit.saves && names(&there) == names(circuit) && nodes(&there) == nodes(circuit) {
+                    there.saves.clone_from(&circuit.saves);
+                }
+                let mut sim = Simulator::new(there, &builders())?;
                 sim.set_cancel(cancel.clone());
                 let record = Record::new(&sim)?;
                 if record.signals != header.signals[1..] {
@@ -417,7 +491,10 @@ impl Design {
             }
             count(total);
         }
-        for (sim, _) in sims.values() {
+        let mut all: Vec<_> = sims.iter().collect();
+        all.sort_by_key(|(&t, _)| t);
+        for (_, (sim, _)) in all {
+            sim.remarks().iter().for_each(|r| r.clone().join(remarks));
             work.evaluations += sim.stats().evaluations;
             work.checks += sim.stats().checks;
             work.refined += sim.stats().refined;
@@ -434,6 +511,10 @@ fn prepared(circuit: &Circuit) -> Result<Simulator, Error> {
     let mut prepare = || {
         if circuit.analyses.is_empty() {
             return Err(Error::argument("no analysis was asked for"));
+        }
+        // A drawing that was exported as a subcircuit, with nothing that calls it.
+        if circuit.devices.is_empty() {
+            return Err(Error::argument("the circuit has no elements; those of a subcircuit count only where an 'x' element calls it"));
         }
         let first = Simulator::new(circuit.clone(), &builders())?;
         warnings.extend_from_slice(&first.system().warnings);
@@ -469,7 +550,8 @@ const LARGE: f64 = 1e9;
 const ASKED: f64 = 1e7;
 
 /// Whether a transient analysis would not end at the pace of its last `points`, which have
-/// covered the time `covered` until `now`. From `start` on, each point has `columns` numbers.
+/// covered the time `covered` until `now`. From `start` on, each point leaves `numbers` behind: one
+/// for the time and one for each signal, and as many again for each more row that it has.
 ///
 /// No condition is enough by itself. Many points may be what was asked for: who limits the
 /// steps to 1 ns in a run of a second wants a billion of them. Steps far below the longest one
@@ -477,24 +559,24 @@ const ASKED: f64 = 1e7;
 /// watched for a millisecond makes 200 million points, which is 5 GB with two signals and no
 /// reason to stop. Counts and simulated time decide, never a clock: a busy machine stops a run
 /// where an idle one does.
-fn runaway(covered: f64, points: u64, now: f64, (start, stop, max_step): (f64, f64, f64), columns: u64) -> bool {
+fn runaway(covered: f64, points: u64, now: f64, (start, stop, max_step): (f64, f64, f64), numbers: f64) -> bool {
     let pace = covered / points as f64;
     let (rest, recorded) = (stop - now, stop - now.max(start));
     // What is not recorded takes time, but no room. It counts like a point with a single signal.
-    let numbers = (recorded * columns as f64 + (rest - recorded) * 2.0) / pace;
+    let numbers = (recorded * numbers + (rest - recorded) * 2.0) / pace;
     pace < SLOW * max_step && rest / pace > MANY && numbers > LARGE && stop / max_step < ASKED
 }
 
 /// The error of a run that would not end: its last `points` have covered only the time `covered`.
-fn endless(sim: &Simulator, points: u64, covered: f64, (start, stop): (f64, f64), columns: u64) -> Error {
+fn endless(sim: &Simulator, points: u64, covered: f64, (start, stop): (f64, f64), numbers: f64) -> Error {
     let (now, pace) = (sim.time(), covered / points as f64);
-    let gigabytes = (stop - now.max(start)) / pace * columns as f64 * 8e-9;
+    let gigabytes = (stop - now.max(start)) / pace * numbers * 8e-9;
     let size = if gigabytes >= 1.0 { format!(", {gigabytes:.0} GB") } else { String::new() };
     let fast = sim.hardest_to_follow().map_or(String::new(), |u| {
         format!("; something there moves far faster than the rest of the circuit, hardest to follow: {u}")
     });
     // The longest step makes 20 million points at least, which are 160 MB for each signal.
-    let fewer = if columns * WINDOW > NUMBERS { "keep fewer signals (.save) and " } else { "" };
+    let fewer = if numbers * WINDOW as f64 > NUMBERS as f64 { "keep fewer signals (.save) and " } else { "" };
     Error::new(
         ErrorKind::Solve,
         format!(
@@ -516,41 +598,56 @@ fn transient(
     out: &mut dyn Sink,
     progress: &mut dyn FnMut(f64, u64),
 ) -> Result<(), Error> {
-    let mut row = Vec::with_capacity(wanted.signals.len() + 1);
-    let mut record = |sim: &Simulator, out: &mut dyn Sink| {
-        row.clear();
-        row.push(sim.time());
-        wanted.read(sim, sim.committed(), sim.time(), &mut row);
-        out.point(&row)
+    let mut values = Vec::with_capacity(wanted.signals.len() + 1);
+    // Hands out the rows that are ready, and returns how many of them are kept.
+    let mut record = |sim: &mut Simulator, out: &mut dyn Sink, all: bool| -> Result<u64, Error> {
+        let mut rows = sim.take_rows();
+        if all {
+            rows.extend(sim.last_rows());
+        }
+        let mut kept = 0;
+        for row in rows.iter().filter(|r| r.time >= start) {
+            values.clear();
+            values.push(row.time);
+            wanted.read(sim, &row.x, row.time, &mut values);
+            out.row(&values, row.mark)?;
+            kept += u64::from(row.mark == Mark::Point || !out.points_only());
+        }
+        Ok(kept)
     };
-    if start == 0.0 {
-        record(sim, out)?;
-    }
+    sim.keep_rows(wanted.unknowns());
     let columns = wanted.signals.len() as u64 + 1;
     // Points and time at the last looks, as far back as the next one goes, and the numbers since.
     let (mut points, mut looks, mut numbers) = (0, VecDeque::from([(0, sim.time())]), 0);
+    // Points and rows in what is recorded: some points have more rows than one.
+    let (mut recorded, mut rows) = (0, 0);
     while sim.time() < stop {
         // Land exactly on the first time to be recorded.
         let limit = if sim.time() < start { start } else { stop };
-        sim.propose(limit).map_err(|e| match e {
-            sumac_engine::Error::Cancelled => {
-                Error::new(ErrorKind::Cancelled, format!("cancelled at t = {:e} s of {stop:e} s", sim.time()))
-            }
-            e => e.into(),
-        })?;
-        sim.commit(false);
-        if sim.time() >= start {
-            record(sim, out)?;
-            numbers += columns;
+        if let Err(e) = sim.propose(limit) {
+            // All that was found is handed out before the run ends.
+            record(sim, out, true)?;
+            return Err(match e {
+                sumac_engine::Error::Cancelled => {
+                    Error::new(ErrorKind::Cancelled, format!("cancelled at t = {:e} s of {stop:e} s", sim.time()))
+                }
+                e => e.into(),
+            });
         }
+        sim.commit(false);
+        let written = record(sim, out, false)?;
+        (recorded, rows) = (recorded + u64::from(sim.time() >= start), rows + written);
+        numbers += written * columns;
         progress(sim.time(), sim.stats().accepted);
         points += 1;
         if points - looks[looks.len() - 1].0 == WINDOW || numbers >= NUMBERS {
             if looks.len() == WINDOWS {
                 let (before, since) = looks[0];
                 let (last, covered) = (points - before, sim.time() - since);
-                if runaway(covered, last, sim.time(), (start, stop, max_step), columns) {
-                    return Err(endless(sim, last, covered, (start, stop), columns));
+                let each = columns as f64 * if recorded == 0 { 1.0 } else { rows as f64 / recorded as f64 };
+                if runaway(covered, last, sim.time(), (start, stop, max_step), each) {
+                    record(sim, out, true)?;
+                    return Err(endless(sim, last, covered, (start, stop), each));
                 }
                 looks.pop_front();
             }
@@ -558,7 +655,7 @@ fn transient(
             numbers = 0;
         }
     }
-    Ok(())
+    record(sim, out, true).map(|_| ())
 }
 
 /// The list of frequencies is made before the first is solved: one that does
@@ -567,8 +664,8 @@ fn check_frequency_count(scale: SweepScale, points: usize, start: f64, stop: f64
     const MOST: f64 = 1e7;
     // Differences of logarithms, so that the ratio cannot overflow.
     let count = match scale {
-        SweepScale::Decade => points as f64 * (stop.log10() - start.log10()) + 1.0,
-        SweepScale::Octave => points as f64 * (stop.log2() - start.log2()) + 1.0,
+        SweepScale::Decade => points as f64 * (real::log10(stop) - real::log10(start)) + 1.0,
+        SweepScale::Octave => points as f64 * (real::log2(stop) - real::log2(start)) + 1.0,
         _ => points as f64,
     };
     // Nonsense in the frequencies themselves is reported by the engine, so a
@@ -588,26 +685,62 @@ fn sweep_points(s: &Sweep) -> Result<usize, Error> {
     Ok((count + 1e-6).floor() as usize + 1)
 }
 
+/// One loop of a DC analysis: what it moves, and its values.
+enum Loop<'a> {
+    Even(&'a Sweep),
+    List(&'a SweepList),
+}
+
+impl Loop<'_> {
+    fn target(&self) -> SweepTarget {
+        match self {
+            Loop::Even(s) => s.target,
+            Loop::List(s) => s.target,
+        }
+    }
+    fn count(&self) -> Result<usize, Error> {
+        match self {
+            Loop::Even(s) => sweep_points(s),
+            Loop::List(s) if s.values.is_empty() => Err(Error::argument("DC sweep without anything to sweep")),
+            Loop::List(s) => Ok(s.values.len()),
+        }
+    }
+    fn at(&self, k: usize) -> f64 {
+        match self {
+            Loop::Even(s) => s.start + k as f64 * s.step,
+            Loop::List(s) => s.values[k],
+        }
+    }
+}
+
+fn loops(analysis: &Analysis) -> Vec<Loop<'_>> {
+    match analysis {
+        Analysis::Dc { sweeps } => sweeps.iter().map(Loop::Even).collect(),
+        Analysis::DcList { sweeps } => sweeps.iter().map(Loop::List).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The independent variable of a DC sweep, named as ngspice names it.
-fn sweep_signal(circuit: &Circuit, sweeps: &[Sweep]) -> Result<Signal, Error> {
+fn sweep_signal(circuit: &Circuit, loops: &[Loop<'_>]) -> Result<Signal, Error> {
     let mut total = 1usize;
-    for (k, s) in sweeps.iter().enumerate() {
+    for (k, l) in loops.iter().enumerate() {
         total = total
-            .checked_mul(sweep_points(s)?)
+            .checked_mul(l.count()?)
             .filter(|&t| t <= 100_000_000)
             .ok_or_else(|| Error::argument("DC sweep has too many points"))?;
         // The inner value would be overwritten by the outer one, while the
         // results went on showing the inner one.
-        if sweeps[..k].iter().any(|o| o.target == s.target) {
-            let what = match s.target {
+        if loops[..k].iter().any(|o| o.target() == l.target()) {
+            let what = match l.target() {
                 SweepTarget::Temperature => "the temperature",
                 SweepTarget::Source(d) => circuit.devices.get(d as usize).map_or("a source", |d| &d.name),
             };
             return Err(Error::argument(format!("DC sweep: {what} is swept twice")));
         }
     }
-    let first = sweeps.first().ok_or_else(|| Error::argument("DC sweep without anything to sweep"))?;
-    match first.target {
+    let first = loops.first().ok_or_else(|| Error::argument("DC sweep without anything to sweep"))?;
+    match first.target() {
         SweepTarget::Temperature => Ok(Signal::new("temp-sweep", Unit::Celsius)),
         SweepTarget::Source(d) => match circuit.devices.get(d as usize).map(|d| d.kind) {
             Some(sumac_circuit::Kind::VSource) => Ok(Signal::new("v(v-sweep)", Unit::Volt)),
@@ -620,7 +753,7 @@ fn sweep_signal(circuit: &Circuit, sweeps: &[Sweep]) -> Result<Signal, Error> {
 fn short_name(a: &Analysis) -> &'static str {
     match a {
         Analysis::Op => "op",
-        Analysis::Dc { .. } => "dc",
+        Analysis::Dc { .. } | Analysis::DcList { .. } => "dc",
         Analysis::Ac { .. } => "ac",
         Analysis::Tran { .. } => "tran",
         Analysis::Noise { .. } => "noise",
@@ -653,7 +786,7 @@ mod tests {
     #[test]
     fn a_run_without_end_is_told_from_a_long_one() {
         // 200,000 points with four signals in the middle of a run that is recorded from its start.
-        let look = |covered, stop: f64, max_step| runaway(covered, WINDOW, 0.5 * stop, (0.0, stop, max_step), 5);
+        let look = |covered, stop: f64, max_step| runaway(covered, WINDOW, 0.5 * stop, (0.0, stop, max_step), 5.0);
         // Something rings, in steps of 10 ps, in a run of 6.6 ms with one print step or another.
         for max_step in [1.3e-4, 1e-5, 2e-8] {
             assert!(look(2e-6, 6.6e-3, max_step));
@@ -665,7 +798,7 @@ mod tests {
         // The ringing, if it is over soon: 190 million points, fewer than 8 GB. With 1,000 numbers
         // for each of them it is 90 million that are too few to stop.
         assert!(!look(2e-6, 3.8e-3, 1.3e-4) && look(2e-6, 4.2e-3, 1.3e-4));
-        let wide = |start, stop: f64| runaway(2e-6, WINDOW, 0.5 * stop, (start, stop, 1.3e-4), 1000);
+        let wide = |start, stop: f64| runaway(2e-6, WINDOW, 0.5 * stop, (start, stop, 1.3e-4), 1000.0);
         assert!(!wide(0.0, 1.8e-3) && wide(0.0, 2.2e-3));
         // If only the last microsecond is recorded, it takes more than 400 million.
         assert!(!wide(7.9e-3, 7.901e-3) && wide(1.1e-2, 1.1001e-2));

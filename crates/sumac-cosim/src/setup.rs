@@ -15,6 +15,7 @@ use crate::time::{seconds, show, tick_at, Tick, LATEST};
 use sumac_circuit::{Circuit, Device, NodeId};
 use sumac_device::DeviceBuilder;
 use sumac_engine::Simulator;
+use sumac_num::math::usual_rounding;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EngineId(pub(crate) usize);
@@ -277,6 +278,7 @@ impl Setup {
     /// Check that everything is connected and turn the circuit into equations.
     /// `builders` provide its devices, as for [`Simulator::new`].
     pub fn build(mut self, builders: &[&dyn DeviceBuilder]) -> Result<Cosim, Error> {
+        usual_rounding().map_err(Error::Rounding)?;
         let ticks = |what: &str, v: f64, least: Tick| {
             if !(v >= seconds(least) && v <= seconds(LATEST)) {
                 return Err(Error::Setup(format!("a {what} of {v} s is outside {} to {}", show(least), show(LATEST))));

@@ -1,0 +1,20 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 21910 (clamp,breaker), shrunk for R0
+* R0 (run) is violated: no end: within 60 s at reltol 0.001 and print step 2e-05
+* or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
+* The program is the experiment with the rules for the record (branch define/record); the engine of commit 4da1fd6 passes.
+* A steady voltage and a current with edges.  Right, by formula: i(v1) is the current of I1 at every moment, 0 or -1 mA and
+* a straight line between them.  The program takes the same step from 350.01 us to 350.010018 us again and again.  That edge
+* lasts 18 ps, which is as long as the shortest step that the area test asks for, a millionth of the longest, and longer
+* than it by 2e-9 of itself, which is rounding of the time.  So the test asks for a shorter step, and the shortest one it
+* may have is the whole edge again.
+*! seed=1
+*! reltol=0.001
+*! relation=R0
+I1 0 n1 pulse(0 -0.001 1e-05 1e-08 1.8e-11 4e-05 0.0001)
+V1 n1 0 -50
+.tran 2e-05 0.0009
+.save v(n1) i(v1)
+.end

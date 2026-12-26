@@ -1,0 +1,19 @@
+The transistors of the kit that circuits are made of, over gate and drain voltage and temperature
+.lib "$SUMAC_SKY130" tt
+Vd d 0 dc 0.9
+Vg g 0 dc 0.8 ac 1
+Bd nd 0 v = -v(d)
+Bg ng 0 v = -v(g)
+X1 d g 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15 ad=0.29 as=0.29 pd=2.58 ps=2.58
+X2 d g 0 0 sky130_fd_pr__nfet_01v8_lvt w=5 l=0.35 nf=2
+X3 nd ng 0 0 sky130_fd_pr__pfet_01v8 w=2 l=0.15 ad=0.58 as=0.58 pd=4.58 ps=4.58 m=2
+X4 nd ng 0 0 sky130_fd_pr__pfet_01v8_lvt w=3 l=0.5
+X5 nd ng 0 0 sky130_fd_pr__pfet_01v8_hvt w=1.6 l=0.15
+X6 d g 0 0 sky130_fd_pr__nfet_g5v0d10v5 w=5 l=0.5
+X7 nd ng 0 0 sky130_fd_pr__pfet_g5v0d10v5 w=5 l=0.5
+X8 d g 0 0 sky130_fd_pr__nfet_03v3_nvt w=1 l=0.5
+X9 d g 0 0 sky130_fd_pr__esd_nfet_01v8 w=20.35 l=0.165
+.dc Vd 0 1.8 0.15 Vg 0 1.8 0.45
+.dc temp -40 125 41.25
+.ac dec 3 1meg 10g
+.end

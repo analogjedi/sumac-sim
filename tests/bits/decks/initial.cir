@@ -1,0 +1,15 @@
+Starts from given voltages and currents instead of an operating point
+C1 a 0 1n ic=2.5
+L1 a b 11u ic=3m
+R1 b 0 33
+R2 c 0 1k
+C2 c 0 2n
+C3 c d 0.5n ic=-1
+R3 d 0 2.2k
+Iq 0 q 10u
+D1 q 0 dm
+C4 q 0 3p
+.model dm d(is=1e-15 cjo=1p)
+.ic v(c)=1.2 v(q)=0.1
+.tran 5n 2u uic
+.end

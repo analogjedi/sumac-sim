@@ -1,0 +1,17 @@
+A flip-flop that node settings and held voltages put into one of its states
+.include bsim4.inc
+.option rshunt=1e12 cshunt=1f gmin=1e-13 reltol=1e-4 vntol=1e-7 abstol=1e-13
+Vdd vdd 0 1.8
+M1 q qb 0 0 nmos_a w=1u l=0.2u
+M2 q qb vdd vdd pmos_a w=2u l=0.2u
+M3 qb q 0 0 nmos_a w=1u l=0.2u
+M4 qb q vdd vdd pmos_a w=2u l=0.2u
+M5 q s 0 0 nmos_b w=3u l=0.15u
+Vs s 0 pulse(0 1.8 0.5n 50p 50p 0.4n 5n)
+C1 q 0 5f
+C2 qb 0 5f
+.nodeset v(q)=1.8 v(qb)=0
+.ic v(q)=1.7
+.op
+.tran 10p 2n
+.end

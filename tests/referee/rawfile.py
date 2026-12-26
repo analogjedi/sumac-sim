@@ -11,10 +11,13 @@ class Plot:
 
     `data[name]` is an array of floats, or of complex numbers for AC.  Names are
     normalised so that the same node has the same name from every simulator.
+    `heading` is the title of the netlist, which Sumac ends with the values of
+    the step where a netlist is swept: `amplifier [step 2 of 6: rx=2000 temp=27]`.
     """
 
-    def __init__(self, title, names, columns):
+    def __init__(self, title, names, columns, heading=""):
         self.title = title
+        self.heading = heading
         self.names = names
         self.axis = columns[0]
         self.data = dict(zip(names[1:], columns[1:]))
@@ -97,7 +100,7 @@ def read(path):
         if title.lower() == "operating point" and names[0] not in ("sweep", "time"):
             names.insert(0, "sweep")
             columns.insert(0, array("d", [0.0] * npoint))
-        plots.append(Plot(title, names, columns))
+        plots.append(Plot(title, names, columns, head.get("title", "")))
     if not plots:
         raise ValueError(f"{path}: no plot in raw file")
     return plots

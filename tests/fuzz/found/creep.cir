@@ -1,0 +1,23 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 22142 (breaker,breaker), shrunk for R0, and then made small by hand
+* R0 (run) is violated: no end: within 512 MB of record at reltol 0.01 and print step 0.0004
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R0
+* A relay whose coil carries 1.4 V / 35 Ohm = 0.04 A, which is the current at which it switches, to the last bit.  Right, by
+* formula: i(v2) is 0.04 A whatever the relay does, so it may be open or closed, and i(v1) is -0.04 A or -14.04 A.  Nothing
+* in the circuit changes after 10 ms, so whichever it is, it stays.  The engine closes and opens the relay every 0.8 ns from
+* the edge at 10 ms on, with 14 A in every third row, and at that pace has 4e7 rows to write before the end.
+* The edge is needed only because it makes the steps short; a switch of the relay then keeps them so.
+*! seed=1
+*! reltol=0.01
+*! relation=R0
+V1 n1 0 1.4
+R1 n1 n2 35
+V2 n2 0 0
+W1 n1 0 V2 CW1
+V3 n3 0 pwl(0 0 0.01 0 0.010000000001 10)
+.model CW1 csw(it=0.04 ih=0 ron=0.1 roff=1e+09)
+.tran 0.0004 0.02
+.save v(n1) v(n2) v(n3) i(v1) i(v2) i(v3)
+.end

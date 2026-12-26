@@ -1,0 +1,22 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 12355 (caploop, zener), shrunk for R2
+* R8 (exact answer) is violated: v(n2) step: 3.55e+03 tolerances at 0.0035 s, while a jump is crossed in the run at reltol 0.0001
+* R2 (print step) is violated: print step divided by 7: i(b1) area: 84.3 tolerances
+* The limit is 20 tolerances.
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R8
+* A jump of 7 V into C1 and C2 in series, with R2 = 60 Ohm across C2: 42 ps.  Right, by formula: v(n2) = 7 V * C1 / (C1 + C2)
+* = 1 V just after the jump, and 1 V * exp(-h / 42 ps) at the time h after it.  The engine crosses the jump in a step of a
+* millionth of the longest one, 50 ps here, and records what that one step makes of it: 1 V / (1 + 50 / 42) = 0.457 V, at a
+* time when 0.098 V are left.  With a seventh of the print step it is 0.855 V: the result depends on the print step.
+*! seed=12355
+*! reltol=0.01
+*! relation=R8
+B1 n1 0 V = (time > 0.01 ? -1 : (time > 0.0035 ? 7 : 0))
+C1 n1 n2 1e-13
+C2 n2 0 6e-13
+R2 n2 0 60
+.tran 5e-05 0.005
+.save v(n1) v(n2) i(b1)
+.end

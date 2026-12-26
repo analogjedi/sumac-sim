@@ -1,0 +1,27 @@
+Isolated forward converter 48 V to 5 V at 200 kHz with a reset winding
+* The reset winding hands the magnetizing current back to the supply; the grounds are 1 megohm apart.
+vin in 0 48
+lp in d 250u
+lr 0 r 250u
+ls s sg 15.6u
+kpr lp lr 0.995
+kps lp ls 0.995
+krs lr ls 0.99
+dr r in uf
+.model uf d(is=1e-10 n=1.7 rs=0.1 cjo=30p tt=25n)
+vg g 0 pulse(0 10 0 20n 20n 2.1u 5u)
+s1 d 0 g 0 fet
+.model fet sw(vt=5 vh=1 ron=120m roff=10meg)
+coss d 0 150p
+d1 s x sch
+d2 sg x sch
+.model sch d(is=2e-6 n=1.05 rs=10m cjo=500p vj=0.5 m=0.45)
+rsn x xs 10
+csn xs sg 1n
+lo x out 10u ic=2
+cout out esr 100u ic=4.6
+resr esr sg 10m
+rload out sg 1
+rg sg 0 1meg
+.tran 50n 400u uic
+.end

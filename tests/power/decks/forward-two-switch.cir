@@ -1,0 +1,24 @@
+Two-switch forward converter 380 V to 12 V at 100 kHz, from zero
+vbus bus 0 380
+vg g 0 pulse(0 10 0 40n 40n 3.6u 10u)
+sh bus a g 0 fet
+sl b 0 g 0 fet
+.model fet sw(vt=5 vh=1 ron=0.4 roff=100meg)
+ch bus a 80p
+cl b 0 80p
+d1 0 a uf
+d2 b bus uf
+.model uf d(is=1e-10 n=1.7 rs=0.1 cjo=25p tt=30n)
+lp a b 4m
+ls s sg 40u
+k1 lp ls 0.997
+d3 s x sch
+d4 sg x sch
+.model sch d(is=5e-6 n=1.1 rs=8m cjo=700p vj=0.6 m=0.45)
+lo x out 30u
+cout out esr 470u
+resr esr sg 15m
+rload out sg 1.5
+rg sg 0 1meg
+.tran 100n 1.5m uic
+.end

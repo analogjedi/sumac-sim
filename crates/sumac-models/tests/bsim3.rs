@@ -9,7 +9,7 @@ mod common;
 use common::{assert_close, build, circuit, noise, operating_point, raw, read, scatter, sums, unknown};
 use sumac_circuit::Circuit;
 use sumac_device::lower;
-use sumac_device::testing::{check_batch, check_limiting, Checks};
+use sumac_device::testing::{check_batch, check_bend, check_limiting, Checks};
 
 const DECK: &str = include_str!("ngspice/bsim3.cir");
 const GMIN: f64 = 1e-12;
@@ -108,6 +108,10 @@ fn passes_the_checks_every_model_must_pass() {
                 let t = b.topology();
                 let checks = Checks { f_floor: 1e-12, ..Checks::default() };
                 check_batch(b.as_ref(), &x, GMIN, &checks).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+                // At 0 V drain and source exchange their roles, and the slopes of the charges jump.
+                if t.index.chunks(t.n_local).all(|at| (x[at[0] as usize] - x[at[2] as usize]).abs() > 0.02) {
+                    check_bend(b.as_ref(), &x, GMIN).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+                }
                 let state: Vec<f64> =
                     (0..t.limit_layout().len(t.n_blocks())).map(|_| scatter(&mut seed, -4.0, 4.0)).collect();
                 let x2: Vec<f64> = x.iter().enumerate().map(|(k, x)| x + 0.1 * (k as f64).sin()).collect();
@@ -227,6 +231,12 @@ fn problems_are_named() {
     assert_eq!(card("mobmod", 3.0), "m1: model 'x': mobmod = 3 is not supported");
     assert_eq!(card("capmod", 2.0), "m1: model 'x': capmod = 2 is not supported");
     assert_eq!(card("xpart", 1.0), "m1: model 'x': xpart = 1 is not supported");
+    assert_eq!(card("xpart", 0.5), "m1: model 'x': xpart = 0.5 is not supported");
+    assert_eq!(card("elm", 3.0), "m1: model 'x': elm = 3 is not supported");
+    // What is given is what the model does anyway.
+    for (name, value) in [("xpart", 0.0), ("xpart", 0.4), ("elm", 0.0), ("elm", 5.0), ("nqsmod", 0.0)] {
+        assert_eq!(card(name, value), "nothing", "{name} = {value}");
+    }
     assert_eq!(card("noimod", 3.0), "m1: model 'x': noimod = 3 is not supported");
     assert_eq!(card("acm", 0.0), "nothing");
     let acm = "m1: parameter 'acm' of model 'x': the area calculation method ACM is not supported";
@@ -237,5 +247,9 @@ fn problems_are_named() {
     assert!(card("version", 3.3).contains("no support for"));
     assert_eq!(device("nf", 2.0), "m1: BSIM3 has no fingers: use m or nf = 1");
     assert_eq!(device("sa", 1e-6), "m1: unknown parameter 'sa'");
+    for name in ["min", "geomod", "rgeomod"] {
+        assert_eq!(device(name, 0.0), "nothing");
+        assert_eq!(device(name, 1.0), format!("m1: {name} = 1 is a choice that BSIM3 does not have, only BSIM4"));
+    }
     assert_eq!(device("w", 0.0), "m1: w = 0 must be positive");
 }

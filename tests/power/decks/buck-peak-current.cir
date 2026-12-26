@@ -1,0 +1,32 @@
+Peak current mode buck 12 V to 5 V with a comparator, a latch and slope compensation
+vin in 0 12
+vref ref 0 1.25
+vclk clk 0 pulse(0 5 0 10n 10n 100n 2.5u)
+vslope slp 0 pulse(0 0.15 0 2.4u 50n 50n 2.5u)
+s1 in sw gd 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=50m roff=10meg)
+d1 0 sw sch
+.model sch d(is=1e-6 n=1.05 rs=20m cjo=250p vj=0.5 m=0.45)
+coss in sw 120p
+l1 sw x 10u ic=1.6
+vsense x out 0
+hcs cs 0 vsense 0.1
+cout out esr 100u ic=4.9
+resr esr 0 15m
+rload out 0 2.5
+rtop out fb 30k
+rbot fb 0 10k
+gea 0 comp ref fb 0.5m
+rea comp 0 1meg
+rc comp cz 20k
+cc cz 0 2.2n ic=0.25
+cp comp 0 47p ic=0.25
+* the comparator ends the pulse; the latch keeps its state on 10 pF
+bcmp rst 0 v = v(cs) + v(slp) > v(comp) ? 5 : 0
+bq q 0 v = v(rst) > 2.5 ? 0 : (v(clk) > 2.5 ? 5 : (v(qd) > 2.5 ? 5 : 0))
+rq q qd 1k
+cq qd 0 10p
+rg q gd 5
+cg gd 0 1n
+.tran 25n 300u uic
+.end

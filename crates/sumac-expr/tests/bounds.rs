@@ -64,12 +64,12 @@ fn no_value_escapes_its_limits() {
         let other = (r.next() - 0.5) * 6.0;
         let Some(b) = p.bounds(&[f64::NAN, other], |k| k == 0, from, to) else { continue };
         useful += 1;
-        let slack = |y: f64| 1e-9 * (1.0 + y.abs() + b.low.abs().min(b.high.abs()));
         let points = (0..=20).map(|i| (from + width * i as f64 / 20.0).min(to));
         let values: Vec<(f64, f64)> = points.map(|t| (t, p.value(&[t, other]))).collect();
         for &(t, y) in &values {
-            // Rounding is the business of whoever uses the limits.
-            let ok = y >= b.low - slack(y) && y <= b.high + slack(y);
+            // Not by one bit: an operation that rounds to the nearest number never falls while its
+            // exact result rises, and that is true of the functions of sumac_num::real as well.
+            let ok = y >= b.low && y <= b.high;
             assert!(ok, "case {k}: {e:?} at {t}, {other} is {y}, outside {b:?} for {from}..{to}");
         }
         for w in values.windows(2) {
@@ -84,4 +84,88 @@ fn no_value_escapes_its_limits() {
         sharp += (width < 1e-3 && b.high - b.low <= 3.0 * (range[1] - range[0]) + 1e-9) as usize;
     }
     assert!(useful > 150_000 && sharp > 50_000, "{useful} useful, {sharp} sharp");
+}
+
+/// Between neighbouring numbers a function shows whether it is as good as the limits need it:
+/// one that errs by a whole unit in the last place goes up and down there.
+#[test]
+fn limits_hold_between_neighbours() {
+    let mut r = Random(11);
+    let mut useful = 0;
+    for k in 0..400_000 {
+        let x = Box::new(Expr::Var(0));
+        let number = |v: f64| Box::new(Expr::Num(v));
+        let e = match r.below(29) {
+            f @ 0..24 => Expr::Call(UNARY[f], vec![*x]),
+            24 => Expr::Bin(BinOp::Pow, x, number((r.next() * 9.0).floor())),
+            25 => Expr::Bin(BinOp::Pow, x, number(r.next() * 6.0 - 3.0)),
+            26 => Expr::Bin(BinOp::Pow, number(0.1 + 3.0 * r.next()), x),
+            f => Expr::Call(if f == 27 { Func::Pwr } else { Func::Pwrs }, vec![*x, *number(1.0 + 3.0 * r.next())]),
+        };
+        let p = Program::new(e.clone(), 1);
+        let from = (r.next() - 0.5) * 10f64.powi(r.below(9) as i32 - 6);
+        let mut points = vec![from];
+        for _ in 0..r.below(40) {
+            points.push(points[points.len() - 1].next_up());
+        }
+        let to = points[points.len() - 1];
+        let Some(b) = p.bounds(&[f64::NAN], |k| k == 0, from, to) else { continue };
+        useful += 1;
+        for t in points {
+            let y = p.value(&[t]);
+            assert!(y >= b.low && y <= b.high, "case {k}: {e:?} at {t} is {y}, outside {b:?} for {from}..{to}");
+        }
+    }
+    assert!(useful > 300_000, "{useful} useful");
+}
+
+/// Where a remainder jumps, where a line of a table ends and at the poles of the tangent a
+/// value may lie one bit beyond the point that the text of the expression names.
+#[test]
+fn limits_hold_at_jumps_and_corners_and_poles() {
+    let mut r = Random(13);
+    let mut useful = 0;
+    for k in 0..300_000 {
+        let x = Box::new(Expr::Var(0));
+        let whole = (r.next() * 4001.0).floor() - 2000.0;
+        let (e, there) = match k % 3 {
+            0 => {
+                let by = (1.0 + (r.next() * 40.0).floor()) / 10.0;
+                (Expr::Bin(BinOp::Rem, x, Box::new(Expr::Num(by))), whole * by)
+            }
+            1 => {
+                let mut at = -2.0;
+                let points: Vec<(f64, f64)> = (0..5)
+                    .map(|_| {
+                        at += (1.0 + (r.next() * 20.0).floor()) / 10.0;
+                        (at, (r.next() * 100.0).round() / 10.0 - 5.0)
+                    })
+                    .collect();
+                let there = points[r.below(5)].0;
+                (Expr::Table(x, points), there)
+            }
+            _ => (Expr::Call(Func::Tan, vec![*x]), whole * std::f64::consts::FRAC_PI_2),
+        };
+        let p = Program::new(e.clone(), 1);
+        // From a few numbers before that point to a few behind it, or from farther away.
+        let mut points = vec![there];
+        for _ in 0..r.below(8) {
+            points.insert(0, points[0].next_down());
+        }
+        for _ in 0..r.below(8) {
+            points.push(points[points.len() - 1].next_up());
+        }
+        if r.below(2) == 0 {
+            points.insert(0, points[0] - r.next());
+            points.push(points[points.len() - 1] + r.next());
+        }
+        let (from, to) = (points[0], points[points.len() - 1]);
+        let Some(b) = p.bounds(&[f64::NAN], |k| k == 0, from, to) else { continue };
+        useful += 1;
+        for t in points {
+            let y = p.value(&[t]);
+            assert!(y >= b.low && y <= b.high, "case {k}: {e:?} at {t} is {y}, outside {b:?} for {from}..{to}");
+        }
+    }
+    assert!(useful > 200_000, "{useful} useful");
 }

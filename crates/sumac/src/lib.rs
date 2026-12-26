@@ -10,6 +10,9 @@
 //!   [`Plot`]s; [`Design::run_into`] streams them to a [`Sink`] instead, for
 //!   example a [`raw::RawWriter`]. [`Design::run_controlled`] also reports
 //!   progress and can be cancelled.
+//! * [`Design::simulate`] does everything the netlist asks for: it runs the
+//!   design once for each step of a sweep, and gives an [`Outcome`] with the
+//!   plots, what was measured on them and what the netlist printed.
 //! * [`Design::simulation`] gives a [`Simulation`] to step by hand, with
 //!   sources controlled from outside.
 
@@ -24,6 +27,14 @@ mod run;
 mod signals;
 mod sim;
 
+pub mod outcome;
+mod pass;
+mod sweep;
+mod changes;
+mod after;
+mod session;
+mod report;
+
 pub use control::{same_file, Control, Inputs, Progress};
 pub use data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
 pub use design::{Design, LoadOptions};
@@ -31,9 +42,13 @@ pub use error::{Error, Kind as ErrorKind};
 pub use run::{Report, Run, Stats};
 pub use sim::Simulation;
 
+pub use sumac_post as post;
+pub use outcome::{Line, Outcome, Rules, Step};
+pub use report::About;
+
 pub use sumac_circuit as circuit;
-pub use sumac_engine::{Cancel, TranSpec};
-pub use sumac_netlist::BinWidth;
+pub use sumac_engine::{Cancel, Growing, Mark, Remark, Stability, Topic, TranSpec, Verdict};
+pub use sumac_netlist::{number, show, BinWidth};
 
 use sumac_device::DeviceBuilder;
 

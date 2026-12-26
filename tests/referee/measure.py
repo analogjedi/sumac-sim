@@ -29,11 +29,24 @@ def value_at(x, y, t):
     return y[i - 1] + (y[i] - y[i - 1]) * ((t - x0) / (x1 - x0))
 
 
+# Two samples no farther apart than this part of what the four around an interval span are the
+# two sides of a jump.  A simulator lengthens its steps by small factors only.
+BESIDE = 1e-6
+
+
 def _piece(x, y, i, t):
-    """The cubic through the four samples around the interval i-1 to i, at t."""
-    lo = max(0, min(i - 2, len(x) - 4))
-    xs, ys = x[lo:lo + 4], list(y[lo:lo + 4])
-    if len(xs) < 4 or any(b <= a for a, b in zip(xs, xs[1:])):
+    """The cubic through the four samples nearest to the interval i-1 to i, at t, of those
+    that no jump separates from it."""
+    lo, hi = i - 1, i
+    beside = BESIDE * (x[min(i + 1, len(x) - 1)] - x[max(i - 2, 0)])
+    if x[hi] - x[lo] > beside:
+        for _ in range(2):                # one on either side, or both on one
+            if hi - lo < 3 and lo > 0 and x[lo] - x[lo - 1] > beside:
+                lo -= 1
+            if hi - lo < 3 and hi < len(x) - 1 and x[hi + 1] - x[hi] > beside:
+                hi += 1
+    xs, ys = x[lo:hi + 1], list(y[lo:hi + 1])
+    if len(xs) < 4:
         return value_at(x, y, t)          # too few points, or a jump
     for order in range(1, 4):             # Neville's scheme
         for k in range(4 - order):

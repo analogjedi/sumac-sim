@@ -5,8 +5,9 @@
 //! Independent sources: what they add to the equations, and when.
 
 use crate::Error;
-use sumac_circuit::{Circuit, DeviceId, Wave};
-use sumac_device::{SourceStamp, System};
+use sumac_circuit::{Circuit, DeviceId, Options, Wave};
+use sumac_device::{SourceStamp, System, UnknownKind};
+use sumac_num::real;
 
 /// A value set from outside, reached along a straight line so that the circuit
 /// never sees a jump.
@@ -26,14 +27,28 @@ impl Ramp {
             self.from + (self.to - self.from) * ((t - self.start) / self.duration).clamp(0.0, 1.0)
         }
     }
+    fn slope(&self, t: f64) -> f64 {
+        if t > self.start && t < self.start + self.duration { (self.to - self.from) / self.duration } else { 0.0 }
+    }
 }
 
 struct Input {
     stamp: SourceStamp,
+    /// It sets a voltage, not a current.
+    volts: bool,
     /// Present for sources controlled from outside.
     ramp: Option<Ramp>,
     /// Replaces the DC value during a sweep.
     swept: Option<f64>,
+}
+
+impl Input {
+    fn dc(&self) -> f64 {
+        self.swept.or(self.ramp.map(|r| r.to)).unwrap_or_else(|| self.stamp.source.dc_value())
+    }
+    fn at(&self, t: f64) -> f64 {
+        self.ramp.map_or_else(|| self.stamp.source.value(t), |r| r.at(t))
+    }
 }
 
 pub(crate) struct Drive {
@@ -44,6 +59,7 @@ impl Drive {
     pub fn new(sys: &System) -> Drive {
         let input = |s: &SourceStamp| Input {
             stamp: s.clone(),
+            volts: s.rows.iter().any(|r| sys.kind(r.0) != UnknownKind::Voltage),
             ramp: match s.source.wave {
                 Some(Wave::External { initial }) => Some(Ramp { from: initial, to: initial, start: 0.0, duration: 0.0 }),
                 _ => None,
@@ -56,11 +72,16 @@ impl Drive {
     /// Contributions with every source at its DC value. For a source controlled
     /// from outside that is the value it was last told to take.
     pub fn dc(&self, out: &mut [f64]) {
-        self.sum(out, |i| i.swept.or(i.ramp.map(|r| r.to)).unwrap_or_else(|| i.stamp.source.dc_value()));
+        self.sum(out, Input::dc);
     }
     /// Contributions at time `t` of a transient analysis.
     pub fn at(&self, t: f64, out: &mut [f64]) {
-        self.sum(out, |i| i.ramp.map_or_else(|| i.stamp.source.value(t), |r| r.at(t)));
+        self.sum(out, |i| i.at(t));
+    }
+    /// The value of each source, in the order of the system's: at time `t`, or else for DC
+    /// analyses.
+    pub fn values(&self, t: Option<f64>) -> Vec<f64> {
+        self.inputs.iter().map(|i| t.map_or_else(|| i.dc(), |t| i.at(t))).collect()
     }
     fn sum(&self, out: &mut [f64], value: impl Fn(&Input) -> f64) {
         out.fill(0.0);
@@ -73,6 +94,16 @@ impl Drive {
         out[0] = 0.0;
     }
 
+    /// How fast the contributions change at time `t`, just after it or just before it. See
+    /// [`Wave::slope`].
+    pub fn slopes(&self, t: f64, gap: f64, after: bool, out: &mut [f64]) {
+        self.sum(out, |i| match (i.ramp, &i.stamp.source.wave) {
+            (Some(r), _) => r.slope(if after { t + gap } else { t - gap }),
+            (None, Some(w)) => w.slope(t, gap, after),
+            (None, None) => 0.0,
+        });
+    }
+
     /// Earliest corner of any waveform more than `gap` after `t`.
     pub fn next_corner(&self, t: f64, gap: f64) -> f64 {
         let next = |i: &Input| match i.ramp {
@@ -80,6 +111,23 @@ impl Drive {
             None => i.stamp.source.next_corner(t + gap),
         };
         self.inputs.iter().map(next).fold(f64::INFINITY, f64::min)
+    }
+
+    /// The longest step from `t`, but at most `dt`, in which no wave leaves the straight line
+    /// between its values at the ends by more than `part` of its size. A wave that begins no
+    /// more than `gap` after `t` has begun. See [`Wave::curvature`]. One that moves by less in all
+    /// than what `opt` calls nothing is a straight line anyway.
+    pub fn straight(&self, t: f64, gap: f64, dt: f64, part: f64, opt: &Options) -> f64 {
+        let wave = |i: &'_ Input| -> Option<f64> {
+            let wave = i.stamp.source.wave.as_ref().filter(|_| i.ramp.is_none())?;
+            (wave.swing() > if i.volts { opt.vntol } else { opt.abstol }).then(|| wave.curvature(t + gap))
+        };
+        let sharpest = self.inputs.iter().filter_map(wave).fold(0.0, f64::max);
+        if sharpest * dt * dt <= 8.0 * part {
+            dt
+        } else {
+            (8.0 * part / sharpest).sqrt()
+        }
     }
 
     /// Controlled sources have arrived where they were going, and stay there.
@@ -133,10 +181,10 @@ impl Drive {
         im.fill(0.0);
         for i in &self.inputs {
             let s = &i.stamp.source;
-            let angle = s.ac_phase.to_radians();
+            let angle = s.ac_phase * (std::f64::consts::PI / 180.0);
             for &(row, weight) in &i.stamp.rows {
-                re[row as usize] += weight * s.ac_mag * angle.cos();
-                im[row as usize] += weight * s.ac_mag * angle.sin();
+                re[row as usize] += weight * s.ac_mag * real::cos(angle);
+                im[row as usize] += weight * s.ac_mag * real::sin(angle);
             }
         }
         re[0] = 0.0;

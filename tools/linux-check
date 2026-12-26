@@ -21,6 +21,10 @@ The exit status is that of tools/check (0: nothing failed, 1: a part failed), 2
 for a wrong call, 3 if the container could not be prepared, 130 after Ctrl-C.  As
 with tools/check, a skipped part does not fail the check: read the table.
 
+At its end it says whether the container computed what this machine did, bit for bit:
+it compares the digests of the part 'same bits' with those of this machine's last
+tools/check of the same commit, if there was one.  If a deck differs the exit status is 1.
+
 The logs are copied to --logs, a new folder in CARGO_TARGET_DIR/linux-check (or
 target/linux-check) unless named.  The container and what was built in it are
 removed at the end, also after Ctrl-C and when the terminal is closed; an image
@@ -51,6 +55,11 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+# Nothing is left behind in the repository, not even what Python compiles.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(REPO / "tests/bits"))
+import bits  # noqa: E402
+
 KIT = "deps/open_pdks-sky130A"
 MACHINE = {"arm64": "arm64", "aarch64": "arm64"}.get(platform.machine(), "amd64")
 UNPREPARED = 3
@@ -136,6 +145,17 @@ def mount(source, target):
         print(f"linux-check: docker cannot mount a path with a comma in it: {source}", file=sys.stderr)
         sys.exit(2)
     return ["--mount", f"type=bind,source={source},target={target},readonly"]
+
+
+def same_bits(container, here, commit):
+    """Whether two logs of the part 'same bits' agree, and what to say about them: that of the
+    container and that of this machine's last tools/check, which may be of another commit."""
+    if not container.is_file():
+        return True, "no digests of the container"
+    if not here.is_file() or bits.parse(here.read_text(errors="replace"))["commit"] != commit:
+        return True, (f"tools/check has not run on this machine for {commit[:10]}, so there is nothing to compare "
+                      f"the digests with; later: tests/bits/bits.py --compare {container} {here}")
+    return bits.compare(container.read_text(errors="replace"), here.read_text(errors="replace"))
 
 
 def arguments():
@@ -231,6 +251,10 @@ def main():
     # Docker's own failures: no such image, a mount refused.
     if status in (125, 126, 127):
         status = UNPREPARED
+    if status in (0, 1):
+        same, said = same_bits(logs / "same-bits.log", base / "check/same-bits.log", commit)
+        print(f"linux-check: {said}")
+        status = status if same else 1
     print(f"linux-check: exit status {status}; logs in {logs}")
     return status
 

@@ -199,3 +199,41 @@ fn mistakes_name_the_culprit() {
     }
     assert_eq!(of(on(Resistor).with("l", 1e-6), r(&[("rsh", 1.0), ("dlr", 1e-7)])), None);
 }
+
+/// Each coupling is within -1 and 1, but the coils cannot have them all.
+#[test]
+fn coils_are_coupled_as_coils_can_be() {
+    // What is said to coils of different size, with the coupling of each pair.
+    let said = |n: usize, k: &dyn Fn(usize, usize) -> Option<f64>| {
+        let mut c = Circuit::new("");
+        let node = c.node("a");
+        let coil = |i: usize| Device::new(format!("l{i}"), Kind::Inductor, &[node, 0]).with("l", 1e-6 * (i + 1) as f64);
+        let coils: Vec<_> = (0..n).map(|i| c.add(coil(i)).unwrap()).collect();
+        for (i, j) in (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))) {
+            if let Some(k) = k(i, j) {
+                let pair = Device::new(format!("k{i}{j}"), Kind::Mutual, &[]).with("k", k);
+                c.add(pair.with_controls(&[coils[i], coils[j]])).unwrap();
+            }
+        }
+        lower(&c, &sumac_models::builders()).err().map(|e| e.to_string())
+    };
+    let three = |a: f64, b: f64, c: f64| said(3, &|i, j| Some([a, b, c][i + j - 1]).filter(|k| *k != 0.0));
+    let no = "cannot be coupled like this: the energy of their field would be negative for some currents";
+    let missing = " (a pair without a coupling counts as 0)";
+    assert_eq!(three(0.99, 0.99, 0.1), Some(format!("k01: 'l0', 'l1', 'l2' {no}")));
+    assert_eq!(three(0.8, 0.8, 0.0), Some(format!("k01: 'l0', 'l1', 'l2' {no}{missing}")));
+    // The third is 2 0.9^2 - 1 at least, or at most the opposite if one of the two has another sign.
+    assert_eq!(three(0.9, 0.9, 0.62), None);
+    assert_eq!(three(0.9, -0.9, -0.62), None);
+    assert!(three(0.9, 0.9, 0.62 - 1e-9).is_some() && three(0.9, -0.9, 0.62).is_some());
+    // Exactly 1 is possible, but then the two are alike for the others.
+    assert_eq!(three(1.0, 1.0, 1.0), None);
+    assert_eq!(three(1.0, -0.3, -0.3), None);
+    assert!(three(1.0, 0.3, 0.301).is_some());
+    assert_eq!(said(40, &|i, j| Some(if (i + j) % 2 == 0 { 1.0 } else { -1.0 })), None);
+    // Of many coils those are named that are too much for each other.
+    let near = |i: usize, j: usize| (-0.1 * (j - i) as f64).exp();
+    assert_eq!(said(40, &|i, j| Some(near(i, j))), None);
+    let wrong = said(40, &|i, j| Some(if (i, j) == (7, 9) { 0.5 } else { near(i, j) }));
+    assert_eq!(wrong, Some(format!("k78: 'l7', 'l8', 'l9' {no}")));
+}

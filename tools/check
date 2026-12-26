@@ -4,30 +4,45 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Verify this repository: one command, one table, one exit status.
 
-    tools/check [--quick] [--kit] [--jobs N]
+    tools/check [--quick] [--kit] [--same-bits-as LOG] [--jobs N]
 
-In order: release build, workspace tests, Python package tests, the tests of the
-benchmark judge, of the corpus tools, of these tools and of the checker of the
-target circuits, co-simulation adapter tests, known-answer checks, benchmark check
-against the stored references, the quick subset of the two target circuits
-(tests/targets).  --quick stops after the workspace tests.  --kit adds the
-comparison of every device of the SkyWater 130 kit with ngspice; it runs ngspice
-more than a thousand times and takes a quarter of an hour.  The exit status is 1 if
-any part failed and 0 otherwise, so a part that was skipped does not fail the
-check: read the table.  It counts the tests that did not run, because this machine
-lacks something, apart from those that ran and passed, and says what was missing.
+In order: release build, workspace tests, same bits, Python package tests, the tests
+of the benchmark judge, of the corpus tools, of these tools, of the checker of the
+target circuits, of the digests, of the two comparisons of --kit and of the judge of
+the power circuits, co-simulation adapter tests, known-answer checks, random circuits
+that leave something open at DC (tests/open), forty power converters, rectifiers and
+charge pumps at one tolerance (tests/power), benchmark check against the stored
+references, the quick subset of the two target circuits (tests/targets).  --quick stops
+after the same bits.  --kit adds the comparison of every device of the SkyWater 130 kit
+and of GF180MCU with ngspice, and that of GF180MCU with the results of its foundry.  For
+the first it runs ngspice more than a thousand times, which takes a quarter of an hour.
+The exit status is 1 if any part failed and 0 otherwise, so a part that was skipped
+does not fail the check: read the table.  It counts the tests that did not run, because
+this machine lacks something, apart from those that ran and passed, and says what was
+missing.
 A part in which none ran was skipped.  When a part fails, the names of what failed
 in it are printed.
 
+The fuzzer (tests/fuzz) has two parts among the Python tests: its own tests, and
+a fixed list of random circuits that the engine passes.  One that fails prints
+the command that shows it again.
+
+The part 'same bits' (tests/bits) prints ONE digest over the results of some small
+decks that cover all that Sumac can do, and a second one for decks that need the
+SkyWater kit.  Of the same commit both are the same on every machine: any other digest
+says that this machine, its compiler or a change since computes something else.
+--same-bits-as takes the log of that part from another machine, check/same-bits.log in
+its CARGO_TARGET_DIR, and names the decks that differ.
+
 Build output and logs go to CARGO_TARGET_DIR, or target/ in the repository.
 
-The benchmark check and the target circuits need the SkyWater 130 kit, which is
-not in the repository.
-It is looked for in SUMAC_REFEREE_ROOT (default: the folder that holds the
-repository), at deps/open_pdks-sky130A/sky130A/libs.tech/.  Tests that compare
-with ngspice look for ngspice there too, at install/ngspice/bin/ngspice.
-SUMAC_SKY130 (the file sky130.lib.spice) and SUMAC_NGSPICE override both places
-for the tests and for --kit.
+The benchmark check and the target circuits need the SkyWater 130 kit.  No kit is in
+the repository.  They are looked for in SUMAC_REFEREE_ROOT (default: the folder that
+holds the repository), SkyWater at deps/open_pdks-sky130A/sky130A/libs.tech/ and
+GF180MCU in deps/gf180mcu/.  Tests that compare with ngspice look for ngspice there
+too, at install/ngspice/bin/ngspice.  SUMAC_SKY130 (the file sky130.lib.spice),
+SUMAC_GF180 (the folder with sm141064.spice) and SUMAC_NGSPICE override these
+places for the tests and for --kit.
 
 SUMAC_RUNNER, a command, is put before every program that is started here but cargo:
 tools/linux-check names an emulator there and gives it to cargo itself.
@@ -46,15 +61,22 @@ REPO = Path(__file__).resolve().parent.parent
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or REPO / "target").resolve()
 LOGS = TARGET / "check"
 KIT = "deps/open_pdks-sky130A/sky130A/libs.tech"
+SKIPPED = 77                # the exit status of a comparison that finds no kit
 CARGO = os.environ.get("CARGO", "cargo")
 RUNNER = shlex.split(os.environ.get("SUMAC_RUNNER", ""))
 # How many tests did not run, for each run of tests.
 NOT_RUN = []
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", re.M)
+# How a line begins that names what failed: a known answer or a benchmark, a circuit, a compiler error, a device of a kit at a
+# corner and a temperature, a quantity of the foundry.
+FAILURE = re.compile(r"(FAIL|HONEST|WRONG) |error\[E\d+\]: |error: could not compile |not tested: |"
+                     r"[a-z]+ -?[\d.]+ C (model )?\S+: |"
+                     r"no numbers of the foundry: |.* (from the foundry|sumac refuses): ")
 
 
 def run(name, command, env=None, cwd=REPO):
-    """Run a command with its output in LOGS/name.log.  Returns (ok, output)."""
+    """Run a command with its output in LOGS/name.log.  Returns (ok, output), with None for a command that says that it
+    did not do its work because something is missing."""
     if command[0] != CARGO:
         command = [*RUNNER, *command]
     log = LOGS / f"{name}.log"
@@ -71,6 +93,8 @@ def run(name, command, env=None, cwd=REPO):
             out.write(f"cannot run {command[0]}: {error}\n".encode())
             code = -1
     text = log.read_text(errors="replace")
+    if code == SKIPPED:
+        return None, text
     if code != 0:
         # What failed is often far above the end of the log.
         names = failures(text)
@@ -83,15 +107,14 @@ def run(name, command, env=None, cwd=REPO):
 
 
 def failures(text):
-    """The lines of a log that name what failed: a Rust test, a Python test, a
-    line of the known answers or the benchmark, a kit device, a compiler error."""
+    """The lines of a log that name what failed: a Rust test, a Python test, or one like FAILURE."""
     found = []
     for line in text.splitlines():
         rust = re.match(r"test (.+) \.\.\. FAILED$", line)
         python = re.match(r"(?:FAIL|ERROR): (\w+ \(.+)", line)
         if rust or python:
             found.append((rust or python).group(1))
-        elif re.match(r"(FAIL|HONEST) |error\[E\d+\]: |error: could not compile |not tested: |[a-z]{2} -?[\d.]+ C \S+: ", line):
+        elif FAILURE.match(line):
             found.append(line[:200])
         elif re.match(r"Fatal Python error: |\s+process didn't exit successfully: ", line):
             # A test program that died names no test.
@@ -161,33 +184,64 @@ def refusal(program):
     return None if done.returncode == 0 else f"it does not start: {said or f'exit status {done.returncode}'}"
 
 
-def compare_kit(row, verdict, places, sumac, jobs):
-    """Every device of the kit against ngspice."""
-    part = "kit devices"
-    kit, ngspice = (os.environ.get(n) or places.get(n) for n in ("SUMAC_SKY130", "SUMAC_NGSPICE"))
-    if not (kit and ngspice):
-        row(part, "skipped", "it needs the kit and ngspice; set SUMAC_REFEREE_ROOT, or SUMAC_SKY130 and SUMAC_NGSPICE")
-        return
+def same_bits(row, verdict, places, sumac, library, jobs, other):
+    """One digest over the results of all decks in tests/bits, and one for those of the kit."""
     started = time.monotonic()
-    # Results of ngspice are kept there and used again for the same decks.
-    command = [sys.executable, "-B", "tests/kit/kit.py", "--library", kit, "--ngspice", ngspice,
-               "--sumac", str(sumac), "--work", str(LOGS / "kit"), "--jobs", str(jobs or 4)]
-    ok, text = run("kit-devices", command)
-    said = re.search(r"^\d+ of \d+ checks pass.*$", text, re.M)
-    row(part, verdict(ok), said.group(0) if said else "see the log", started)
+    command = [sys.executable, "-B", "tests/bits/bits.py", "--work", str(LOGS / "bits")]
+    kit = os.environ.get("SUMAC_SKY130") or places.get("SUMAC_SKY130")
+    for option, value in (("--kit", kit), ("--jobs", jobs), ("--against", other)):
+        command += [option, str(value)] if value else []
+    ok, text = run("same-bits", [*command, str(sumac), str(library)])
+    said = text.strip().splitlines()
+    row("same bits", verdict(ok and bool(said)), said[-1] if said else "it said nothing", started)
+
+
+# The comparisons of --kit: name, log, script with its options, whether it needs ngspice, how its last line looks.
+KITS = [("SKY130 devices", "sky130-devices", ["tests/kit/kit.py", "--kit", "sky130"], True, r"^\d+ of \d+ checks pass.*$"),
+        ("GF180 devices", "gf180-devices", ["tests/kit/kit.py", "--kit", "gf180"], True, r"^\d+ of \d+ checks pass.*$"),
+        ("GF180 foundry", "gf180-foundry", ["tests/foundry/foundry.py"], False,
+         r"^\d+ comparisons with the foundry, .* bad$")]
+
+
+def compare_kits(row, verdict, root, places, sumac, jobs):
+    """Every device of the kits against ngspice, and against the results of its foundry where a kit has them."""
+    ngspice = os.environ.get("SUMAC_NGSPICE") or places.get("SUMAC_NGSPICE")
+    for part, log, script, needed, last in KITS:
+        if needed and not ngspice:
+            row(part, "skipped", "it needs ngspice; set SUMAC_REFEREE_ROOT or SUMAC_NGSPICE")
+            continue
+        started = time.monotonic()
+        # Results of ngspice are kept there and used again for the same decks.
+        command = [sys.executable, "-B", *script, "--sumac", str(sumac), "--work", str(LOGS / "kit"),
+                   "--jobs", str(jobs or 4)] + (["--ngspice", ngspice] if ngspice else [])
+        ok, text = run(log, command, {"SUMAC_REFEREE_ROOT": str(root)})
+        said = re.search(last, text, re.M)
+        if ok is None:
+            row(part, "skipped", (re.search(r"^skipped: (.*)", text, re.M) or ["", "see the log"])[1])
+        else:
+            row(part, verdict(ok), said.group(0) if said else "see the log", started)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--quick", action="store_true", help="build and workspace tests only")
-    parser.add_argument("--kit", action="store_true", help="also compare every device of the kit with ngspice")
+    parser.add_argument("--quick", action="store_true", help="build, workspace tests and same bits only")
+    parser.add_argument("--kit", action="store_true", help="also compare every device of the kits with ngspice")
+    parser.add_argument("--same-bits-as", type=Path, metavar="LOG",
+                        help="the log same-bits.log of another machine, to compare the digests with")
     parser.add_argument("--jobs", type=int, metavar="N", help="build jobs and test threads (default: all cores)")
     args = parser.parse_args()
     if args.quick and args.kit:
         parser.error("--quick and --kit exclude each other")
     if args.jobs is not None and args.jobs < 1:
         parser.error("--jobs needs a positive number")
+    if args.same_bits_as and not args.same_bits_as.is_file():
+        parser.error(f"--same-bits-as: there is no file {args.same_bits_as}")
     LOGS.mkdir(parents=True, exist_ok=True)
+    other = None
+    if args.same_bits_as:
+        # It may be the very file that this check is about to write.
+        other = LOGS / "same-bits-other.log"
+        shutil.copyfile(args.same_bits_as, other)
 
     jobs = ["-j", str(args.jobs)] if args.jobs else []
     threads = [f"--test-threads={args.jobs}"] if args.jobs else []
@@ -205,6 +259,8 @@ def main():
     started = time.monotonic()
     built, _ = run("build", [CARGO, "build", "--release", "--workspace", *jobs], target)
     sumac = TARGET / "release" / ("sumac.exe" if os.name == "nt" else "sumac")
+    library = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
+    library = TARGET / "release" / library
     refused = refusal(sumac) if built else None
     row("release build", verdict(built and not refused), refused or "", started)
     unfit = "the program does not start" if refused else "" if built else "the build failed"
@@ -213,24 +269,32 @@ def main():
         started = time.monotonic()
         command = [CARGO, "test", "--workspace", "--release", "--no-fail-fast", *jobs, "--", "--show-output", *threads]
         row("workspace tests", *counts(*run("tests", command, dict(tools, **target))), started)
+        same_bits(row, verdict, tools, sumac, library, args.jobs, other)
     else:
         row("workspace tests", "skipped", unfit)
+        row("same bits", "skipped", unfit)
 
     suites = [("Python tests", "python", "python", "tests"),
+              ("fuzzer's own tests", "fuzz", ".", "tests/fuzz"),
+              ("fuzzer's fixed seeds", "fuzz-seeds", ".", "tests/fuzz/seeds"),
               ("judge's own tests", "judge", ".", "tests/referee"),
               ("corpus tools' tests", "corpus-tools", ".", "tests/corpus"),
               ("tools' own tests", "tools", ".", "tools"),
-              ("targets' own tests", "targets-tests", ".", "tests/targets")]
-    later = [s[0] for s in suites] + ["adapter tests", "known answers", "benchmark check", "target circuits"]
-    later += ["kit devices"] if args.kit else []
+              ("targets' own tests", "targets-tests", ".", "tests/targets"),
+              ("digests' own tests", "bits-tests", ".", "tests/bits"),
+              ("kit tools' tests", "kit-tools", ".", "tests/kit"),
+              ("foundry tool's tests", "foundry-tool", ".", "tests/foundry"),
+              ("power judge's tests", "power-tests", ".", "tests/power")]
+    later = [s[0] for s in suites] + ["adapter tests", "known answers", "open circuits", "power circuits",
+                                    "benchmark check", "target circuits"]
+    later += [k[0] for k in KITS] if args.kit else []
     if args.quick or unfit:
         for part in later:
             row(part, "skipped", "--quick" if args.quick else unfit)
     else:
-        library = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
         # Nothing a test writes belongs into the source tree: without git nobody could tell it from the sources.
-        env = {"SUMAC_LIBRARY": str(TARGET / "release" / library), "SUMAC_REFEREE_WORK": str(LOGS / "judge"),
-               "PYTHONDONTWRITEBYTECODE": "1"}
+        env = {"SUMAC_LIBRARY": str(library), "SUMAC_REFEREE_WORK": str(LOGS / "judge"),
+               "SUMAC_FUZZ_EXE": str(sumac), "PYTHONDONTWRITEBYTECODE": "1"}
         for part, log, folder, tests in suites:
             started = time.monotonic()
             command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"]
@@ -253,6 +317,26 @@ def main():
         said = re.search(r"^(\d+ of \d+ checks pass)", text, re.M)
         row("known answers", verdict(ok), said.group(1) if said else "see the log", started)
 
+        started = time.monotonic()
+        details, good = [], True
+        for judge, count in (("open", 2000), ("start", 1000), ("rise", 100)):
+            command = [sys.executable, "-B", f"tests/open/{judge}.py", "--count", str(count), "--jobs", "3", str(sumac)]
+            ok, text = run(f"open-circuits-{judge}", command)
+            said = re.search(r"^\d+ circuits, .*wrong$", text, re.M)
+            good &= ok
+            details.append(said.group(0) if said else "see the log")
+        row("open circuits", verdict(good), "; ".join(details), started)
+
+        started = time.monotonic()
+        # The slowest of them takes 5 s, and 10 to 20 times as long in an emulator.
+        command = [sys.executable, "-B", "tests/power/power.py", "--quick", "-j", str(args.jobs or 4)]
+        command += ["--limit", "1200"] if RUNNER else []
+        ok, text = run("power", [*command, str(sumac)], tools)
+        said = re.search(r"^\d+ runs: .*$", text, re.M)
+        left = re.search(r"^left out, .*$", text, re.M)
+        row("power circuits", verdict(ok and bool(said)),
+            "\n".join([said.group(0) if said else "see the log", *([f"- {left.group(0)}"] if left else [])]), started)
+
         if not (root / KIT / "ngspice/sky130.lib.spice").exists():
             row("benchmark check", "skipped", f"no SKY130 kit under {root / KIT}; set SUMAC_REFEREE_ROOT")
         else:
@@ -268,7 +352,7 @@ def main():
             command = [sys.executable, "-B", "tests/targets/targets.py", "--quick", "--work", str(LOGS / "targets")]
             # One of these runs takes minutes, and 10 to 20 times as long in an emulator.
             command += ["--timeout", "36000"] if RUNNER else []
-            env = {"SUMAC_REFEREE_ROOT": str(root), "SUMAC_LIBRARY": str(TARGET / "release" / library)}
+            env = {"SUMAC_REFEREE_ROOT": str(root), "SUMAC_LIBRARY": str(library)}
             ok, text = run("targets", [*command, str(sumac)], env)
             said = re.search(r"^(\d+ of \d+ checks pass.*)$", text, re.M)
             row("target circuits", verdict(ok), said.group(1) if said else "see the log", started)
@@ -276,7 +360,7 @@ def main():
             row("target circuits", "skipped", "no SKY130 kit, as above")
 
         if args.kit:
-            compare_kit(row, verdict, tools, sumac, args.jobs)
+            compare_kits(row, verdict, root, tools, sumac, args.jobs)
 
     width = max(len(r[0]) for r in rows)
     print("\nsummary")

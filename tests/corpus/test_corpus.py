@@ -123,6 +123,73 @@ class Cleaning(unittest.TestCase):
         self.assertEqual((deck.cards, deck.analyses), (["R1 a 0 1"], ["op"]))
 
 
+class Gf180(unittest.TestCase):
+    """The same rules for a testbench of the other kit, whose model files go by other names."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        base = Path(self.tmp.name).resolve()
+        self.design, self.kit = base / "designs/one", base / "kit"
+        for folder in (self.design, self.kit):
+            folder.mkdir(parents=True)
+
+    def clean(self, text, models=False, **files):
+        for name, content in {**files, "tb.spice": text}.items():
+            (self.design / name).write_text(content)
+        deck = clean.Gf180(self.design, self.kit)
+        if models:
+            deck.models()
+        deck.read(self.design / "tb.spice")
+        return deck
+
+    def test_the_local_kit_stands_in_for_every_copy_of_it(self):
+        deck = self.clean(
+            "title\n"
+            ".include /home/someone/gf180mcuC/libs.tech/ngspice/design.ngspice\n"
+            ".lib $PDK_ROOT/gf180mcuD/libs.tech/ngspice/sm141064.ngspice typical\n"
+            ".lib 'sm141064.spice' typical\n"
+            ".lib models/smbb000149.spice ss\n"
+            ".include cell.spice\n"
+            "X1 out in 0 0 nfet_03v3\n.op\n.end\n",
+            **{"cell.spice": ".lib sm141064_mim.ngspice mimcap_typical\nR1 out 0 1k\n",
+               "sm141064.spice": "R9 the 0 designs_own_copy\n"})
+        self.assertEqual(deck.cards, [
+            f'.include "{self.kit}/design.spice"', f'.lib "{self.kit}/sm141064.spice" typical',
+            f'.lib "{self.kit}/smbb000149.spice" ss', f'.lib "{self.kit}/sm141064_mim.spice" mimcap_typical',
+            "R1 out 0 1k", "X1 out in 0 0 nfet_03v3"])
+
+    def test_the_kit_that_the_designs_own_runner_adds(self):
+        netlist = "title\n.lib sm141064.ngspice typical\nX1 out in 0 0 nfet_03v3\n.op\n.end\n"
+        cards = self.clean(netlist, models=True).cards
+        self.assertEqual(cards[0], f'.include "{self.kit}/design.spice"')
+        self.assertEqual(sum(c.startswith(".lib") for c in cards), 6)       # typical is there once
+        self.assertEqual(len(self.clean(netlist).cards), 2)
+
+    def test_what_is_neither_kit_nor_design_is_refused(self):
+        for card in (".lib sky130.lib.spice tt", ".include missing.spice", ".lib notsm141064.spice typical",
+                     ".include design.spice.sh", ".include $PDK_ROOT/other/cells.spice"):
+            with self.subTest(card=card), self.assertRaises(clean.Refused):
+                self.clean("title\n" + card + "\n.op\n.end\n")
+
+    def test_each_testbench_of_the_list_is_read_for_its_own_kit(self):
+        benches = json.loads((run.HERE / "testbenches.json").read_text())
+        self.assertLessEqual({b.get("kit", "sky130") for b in benches}, set(run.KITS))
+        ids = [b["id"] for b in benches]
+        self.assertEqual(len(ids), len(set(ids)))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            design = root / "deps/gf180mcu/designs/one"
+            design.mkdir(parents=True)
+            (design / "tb.spice").write_text("title\nX1 out in 0 0 nfet_03v3\nR1 out 0 1k\n.op\n.end\n")
+            args = argparse.Namespace(root=root, work=root / "work")
+            bench = {"id": "t", "kit": "gf180", "design": "one", "path": "tb.spice", "models": True}
+            cards = run.prepare(args, bench)[0]
+            self.assertIn(f'.lib "{root}/deps/gf180mcu/fd_pr/models/ngspice/sm141064.spice" typical', cards)
+            with self.assertRaises(OSError):              # the same names below the other kit's folder: not there
+                run.prepare(args, {**bench, "kit": "sky130", "models": False})
+
+
 class Analyses(unittest.TestCase):
     def test_every_analysis_of_a_testbench_is_run(self):
         # Only the first three were: that left out the one noise analysis of
@@ -148,6 +215,15 @@ class Analyses(unittest.TestCase):
         self.assertIn("option klu", run.spiceinit(noise.replace(".NOISE v(out) v1", ".ac")))
         for text in (noise, "t\n.op\n.end\n"):
             self.assertIn("set ngbehavior=hsa", run.spiceinit(text))
+
+    def test_what_ngspice_is_told_for_a_kit_and_for_noise(self):
+        noise = ".noise v(out) v1 dec 10 1 1meg\n"
+        for path, skywater in (("kit/sky130A/libs.tech/ngspice/sky130.lib.spice", True), ("kit/ngspice/sm141064.spice", False)):
+            start = run.spiceinit(f't\n.lib "{path}" tt\n.op\n.end\n')
+            self.assertEqual("set skywaterpdk\n" in start, skywater)
+            self.assertNotIn("enable_noisy_r", start)
+            # Without it ngspice has no noise of a resistor with an equation: both kits have such resistors.
+            self.assertIn("set enable_noisy_r\n", run.spiceinit(f't\n.lib "{path}" tt\n{noise}.end\n'))
 
 
 class Comparing(unittest.TestCase):
@@ -292,7 +368,7 @@ def row(free, volts, amps, own_volts=0.0, own_amps=0.0):
         return {"far": {"value": v, "signal": "v(x)"}, "far_current": {"value": a, "signal": "i(v1)"}}
     return {"free": free, "runs": {"ng": {"status": "ok", "error": error(own_volts, own_amps)},
                                    "ng5": {"status": "ok"},
-                                   "fu": {"status": "ok", "error": error(volts, amps)},
+                                   "fu": {"status": "ok", "error": error(volts, amps), "itself": {"value": 2e-15}},
                                    "fu5": {"status": "ok", "error": error(volts, amps)}}}
 
 
@@ -344,13 +420,32 @@ class Verdicts(unittest.TestCase):
             report.main()
         table = {line.split("|")[1].strip(): [c.strip() for c in line.split("|")[2:-1]]
                  for line in out.getvalue().splitlines()[2:]}
-        self.assertEqual(table["held#0"][:8], ["dc", "differs (ng too), by currents", "1e-14", "1e-14", "0", "0.9", "0.9", "2e+01"])
+        self.assertEqual(table["held#0"][:9],
+                         ["dc", "differs (ng too), by currents", "1e-14", "1e-14", "0", "2e-15", "0.9", "0.9", "2e+01"])
         self.assertEqual(table["free#0"][:2], ["tran", "agrees"])
         self.assertEqual(table["refused"][:3], ["-", "harness refuses", "-"])
         self.assertEqual({len(cells) for cells in table.values()}, {11})
 
 
 class Tables(unittest.TestCase):
+    def test_every_line_has_as_many_cells_as_the_head(self):
+        # The third simulator has a column only where one was run.
+        rows = [dict(row(3, 0.004, 0.5), id="free#0", analysis="tran 1n 1u"),
+                {"id": "refused", "class": "harness refuses", "message": "forbidden construct"}]
+        rows[0]["class"] = run.classify(rows[0])
+        for tag in rows[0]["runs"]:
+            rows[0]["runs"][tag]["seconds"] = 1.0
+        for old, cells in ({}, 12), ({"old": {"status": "ok", "seconds": 2.0}}, 13):
+            rows[0]["runs"].update(old)
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out, \
+                    mock.patch.object(sys, "argv", ["report.py", str(Path(tmp) / "results.json")]):
+                (Path(tmp) / "results.json").write_text(json.dumps(rows))
+                report.main()
+            lines = out.getvalue().splitlines()
+            self.assertEqual(len(lines), 4)
+            self.assertEqual({line.count("|") - 1 for line in lines}, {cells})
+            self.assertEqual("old engine s" in lines[0], bool(old))
+
     def test_rows_of_a_later_file_replace_those_of_the_first(self):
         # Two testbenches need a longer time limit than the rest: they are run
         # again by name, which writes a second file.
@@ -407,6 +502,30 @@ class Reference(unittest.TestCase):
         self.assertIn("| clean#0 | dc | agrees |", lines[3])
         self.assertIn("†", lines[-1])
         self.assertIn("swept#0 (81)", lines[-1])
+
+    def test_a_transient_that_began_at_no_operating_point_is_no_reference(self):
+        # What went wrong: at 1e-5 ngspice found no operating point of 2am-ldo-startup, began elsewhere and ended
+        # 0.08 V away, and the table said that Sumac differs.
+        waves = {"ng": 1, "ng5": 2, "fu": 3}
+        astray = {"substituted": 1}
+        for ng, ng5, right in (({}, {}, "ng5"), ({}, astray, "ng"), (astray, {}, "ng5"), (astray, astray, "ng5")):
+            self.assertEqual(run.reference("tran", {"ng": ng, "ng5": ng5}, waves), right)
+        self.assertEqual(run.reference("dc", {"ng": {}, "ng5": {"substituted": 3}}, waves), "ng5")
+        self.assertEqual(run.reference("tran", {"ng": {}, "ng5": {}}, {"ng": 1}), "ng")
+        self.assertIsNone(run.reference("tran", {"ng": {}, "ng5": {}}, {"fu": 3}))
+
+    def test_the_table_names_such_a_transient(self):
+        r = dict(row(1, 0.001, 0.001), id="start#0", analysis="tran 1n 1u", **{"class": "agrees"})
+        for tag in r["runs"]:
+            r["runs"][tag]["seconds"] = 1.0
+        r["runs"]["ng5"]["substituted"] = 1
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch.object(sys, "argv", ["report.py", str(Path(tmp) / "results.json")]):
+            (Path(tmp) / "results.json").write_text(json.dumps([r]))
+            report.main()
+        lines = out.getvalue().splitlines()
+        self.assertIn("| start#0 | tran | agrees ‡ |", lines[2])
+        self.assertIn("start#0 (1e-5)", lines[-1])
 
 
 if __name__ == "__main__":

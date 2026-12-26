@@ -1,0 +1,49 @@
+What the cards measure and print, in a sweep that changes the noise as well
+* Every form of .meas, tables, harmonics, and functions in their expressions.
+.param rl=1k gain=20
+.step param rl list 700 1k 4.7k
+.temp 27 85
+.model dm d is=1e-14 n=1.1 cjo=2p tt=1n kf=1e-15 af=1
+.model qn npn is=1e-16 bf=120 vaf=60 cje=1p cjc=0.5p tf=50p kf=1e-14
+vcc vcc 0 5
+vin in 0 dc 0.7 ac 1 pulse(0.55 1.1 1u 20n 30n 2u 5u)
+rs in b 1k
+q1 c b 0 qn
+rc vcc c {rl}
+d1 c out dm
+ro out 0 quiet 10k
+.model quiet r noisy=0
+co out 0 {1p*gain}
+.func twice(x) {2*x}
+.option method=trap
+.op
+.dc vin 0.5 0.9 10m
+.ac dec 10 10k 1g
+.noise v(out) vin dec 5 1k 100meg
+.tran 50n 12u
+.print tran v(out) par('twice(v(c)-v(out))') i(vcc)
+.print ac vdb(out) vp(out) vg(out)
+.print noise onoise_spectrum inoise_spectrum
+.four 200k v(out) i(vcc)
+.meas tran delay trig v(in) val=0.65 rise=2 targ v(c) val=4.5 fall=2
+.meas tran low when v(out)=v(c) cross=last
+.meas tran there find i(vcc) at=2u
+.meas tran then find v(out) when v(in)=0.6 fall=1
+.meas tran slope deriv v(out) at=1.05u
+.meas tran least min v(c) from=1u to=9u
+.meas tran most max v(c)
+.meas tran span pp i(vcc)
+.meas tran where min_at v(c)
+.meas tran top max_at v(out)
+.meas tran charge integ i(vcc)
+.meas tran mean avg i(vcc) from=2u to=7u
+.meas tran size rms par('v(c)*i(vcc)')
+.meas tran both param='sqrt(abs(charge*mean))+rl'
+.meas dc trip when v(c)=2.5
+.meas dc area integ v(out)
+.meas ac high max vdb(out)
+.meas ac corner when vdb(out)='high-3' cross=last
+.meas noise dense find onoise_spectrum at=1meg
+.meas noise total integ onoise_spectrum
+.meas noise input param='inoise_total'
+.end

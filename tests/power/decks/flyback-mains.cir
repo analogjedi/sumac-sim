@@ -1,0 +1,32 @@
+Mains flyback 325 V to 5 V and an auxiliary winding of 14 V at 100 kHz, discontinuous
+* Three windings, a clamp, a shunt; 100 pF and 1 megohm lie between the grounds.
+vbus bus 0 325
+lp bus x 800u
+rp x d 1.2
+ls sg s 1.55u
+la 0 a 9.5u
+kps lp ls 0.985
+kpa lp la 0.97
+ksa ls la 0.96
+vg g 0 pulse(0 10 0 30n 30n 2.4u 10u)
+s1 d src g 0 fet
+.model fet sw(vt=5 vh=1 ron=1.5 roff=100meg)
+rsh src 0 0.5
+coss d 0 60p
+dcl d cl uf
+ccl cl bus 2.2n ic=100
+rcl cl bus 100k
+.model uf d(is=1e-10 n=1.7 rs=0.3 cjo=15p tt=50n)
+ds s out sch
+.model sch d(is=5e-6 n=1.05 rs=10m cjo=900p vj=0.5 m=0.45)
+cout out esr 470u ic=4.8
+resr esr sg 12m
+rload out sg 2.8
+da a aux sd
+.model sd d(is=1e-9 n=1.75 rs=0.5 cjo=2p tt=5n)
+caux aux 0 10u ic=13
+raux aux 0 1.5k
+rg sg 0 1meg
+cy sg 0 100p
+.tran 100n 1m uic
+.end

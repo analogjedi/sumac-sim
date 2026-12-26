@@ -349,7 +349,7 @@ fn a_singular_matrix_is_an_error_in_every_analysis() {
         sim().noise((o, 0), input, SweepScale::Linear, 2, 1e3, 1e9, |_| ()).map(|_| ()),
     ] {
         let e = e.unwrap_err().to_string();
-        assert!(e.contains("(v1)") || e.contains("(v2)") || e.contains("(a)"), "{e}");
+        assert!(e.contains("v1 and v2 are in parallel"), "{e}");
     }
 }
 

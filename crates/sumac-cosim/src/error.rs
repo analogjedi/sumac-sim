@@ -12,6 +12,9 @@ use std::fmt;
 pub enum Error {
     /// The connections make no sense. The text says which.
     Setup(String),
+    /// Something in this process, a model's library perhaps, has told the processor to
+    /// round in another way.
+    Rounding(&'static str),
     /// The analog engine gave up. The digital engines have already run to
     /// `reached` and cannot go back.
     Analog { reached: Tick, source: sumac_engine::Error },
@@ -35,6 +38,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Setup(m) => f.write_str(m),
+            Error::Rounding(m) => f.write_str(m),
             Error::Analog { reached, source } => {
                 source.fmt(f)?;
                 match source {

@@ -17,6 +17,7 @@ use crate::kernel::{next_corner, Cosim, Counters, Effect};
 use crate::pace::Pace;
 use crate::time::{seconds, show, tick_at, LATEST, NEVER};
 use sumac_engine::TranSpec;
+use sumac_num::math::usual_rounding;
 
 /// Turns allowed beyond one per comparator. In a chain without feedback every
 /// turn settles at least one more comparator, so only loops use these up. Loops
@@ -57,6 +58,10 @@ impl Cosim {
         let agreed = self.agree(spec)?;
         self.start_afresh(spec, agreed)?;
         self.warnings.extend_from_slice(self.sim.warnings());
+        // An oscillator that stays at rest looks like a result.
+        self.warnings.extend_from_slice(self.sim.notes());
+        // There is nobody here to read what is worth a note only.
+        self.warnings.extend(self.sim.remarks().iter().filter(|r| r.is_warning()).map(|r| r.to_string()));
         // An engine may have ended the simulation because of a wrong first guess. Only
         // those that still do so count.
         (self.stop, self.ended_by) = (tick_at(spec.stop), None);
@@ -206,6 +211,7 @@ impl Cosim {
     }
 
     fn start_analog(&mut self, spec: &TranSpec) -> Result<(), Error> {
+        usual_rounding().map_err(Error::Rounding)?;
         self.sim.start_transient(spec).map_err(|source| Error::Analog { reached: 0, source })
     }
 

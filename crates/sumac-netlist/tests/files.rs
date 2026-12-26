@@ -143,7 +143,7 @@ fn errors_name_the_file_and_the_line() {
     assert_eq!(error("e1", "t\n.include other.spice", "\n* hello\nr1 a 0\n+ 'x*2'\n"), "other.spice:4: unknown parameter 'x'");
     assert_eq!(error("e2", "t\n.include other.spice\n.include missing.spice", ""), "top.cir:3: cannot find 'missing.spice' (looked in '.')");
     assert_eq!(error("e3", "t\n.lib other.spice ss", ".lib tt\n.endl\n.lib sf\n.endl"), "top.cir:2: 'other.spice' has no section 'ss' (did you mean 'sf'?)");
-    assert_eq!(error("e4", "t\n.lib other.spice tt", ".lib tt\nr1 a 0 1"), "other.spice:1: '.lib' section without '.endl'");
+    assert_eq!(error("e4", "t\n.lib other.spice tt", ".lib tt\nr1 a 0 1"), "other.spice:1: '.lib' section without '.endl'; to read a library, name the file and a section of it");
     assert_eq!(error("e5", "t\n.include other.spice", "\n.include top.cir"), "other.spice:2: this file includes itself: top.cir > other.spice > top.cir");
     assert_eq!(error("e6", "t\n.include other.spice", ".include other.spice"), "other.spice:1: this file includes itself: other.spice > other.spice");
     assert_eq!(error("e7", "t\n.include other.spice", ".subckt s a\nr1 a 0 1"), "other.spice:1: this subcircuit is never closed: '.ends' is missing");
@@ -152,7 +152,7 @@ fn errors_name_the_file_and_the_line() {
     assert_eq!(error("e10", "t\n.include $NOT_SET_ANYWHERE/x.lib", ""), "top.cir:2: environment variable 'NOT_SET_ANYWHERE' in '$NOT_SET_ANYWHERE/x.lib' is not set");
     assert_eq!(error("e11", "t\n.include $ to do", ""), "top.cir:2: '.include' needs a file name");
     assert_eq!(error("e12", "t\n.include \"other.spice", ""), "top.cir:2: the quote is never closed");
-    assert_eq!(error("e13", "t\n.lib tt\nr1 a 0 1", ""), "top.cir:2: '.lib' section without '.endl'");
+    assert_eq!(error("e13", "t\n.lib tt\nr1 a 0 1", ""), "top.cir:2: '.lib' section without '.endl'; to read a library, name the file and a section of it");
     assert_eq!(error("e14", "t\n.endl tt", ""), "top.cir:2: '.endl' without a '.lib' section");
 }
 

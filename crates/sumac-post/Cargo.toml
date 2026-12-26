@@ -1,0 +1,13 @@
+[package]
+name = "sumac-post"
+description = "What is worked out from results: expressions over whole vectors, measurements, tables, spectra"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }

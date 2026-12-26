@@ -1,6 +1,6 @@
 # For agents
 
-Sumac is a circuit simulator kernel in Rust: thirteen crates, a C interface, a Python package and a command.
+Sumac is a circuit simulator kernel in Rust: fifteen crates, a C interface, a Python package and a command.
 
 ## If you were asked to install Sumac, try it or measure it
 
@@ -35,17 +35,16 @@ the path of this folder has a blank in it: the report says where that went.
   none, ask for it. It needs no other rights.
 - **At the end read `target/first-run/REPORT.md`**, which begins with what was not tested, and tell them, in this order:
   whether Sumac works here; what failed; what did not run, and what it would take; what is known to be wrong on every
-  machine ("The record" in `README.md`: trust no efficiency and no supply current yet); how fast it is; what they can do
-  next. A test that did not run has not passed: never add it to those that did. The first table of the race says
-  how long each simulator takes to get within 2 % of the truth, and who is faster. Keep to its words, also where that is
-  ngspice, and give no time without the error beside it. If the report says that the machine was busy, say that first,
-  and offer to race again when it is quiet: `python3 tools/first-run --ngspice`.
+  machine ("The record" in `README.md`: trust no charge and no efficiency from `method=gear` or `trbdf2`); how fast it
+  is; what they can do next. A test that did not run has not passed: never add it to those that did. The first table of
+  the race says how long each simulator takes to get within 2 % of the truth, and who is faster. Keep to its words, also
+  where that is ngspice, and give no time without the error beside it. If the report says that the machine was busy, say
+  that first, and offer to race again when it is quiet: `python3 tools/first-run --ngspice`.
 - **If something failed**, that is worth more to us than a pass. Keep `target/first-run`, change no test, no tolerance
   and no expected number, and offer to write it up as an issue. A person reads it before it is sent.
 - **Then ask for a netlist of theirs**: `target/release/sumac run THEIRS.cir --raw out.raw`, and
   `python3 examples/look.py out.raw` shows the result. "Coming from ngspice" in `docs/manual.md` says what is
-  different here. If Sumac stops, its message says what it does not know. Analyses inside `.control` are skipped: write
-  them as `.op`, `.ac` or `.tran`. The SkyWater models are now in
+  different here. If Sumac stops, its message says what it does not know. The SkyWater models are now in
   `target/first-run/root/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice/sky130.lib.spice`.
 
 The rest of this file is for those who want to change the code.
@@ -60,8 +59,9 @@ tools/check
 ```
 
 The first gives `target/release/sumac` and `target/release/libsumac_capi.*`, the second runs the tests of one crate, the
-third all tests of the workspace, the last everything this machine can run. `--kit` adds every SkyWater 130 device. Read
-the table that `tools/check` prints, not only its exit status: what was skipped or did not run has not passed.
+third all tests of the workspace, the last everything this machine can run. `--kit` adds every device of the SkyWater 130
+and GF180MCU kits. Read the table that `tools/check` prints, not only its exit status: what was skipped or did not run
+has not passed.
 
 ## The contract
 

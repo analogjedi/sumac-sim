@@ -1,0 +1,18 @@
+Resistors, capacitors, diodes and bipolar transistors of the kit
+.lib "$SUMAC_SKY130" tt
+V1 in 0 dc 1.2 ac 1 pulse(0 1.8 1n 0.2n 0.2n 5n 12n)
+X1 in a 0 sky130_fd_pr__res_high_po_0p35 l=3.5
+X2 a b 0 sky130_fd_pr__res_xhigh_po_0p69 l=2
+X3 b c sky130_fd_pr__cap_mim_m3_1 w=5 l=5
+X4 a c 0 sky130_fd_pr__cap_var_lvt w=5 l=0.5
+X5 0 0 e sky130_fd_pr__pnp_05v5_W3p40L3p40
+X6 e e 0 0 sky130_fd_pr__npn_05v5_W1p00L1p00
+R1 c 0 1k
+R2 in e 20k
+D1 0 a sky130_fd_pr__diode_pw2nd_05v5 area=1e-12 pj=4e-6
+R3 b 0 100k
+.dc V1 -0.4 1.8 0.1
+.dc temp -40 125 55
+.ac dec 5 100k 10g
+.tran 10p 15n
+.end

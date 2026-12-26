@@ -208,6 +208,28 @@ written anew: `tests/referee/circuits/fets.inc`, `tests/referee/circuits/gen_add
 `crates/sumac-bsim4/tests/reference/generate.py` and `crates/sumac-netlist/tests/speed.rs`. No line of the
 symbols is in the repository.
 
+## GlobalFoundries GF180MCU process design kit
+
+- Kind: quoted
+- Source: the foundry's repository of device models,
+  https://github.com/fossi-foundation/globalfoundries-pdk-libs-gf180mcu_fd_pr, at commit
+  84d7b62dc6fb5809ba8db99e76f70d49a7488981.
+- Terms: Apache License 2.0, "Copyright 2022 GlobalFoundries PDK Authors".
+- Notice: none; no file and no model card of the kit is in the repository.
+- Paths:
+  - `docs/spec/gf180-dialect.md`
+  - `crates/sumac/tests/side_walls.rs`
+  - `tests/foundry/foundry.md`
+  - `tests/foundry/test_foundry.py`
+  - `tests/kit/test_kit.py`
+
+Tests and comparisons that need the kit look for it outside (`SUMAC_GF180`, `SUMAC_REFEREE_ROOT`) and are
+skipped where it is not. What is here of it: the names of its devices, sections and parameters; single lines, as the
+head of a subcircuit, in the page about its dialect and in the inputs of the tests of the two tools; from the
+results that the foundry publishes with the kit one drain current, in `side_walls.rs`, and in `foundry.md` how far
+Sumac and ngspice are from all of them. A comparison of every run of six words in the files that name the kit with
+the text of its netlists and documents found nothing else. The circuits in `examples/gf180` were written for Sumac.
+
 ## Results computed with ngspice and Xyce
 
 - Kind: computed with
@@ -229,19 +251,24 @@ symbols is in the repository.
   - `crates/sumac-netlist/tests/data/*.golden`
   - `tests/referee/reference/*.json.gz`
   - `tests/kit/kit.md`
+  - `tests/kit/gf180.md`
+  - `tests/foundry/foundry.md`
   - `tests/corpus/RESULTS.md`
   - `tests/families/expected.txt`
   - `tests/targets/references.txt`
 
-Where the circuits use the SKY130 kit, the results also depend on its models; see the entry above.
+Where the circuits use the SKY130 or the GF180MCU kit, the results also depend on its models; see the entries
+above.
 
-## Public SKY130 designs used as a test corpus
+## Public designs used as a test corpus
 
 - Kind: data from
-- Source: 42 public repositories of circuit designs, each named in `tests/corpus/MANIFEST.md` with its address,
-  the commit that was read and its license.
-- Terms: Apache-2.0 for 27 of them, MIT for 12, Apache-2.0 and MPL-2.0 for 2, and the GNU General Public
-  License 3 for one (`lhrodovalho_sky130_rodovalho_ip__sbcs`).
+- Source: 42 public repositories of circuit designs for SKY130 and 71 for GF180MCU, each named in
+  `tests/corpus/MANIFEST.md` with its address, the commit that was read and its license.
+- Terms: of those for SKY130 Apache-2.0 for 27, MIT for 12, Apache-2.0 and MPL-2.0 for 2, and the GNU General
+  Public License 3 for one (`lhrodovalho_sky130_rodovalho_ip__sbcs`). Of those for GF180MCU Apache-2.0 for 62, MIT
+  for 8, and the GNU General Public License 3 for one, of which no testbench was taken
+  (`AdrianSPratama_SSCS-Chipaton-2025_ChipiChapa`).
 - Notice: `tests/corpus/MANIFEST.md`.
 - Paths:
   - `tests/corpus/MANIFEST.md`
@@ -319,15 +346,16 @@ Each is a few lines written for Sumac around published constants. The same gener
 - Kind: quoted
 - Source: the documents under `docs/spec` describe other programs from their sources and documents and quote
   names, messages and short passages: ngspice 47; Xyce (its C interface and what its files say about
-  co-simulation); SuiteSparse, published papers and the manuals of compilers; and the SkyWater kit, of whose
-  netlists `docs/spec/sky130-dialect.md` quotes single lines as examples (the head of a subcircuit, an instance,
-  the beginning of a model card).
+  co-simulation); SuiteSparse, published papers and the manuals of compilers; and the two open kits, of whose
+  netlists `docs/spec/sky130-dialect.md` and `docs/spec/gf180-dialect.md` quote single lines as examples (the head
+  of a subcircuit, an instance, the beginning of a model card).
 - Terms: those of each program. Among the files of ngspice that `docs/spec/cosim.md` describes is
   `src/xspice/verilog/vpi.c`, which carries the GNU General Public License 2 or later. Our reading:
   descriptions in one's own words, with names and short quotations, are not copies.
 - Notice: none; each document names its sources where it uses them.
 - Paths:
   - `docs/spec/cosim.md`
+  - `docs/spec/gf180-dialect.md`
   - `docs/spec/gpu-portability.md`
   - `docs/spec/ngspice-numerics.md`
   - `docs/spec/sky130-dialect.md`
@@ -369,6 +397,6 @@ the same.
 
 ## What is not here
 
-The repository holds no file and no data of a foundry kit other than the open SKY130 kit: every data file is in
-one of the entries above. The rule is in `docs/architecture.md`: "Confidential foundry files never enter this
-repository, its tests or its issue tracker."
+The repository holds no file and no data of a foundry kit other than the open SKY130 kit, and of the open GF180MCU
+kit no more than its entry above says: every data file is in one of the entries. The rule is in
+`docs/architecture.md`: "Confidential foundry files never enter this repository, its tests or its issue tracker."

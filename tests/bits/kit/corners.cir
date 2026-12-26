@@ -1,0 +1,16 @@
+A ring of inverters at the slow corner of the kit, hot
+.lib "$SUMAC_SKY130" ss
+.temp 110
+.subckt inv a y vdd
+Xn y a 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15 ad=0.29 as=0.29 pd=2.58 ps=2.58
+Xp y a vdd vdd sky130_fd_pr__pfet_01v8 w=2 l=0.15 ad=0.58 as=0.58 pd=4.58 ps=4.58
+.ends
+Vdd vdd 0 pwl(0 0 0.1n 1.6)
+X1 a b vdd inv
+X2 b c vdd inv
+X3 c d vdd inv
+X4 d e vdd inv
+X5 e a vdd inv
+C1 a 0 1f
+.tran 5p 2n
+.end

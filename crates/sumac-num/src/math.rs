@@ -19,6 +19,63 @@ pub fn fma(a: f64, b: f64, c: f64) -> f64 {
     a.mul_add(b, c)
 }
 
+/// The reason not to compute, if this thread does not do it in the way in which every
+/// program starts: to the nearest number, and with numbers below 2^-1022 too.
+///
+/// A processor can be told otherwise, for the thread or for those started from it, and a
+/// library in the same process may have done that. What is built with `-ffast-math` by some
+/// compilers does so when it is loaded, in Python as in any other program. Then nothing
+/// that Sumac computes would have the bits it has elsewhere. It takes some nanoseconds to
+/// see, so it is looked at before every time step.
+pub fn usual_rounding() -> Result<(), &'static str> {
+    let b = std::hint::black_box::<f64>;
+    let (smallest, step) = (f64::MIN_POSITIVE, f64::EPSILON);
+    // Such a number as a result, and then as an operand.
+    let half = b(smallest) * b(0.5);
+    let kept = half.to_bits() == 1 << 51 && b(half) + b(half) == smallest;
+    // Three quarters of the way to the next number, and a quarter.
+    if kept && b(1.0) + b(0.75 * step) == 1.0 + step && b(1.0) + b(0.25 * step) == 1.0 {
+        return Ok(());
+    }
+    Err("something in this process has changed how this thread computes: it takes very small numbers for zero \
+         or does not round to the nearest number. A library that was built with -ffast-math does that when it \
+         is loaded. Results would not be the same as elsewhere, so nothing is computed")
+}
+
+/// What is not a number, in the form that Sumac writes to results. The sign of what a
+/// processor makes of `0 / 0` differs between arm64 and x86-64, and no version of Rust
+/// promises the bits of `f64::NAN`.
+pub const NAN: f64 = f64::from_bits(0x7ff8 << 48);
+
+/// The larger of two numbers, and the number if one of them is not a number.
+///
+/// Which of 0 and -0 is the larger one `f64::max` leaves open, and so do processors: those
+/// for arm64 give 0, and those for x86-64 whichever comes second. The sign can be seen in a
+/// result, or decide about one. Here 0 is larger than -0, as in IEEE 754-2019
+/// (maximumNumber). To be used wherever both may be zero.
+#[inline(always)]
+pub fn max(a: f64, b: f64) -> f64 {
+    if a > b || b.is_nan() {
+        a
+    } else if a == b {
+        f64::from_bits(a.to_bits() & b.to_bits())
+    } else {
+        b
+    }
+}
+
+/// The smaller of two numbers. See [`max`].
+#[inline(always)]
+pub fn min(a: f64, b: f64) -> f64 {
+    if a < b || b.is_nan() {
+        a
+    } else if a == b {
+        f64::from_bits(a.to_bits() | b.to_bits())
+    } else {
+        b
+    }
+}
+
 const LN2_HI: f64 = 6.931_471_803_691_238_164_90e-01;
 const LN2_LO: f64 = 1.908_214_929_270_587_700_02e-10;
 const INV_LN2: f64 = std::f64::consts::LOG2_E;
@@ -125,7 +182,26 @@ pub fn ln(x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::fma;
+    use super::{fma, max, min};
+
+    #[test]
+    fn zeros_have_an_order() {
+        let bits = |x: f64| x.to_bits();
+        for (a, b) in [(0.0, -0.0), (-0.0, 0.0)] {
+            assert_eq!([max(a, b), min(a, b)].map(bits), [0.0, -0.0].map(bits));
+        }
+        for (a, b) in [(1.0, 2.0), (-1.0, 0.0), (-0.0, 3.0), (f64::NEG_INFINITY, -f64::MAX), (5.0, 5.0), (-0.0, -0.0)] {
+            for (a, b, low, high) in [(a, b, a, b), (b, a, a, b)] {
+                assert_eq!([max(a, b), min(a, b)].map(bits), [high, low].map(bits), "{a} {b}");
+            }
+        }
+        for x in [0.0, -0.0, -2.0, f64::INFINITY] {
+            for y in [max(x, f64::NAN), max(f64::NAN, x), min(x, f64::NAN), min(f64::NAN, x)] {
+                assert_eq!(bits(y), bits(x));
+            }
+        }
+        assert!(max(f64::NAN, f64::NAN).is_nan() && min(f64::NAN, f64::NAN).is_nan());
+    }
 
     /// (1 + 2^-30)^2 is 1 + 2^-29 + 2^-60, and the last term does not fit.
     #[test]

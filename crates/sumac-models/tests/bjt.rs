@@ -9,7 +9,7 @@ mod common;
 use common::{ac, assert_close, build, circuit, internals, noise_of_ngspice, operating_point, raw, read, scatter};
 use common::{sums, system, unknown, voltages, Sums};
 use sumac_circuit::{Circuit, ModelKind};
-use sumac_device::testing::{check_batch, check_limiting, eval_all, Checks};
+use sumac_device::testing::{check_batch, check_bend, check_limiting, eval_all, Checks};
 use sumac_device::{lower, EvalCx, Limiting, System};
 use std::f64::consts::{PI, TAU};
 
@@ -236,6 +236,37 @@ fn excess_phase_is_that_of_ngspice() {
         for (f, seen) in noisy.real("frequency").into_iter().zip(noisy.real("onoise_spectrum")) {
             let v = noise_of_ngspice(&sys, &delayed(f), &x, GMIN, f, unknown(&sys, "out2"), shots);
             assert_close(v, seen, 1e-8, 0.0, &format!("noise at {f} Hz, {temp} C"));
+        }
+    }
+}
+
+/// Newton's method trusts what the transistors say about how fast they bend. In every
+/// region, with up to 0.1 V across the resistances at the terminals.
+#[test]
+fn bend_no_faster_than_they_declare() {
+    let mut seed = 1;
+    for temp in TEMPERATURES {
+        let sys = system(DECK, temp);
+        for _ in 0..200 {
+            let mut x: Vec<f64> = (0..sys.len()).map(|_| scatter(&mut seed, -1.0, 1.0)).collect();
+            x[0] = 0.0;
+            for b in &sys.batches {
+                let t = b.topology();
+                for at in t.index.chunks(t.n_local) {
+                    for &u in at {
+                        let near = |outer: usize, by: f64| x[at[outer] as usize] + by;
+                        x[u as usize] = match sys.name(u).split_once('#').map(|name| name.1) {
+                            None => continue,
+                            Some("collector") => near(0, scatter(&mut seed, -0.1, 0.1)),
+                            Some("base") => near(1, scatter(&mut seed, -0.1, 0.1)),
+                            Some("emitter") => near(2, scatter(&mut seed, -0.1, 0.1)),
+                            // The unknowns of the delay are currents.
+                            Some(_) => scatter(&mut seed, -1e-3, 1e-3),
+                        };
+                    }
+                }
+                check_bend(b.as_ref(), &x, 1e-12).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+            }
         }
     }
 }

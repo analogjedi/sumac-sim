@@ -225,6 +225,22 @@ fn nothing_remains_of_a_wrong_first_guess() {
     assert_eq!(sim.warnings(), [""; 0]);
 }
 
+/// The user of a co-simulation has no other way to hear that nothing holds a node.
+#[test]
+fn a_node_that_nothing_holds_is_a_warning_here_too() {
+    let mut c = Circuit::new("");
+    let (a, b) = (c.node("a"), c.node("b"));
+    voltage(&mut c, "v", a, points(&[(0.0, 0.0), (1e-9, 1.0)]));
+    resistor(&mut c, "r", a, GROUND, 1e3);
+    capacitor(&mut c, "c", a, b, 1e-13);
+    let mut sim = build(Setup::new(c)).unwrap();
+    for _ in 0..2 {
+        sim.run(&spec(1e-9, 2e-9), |_, _| ()).unwrap();
+        let said = sim.warnings();
+        assert!(said.len() == 1 && said[0].starts_with("no direct current reaches v(b), and nothing but gates or a"), "{said:?}");
+    }
+}
+
 /// Toggles at every falling edge of `a`.
 #[derive(Clone, Default)]
 struct Stage;

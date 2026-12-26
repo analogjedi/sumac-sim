@@ -1,0 +1,26 @@
+Bipolar transistors of both kinds with all effects of the Gummel-Poon model
+.model n npn(is=2.1e-16 bf=140 nf=1.01 vaf=62 ikf=9m ise=3e-15 ne=1.7 br=4 nr=1.02 var=8 ikr=3m isc=2e-15 nc=1.8
++ rb=120 irb=0.1m rbm=30 re=1.1 rc=18 cje=110f vje=0.78 mje=0.35 cjc=70f vjc=0.62 mjc=0.31 xcjc=0.6 cjs=130f vjs=0.55
++ mjs=0.4 fc=0.6 tf=9p xtf=4 vtf=3 itf=7m ptf=20 tr=2n xtb=1.4 eg=1.13 xti=3.3 trc1=1m trb1=2m)
+.model p pnp(is=9e-17 bf=55 vaf=31 ikf=4m ise=5e-15 ne=1.6 br=3 rb=200 re=3 rc=40 cje=80f cjc=90f tf=30p xtf=2 vtf=2 itf=3m
++ tr=6n xtb=1.1 nkf=0.46 tikf1=1m cjs=60f iss=1e-17 ns=1.1)
+Vcc vcc 0 3.3
+Vin in 0 dc 1.65 ac 1 pulse(1.60 1.72 5n 0.4n 0.4n 30n 70n)
+Vref ref 0 1.65
+Q1 a in t 0 n
+Q2 b ref t 0 n area=1.0
+Q3 a a vcc 0 p
+Q4 b a vcc 0 p
+Q5 out b x 0 n area=2 areab=1.5 areac=1.2
+R1 vcc out 2.2k
+R2 x 0 390
+R3 t 0 1.2k
+C1 out 0 70f
+Qsub 0 0 y 0 p
+I1 vcc y 20u
+.save v(a) v(b) v(out) v(y) v(t) i(vcc)
+.dc Vin 1.4 1.9 0.02
+.dc temp -40 125 33
+.ac dec 5 100k 30g
+.tran 0.2n 90n
+.end

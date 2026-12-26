@@ -12,6 +12,7 @@ mod bjt;
 mod bsim3;
 mod card;
 mod compact;
+mod coupling;
 mod diode;
 mod junction;
 mod linear;

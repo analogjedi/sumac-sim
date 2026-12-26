@@ -1,0 +1,18 @@
+Cuk converter 12 V to -9 V at 250 kHz
+vin in 0 12
+vg g 0 pulse(0 5 0 15n 15n 1.75u 4u)
+l1 in d 100u ic=0.75
+rl1 in d 20k
+s1 d 0 g 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=50m roff=10meg)
+coss d 0 120p
+cc d cx 4.7u ic=20
+rcc cx a 15m
+d1 a 0 sch
+.model sch d(is=1e-6 n=1.05 rs=25m cjo=250p vj=0.5 m=0.45)
+l2 a out 100u ic=-1
+cout out esr 47u ic=-8.7
+resr esr 0 10m
+rload out 0 9
+.tran 40n 400u uic
+.end

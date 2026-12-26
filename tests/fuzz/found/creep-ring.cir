@@ -1,0 +1,23 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 629 of an earlier generator (coupled), made small by hand
+* R0 (run) is violated: no end: within 512 MB of record at reltol 0.01 and print step 0.0001
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R0
+* A coil, a capacitor and a resistor, and one edge.  Right, by formula: v(n2) rings about -40 V with a period of
+* 2 pi sqrt(1 uH * 1 pF) = 6.3 ns and falls by e in 2 * 31.6 kOhm * 1 pF = 63 ns, so 1 us after the edge it is -40 V to six digits.
+* The engine keeps a ring of 0.9 V, 2.3 tolerances, and with it rows 2 ns apart, for as long as the run lasts; at reltol 1e-3 and
+* 1e-4 it keeps 4.7 tolerances.  With method=gear the ring dies.  Every step but a few obeys the trapezoidal rule to 1e-11 V and
+* takes from the ring what it should.  The others start from the rates that the engine puts in place of the last ones when four
+* in a row look like the ringing of the trapezoidal rule, and there it is the circuit that rings: each of those steps
+* gives the ring 1.5 to 1.7 times its energy.
+*! seed=1
+*! reltol=0.01
+*! relation=R0
+V1 n1 0 pwl(0 0 1e-07 0 1.001e-07 -40)
+L1 n1 n2 1e-06
+C1 n2 0 1e-12
+R1 n2 0 31600
+.tran 0.0001 0.1
+.save v(n1) v(n2) i(v1) i(l1)
+.end

@@ -1,0 +1,22 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* A capacitor that is given 1 V, and a current source that changes within the first instants
+* R8 (exact answer) is violated: v(n1) start: 8.61e+03 tolerances at 1e-14 s in the run at reltol 1e-05
+* The limit is 20 tolerances.
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R8
+* Found by R2 on the seeds 10611, 10744, 11841 and 12555, and then made small by hand.
+* Right, by formula: v(n1) = 1 V at time 0.  The source delivers 2.0495e-11 C, so it is 1 V + 2.0495e-11 C / 4.3 pF = 5.76628 V
+* after the pulse, and 5.76494 V at 1 ms.  The engine has 0.534884 V at time 0 and 5.29993 V at 1 ms, at every reltol.  The row
+* at time 0 is short of the value given by (i(h) - i(0)) * h / C, with h a millionth of the longest step, and what is
+* missing there is missing for good.
+*! seed=1
+*! reltol=0.001
+*! relation=R8
+I1 0 n1 pwl(0 0 1e-13 0.1 2e-10 0.1 2.1e-10 0)
+C1 n1 0 4.3e-12
+R1 n1 0 1e12
+.ic v(n1)=1
+.tran 1e-4 1e-3 uic
+.save v(n1)
+.end

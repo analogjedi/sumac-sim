@@ -102,6 +102,13 @@ fn a_failure_elsewhere_is_not_hidden() {
         let p = Program::new(Expr::bin(op, Expr::Var(0), Expr::Var(1)), 2);
         assert!(p.value(&[f64::NAN, 1.5]).is_nan() && p.value(&[1.5, f64::NAN]).is_nan(), "{op:?}");
     }
+    // For IEEE 754 these powers are 1.
+    let [x, y] = [0, 1].map(Expr::Var);
+    let call = |f| Expr::Call(f, vec![x.clone(), y.clone()]);
+    for e in [call(Func::Pwr), call(Func::Pwrs), Expr::bin(BinOp::Pow, x.clone(), y.clone())] {
+        let p = Program::new(e.clone(), 2);
+        assert!(p.value(&[f64::NAN, 0.0]).is_nan() && p.value(&[1.0, f64::NAN]).is_nan(), "{e:?}");
+    }
 }
 
 #[test]

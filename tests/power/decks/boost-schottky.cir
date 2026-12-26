@@ -1,0 +1,15 @@
+Boost 5 V to 12 V at 1 MHz with a Schottky diode, started from zero
+vin in 0 5
+l1 in a 4.7u
+rdcr a sw 20m
+vg g 0 pulse(0 5 0 5n 5n 590n 1u)
+s1 sw 0 g 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=40m roff=10meg)
+coss sw 0 150p
+d1 sw out sch
+.model sch d(is=5e-7 n=1.05 rs=30m cjo=180p vj=0.4 m=0.45)
+cout out esr 22u
+resr esr 0 5m
+rload out 0 24
+.tran 10n 300u uic
+.end

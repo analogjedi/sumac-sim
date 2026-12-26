@@ -1,0 +1,25 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 20668 (pump,caploop), shrunk for R0
+* R0 (run) is violated: no end: within 60 s at reltol 0.0001 and print step 3e-09
+* or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
+* The program is the experiment with the rules for the acceptance of a point, as amended (the branch define/accept and the
+* attack on it); the engine of commit 4da1fd6 passes.
+* A source jumps by 6 V at 100 ns and pushes a node with a diode's junction capacitance beyond its supply.  Right, by
+* formula: v(n3) = 6 V + x, where the charge that leaves C1 is that of the junction, 1e-8 (6 - x) = 2 * 1.1e-10 (sqrt(1 + x) - 1),
+* so x = 5.96394 V, and nothing but a leakage of 1e-11 A flows afterwards.  The program has that voltage and then goes on in
+* steps of 0.4 fs, each as long as the one before, with 32 nA in i(b1), which no element carries.
+*! seed=1
+*! reltol=0.0001
+*! relation=R0
+V1 n1 0 6
+B1 n2 0 V = (time - 1e-06*floor(time/1e-06)) > 1e-07 ? 6 : 0
+C1 n2 n3 1e-08
+D1 n1 n3 DI1
+D3 0 n4 DI3
+.model DI1 D(is=1e-12 n=0.01 cjo=1.1e-10)
+.model DI3 D(is=1e-13 n=0.01 cjo=1e-09)
+.tran 3e-09 3e-07
+.save v(n1) v(n2) v(n3) v(n4) i(v1) i(b1)
+.end

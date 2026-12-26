@@ -5,9 +5,11 @@
 //! Results of a run, read in place.
 
 use crate::handle::*;
-use sumac::{raw, Error, Plot, Run};
+use sumac::{raw, Error, Outcome, Plot, Run};
 use std::ffi::{c_char, c_int, CString};
+use std::ops::Deref;
 use std::path::Path;
+use std::sync::Arc;
 
 pub const SUMAC_RAW_BINARY: c_int = 0;
 pub const SUMAC_RAW_ASCII: c_int = 1;
@@ -30,13 +32,32 @@ struct Names {
 pub type SumacResult = Handle<ResultBody>;
 
 pub struct ResultBody {
-    pub(crate) run: Run,
+    pub(crate) run: Held,
     names: Vec<Names>,
     stats: CString,
 }
 
+/// The run that a result shows: its own, or that of a step of an outcome, which is not copied.
+pub(crate) enum Held {
+    Own(Box<Run>),
+    Step(Arc<Outcome>, usize),
+}
+
+impl Deref for Held {
+    type Target = Run;
+    fn deref(&self) -> &Run {
+        match self {
+            Held::Own(run) => run,
+            Held::Step(outcome, k) => outcome.steps[*k].run.as_ref().expect("only steps with a run have a result"),
+        }
+    }
+}
+
 impl ResultBody {
     pub(crate) fn new(run: Run) -> ResultBody {
+        ResultBody::of(Held::Own(Box::new(run)))
+    }
+    pub(crate) fn of(run: Held) -> ResultBody {
         let names = run
             .plots
             .iter()

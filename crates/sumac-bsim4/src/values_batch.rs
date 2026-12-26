@@ -4,8 +4,8 @@
 use crate::batch::{Nodes, Shape, MAX_LOCAL};
 use crate::setup::{Channel, Edges};
 use crate::values_equations::{
-    self as equations, charges, external_conductance, gate_induced_leakage, junction_charge, junction_current,
-    overlap_charge, poly_depletion, Bias, Charges, Core, Gdb, Real,
+    self as equations, breakdown_current, charges, external_conductance, gate_induced_leakage, junction_charge,
+    junction_current, overlap_charge, poly_depletion, Bias, Charges, Core, Gdb, Real,
 };
 use sumac_num::{Dual, Lane, MaskOps};
 
@@ -51,7 +51,14 @@ pub(crate) fn evaluate<L: Real>(
     let leakage = L::cond(leaks, || leakage(c, forward, bias, core.vgs_eff), || [Dual::constant(zero); 2]);
 
     let sides = [(&e.drain, between(n.db, n.di)), (&e.source, between(n.sb, n.si))];
-    let junction = sides.map(|(j, v)| junction_current(j, v));
+    let junction = sides.map(|(j, v)| {
+        let i = junction_current(j, v);
+        if shape.breakdown {
+            i + breakdown_current(j, v)
+        } else {
+            i
+        }
+    });
     let none = Dual::constant(zero);
     let (charges, junction_charge, overlap) = if with_charges {
         (

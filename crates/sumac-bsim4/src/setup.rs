@@ -8,11 +8,11 @@
 //! This file is part of the translation of the BSIM4 code of the UC Berkeley
 //! BSIM Research Group; see `LICENSE-BSIM4` for the copyright notice and terms.
 
-use crate::card::{Binned, Card, Repair, EPS0, PI};
+use crate::card::{Binned, Card, Junctions, Repair, EPS0, PI};
 use crate::equations;
-use crate::geometry::{diffusions, Contacts};
-use sumac_num::math::{exp, ln};
-use sumac_num::{Dual, SimdLane};
+use crate::geometry::{diffusions, resistances, Contacts};
+use sumac_num::math::{exp, ln, max, min};
+use sumac_num::{real, Dual, Lane, SimdLane};
 
 /// Permittivity of silicon in F/m, elementary charge in C and Boltzmann's
 /// constant over charge in V/K, as rounded by the reference.
@@ -30,8 +30,14 @@ pub(crate) const EXP_LIMIT: f64 = 34.0;
 pub(crate) const MAX_EXP: f64 = 5.834617425e14;
 pub(crate) const MIN_EXP: f64 = 1.713908431e-15;
 
-/// One transistor as drawn: the instance parameters that shape it. Lengths in
-/// metres. `None` where the reference distinguishes "not given" from a value.
+/// Nothing limits the current of a junction with `diomod = 0`. So that no voltage on the
+/// way to a solution overflows, its tangent still takes over, where the current is
+/// `exp(100)` = 3e43 times the saturation current: far beyond any that means something.
+const OUT_OF_REACH: f64 = 100.0;
+
+/// One transistor as drawn: the instance parameters that shape it, and what the card
+/// says where the device line may say something else. Lengths in metres. `None` where the
+/// reference distinguishes "not given" from a value.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Drawn {
     pub l: f64,
@@ -44,6 +50,15 @@ pub(crate) struct Drawn {
     /// Diffusion resistance in squares.
     pub source_squares: Option<f64>,
     pub drain_squares: Option<f64>,
+    /// What lies beyond the outermost gates, and the contacts there.
+    pub geomod: u8,
+    pub rgeomod: u8,
+    /// `min`: with an even number of fingers the source has fewer diffusions, not the
+    /// drain.
+    pub min_source: bool,
+    /// Distance from the gate contact to the channel, and the number of gate contacts.
+    pub xgw: f64,
+    pub ngcon: f64,
     /// Gate edge to isolation edge on either side, and finger spacing.
     pub sa: f64,
     pub sb: f64,
@@ -83,7 +98,17 @@ impl Drawn {
     /// Everything the junctions and resistors depend on apart from the card.
     pub fn edges_key(&self) -> [Key; 2] {
         [
-            key(&[Some(self.l), Some(self.w), Some(self.nf), Some(self.temp)]),
+            key(&[
+                Some(self.l),
+                Some(self.w),
+                Some(self.nf),
+                Some(self.temp),
+                Some(self.geomod as f64),
+                Some(self.rgeomod as f64),
+                Some(self.min_source as u8 as f64),
+                Some(self.xgw),
+                Some(self.ngcon),
+            ]),
             key(&[
                 self.source_area,
                 self.drain_area,
@@ -306,6 +331,11 @@ constants! {
         trap_v_bottom,
         trap_v_side,
         trap_v_gate,
+        /// Breakdown: the saturation current times `xjbvs`, the voltage, and where the
+        /// tangent takes over. No current with `diomod = 1`.
+        break_is,
+        break_v,
+        break_limit,
     }
 }
 
@@ -528,8 +558,8 @@ fn well_proximity(card: &Card, g: &Drawn, notes: &mut Vec<Repair>) -> f64 {
         };
         (sc_ref * sc_ref / (sc * far), term(0.1, 0.01, 10.0), term(0.05, 0.0025, 20.0))
     } else {
-        repair("sc", sc, sc.max(0.0));
-        let mut positive = |name, v: Option<f64>| v.map_or(0.0, |v| repair(name, v, v.max(0.0)));
+        repair("sc", sc, max(sc, 0.0));
+        let mut positive = |name, v: Option<f64>| v.map_or(0.0, |v| repair(name, v, max(v, 0.0)));
         (positive("sca", g.sca), positive("scb", g.scb), positive("scc", g.scc))
     };
     sca + p.web * scb + p.wec * scc
@@ -572,11 +602,36 @@ pub(crate) fn prepare_channel(card: &Card, g: &Drawn, notes: &mut Vec<Repair>) -
 pub(crate) fn prepare_edges(card: &Card, g: &Drawn, notes: &mut Vec<Repair>) -> Result<Edges<f64>, String> {
     let size = Size::new(card, g)?;
     let th = Thermal::new(g.temp, card.p.tnom + ZERO_CELSIUS);
+    must(g.ngcon == 1.0 || g.ngcon == 2.0, || format!("ngcon = {} must be 1 or 2", g.ngcon))?;
     Ok(Edges {
         source: junction(card, g, &size, &th, Side::Source, notes),
         drain: junction(card, g, &size, &th, Side::Drain, notes),
-        resistors: resistors(card, g, &size),
+        resistors: resistors(card, g, &size, diffusion_resistances(card, g)?),
     })
+}
+
+/// Area of the gate for capacitance, all fingers, of a transistor whose channel exists.
+pub(crate) fn gate_area(card: &Card, g: &Drawn) -> f64 {
+    Size::new(card, g).map_or(0.0, |s| s.weff_cv * s.leff_cv * g.nf)
+}
+
+fn contacts(card: &Card) -> Contacts {
+    let p = &card.p;
+    Contacts { to_gate: p.dmcg - p.dmcgt, to_isolation: p.dmci, to_middle: p.dmdg - p.dmcgt }
+}
+
+/// Resistances of the source and the drain diffusion, by 12.2.2 of the manual: `nrs` and
+/// `nrd` count if they are given, else the drawing does if `rgeomod` is not 0.
+pub(crate) fn diffusion_resistances(card: &Card, g: &Drawn) -> Result<[f64; 2], String> {
+    let sheet = card.p.rsh;
+    let given = [g.source_squares, g.drain_squares];
+    let drawn = if g.rgeomod == 0 || given.iter().all(|n| n.is_some()) {
+        [0.0; 2]
+    } else {
+        let w = Size::new(card, g)?.weff_cj;
+        resistances(g.geomod, g.rgeomod, g.nf, g.min_source, w, &contacts(card), sheet)?
+    };
+    Ok([0, 1].map(|k| given[k].map_or(drawn[k], |squares| sheet * squares)))
 }
 
 /// Values the equations cannot work with.
@@ -602,7 +657,6 @@ fn check(card: &Card, g: &Drawn, s: &Size, b: &Binned<f64>) -> Result<(), String
         must(v != -s.weff, || format!("{name} = {v} cancels the channel width"))?;
     }
     must(2.0 * p.lintnoi < s.leff, || format!("lintnoi = {} is more than half the channel length", p.lintnoi))?;
-    must(p.ngcon == 1.0 || p.ngcon == 2.0, || format!("ngcon = {} must be 1 or 2", p.ngcon))?;
     must(g.l + p.xl > p.xgl, || format!("xgl = {} is longer than the gate", p.xgl))?;
     for (name, v) in [
         ("vtss", p.vtss), ("vtsd", p.vtsd), ("vtssws", p.vtssws), ("vtsswd", p.vtsswd),
@@ -628,7 +682,7 @@ fn clamp(b: &mut Binned<f64>, notes: &mut Vec<Repair>) {
     }
     let a2 = b.a2.clamp(0.01, 1.0);
     repair("a2", &mut b.a2, a2);
-    let prwg = b.prwg.max(0.0);
+    let prwg = max(b.prwg, 0.0);
     repair("prwg", &mut b.prwg, prwg);
 }
 
@@ -664,8 +718,8 @@ fn channel(
     if options.clamp {
         // Not even its temperature coefficient turns a negative `rdsw` into a
         // resistance.
-        rds0 = if b.rdsw < 0.0 { 0.0 } else { rds0.max(0.0) };
-        rdswmin = rdswmin.max(0.0);
+        rds0 = if b.rdsw < 0.0 { 0.0 } else { max(rds0, 0.0) };
+        rdswmin = max(rdswmin, 0.0);
     }
     let external_rds = options.external_rds;
     for (name, r) in [("rdsw", b.rdsw + r_shift), ("rdswmin", p.rdswmin + r_shift)] {
@@ -685,7 +739,7 @@ fn channel(
         if external_rds && r < 0.0 {
             notes.push((name, r, 0.0));
         }
-        r.max(0.0) * per_width
+        max(r, 0.0) * per_width
     };
     let mut external = [outside("rsw", b.rsw), outside("rswmin", p.rswmin), outside("rdw", b.rdw), outside("rdwmin", p.rdwmin)];
     if external_rds {
@@ -695,7 +749,7 @@ fn channel(
     }
 
     // Doping, potentials, depletion widths.
-    let ndep = if !given.ndep && given.gamma1 { 3.01248e22 * (b.gamma1 * coxe).powi(2) } else { b.ndep };
+    let ndep = if !given.ndep && given.gamma1 { 3.01248e22 * (b.gamma1 * coxe).sq() } else { b.ndep };
     let phi = th.vtm0 * ln(ndep / th.ni) + b.phin + 0.4;
     must(phi > 0.0, || format!("surface potential is {phi}"))?;
     let sqrt_phi = phi.sqrt();
@@ -706,7 +760,7 @@ fn channel(
     let cdep0 = (q_ndep * EPSSI / 2.0 / phi).sqrt();
     let ldeb = (EPSSI * th.vtm0 / q_ndep).sqrt() / 3.0;
     let acde = b.acde * pow(ndep / 2e16, -0.25);
-    let mstar = 0.5 + b.minv.atan() / PI;
+    let mstar = 0.5 + real::atan(b.minv) / PI;
     let vfbsd = if b.ngate > 0.0 { th.vtm0 * ln(b.ngate / b.nsd) } else { 0.0 };
     let voff = b.voff * (1.0 + b.tvoff * th.delta);
 
@@ -770,10 +824,10 @@ fn channel(
     must(u0 > 0.0, || format!("mulu0 = {} must be positive", g.mulu0))?;
 
     let k2ox = k2 * p.toxe / p.toxm;
-    let vbsc = if k2 < 0.0 { (0.9 * (phi - (0.5 * k1 / k2).powi(2))).clamp(-30.0, -3.0) } else { -30.0 };
+    let vbsc = if k2 < 0.0 { (0.9 * (phi - (0.5 * k1 / k2).sq())).clamp(-30.0, -3.0) } else { -30.0 };
     let vbsc = vbsc.min(vbm);
     let lpeb = (1.0 + b.lpeb / leff).sqrt();
-    let centroid_onset = (4.0 * (sign * vth0 - vfb - phi)).max(0.0);
+    let centroid_onset = max(4.0 * (sign * vth0 - vfb - phi), 0.0);
 
     // Velocity limits are off unless their unbinned value is given and positive.
     let v_limit = if card.b.vtl[0] > 0.0 {
@@ -928,8 +982,7 @@ enum Side {
 
 fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &mut Vec<Repair>) -> Junction<f64> {
     let p = &card.p;
-    let contacts = Contacts { to_gate: p.dmcg - p.dmcgt, to_isolation: p.dmci };
-    let (default_source, default_drain) = diffusions(g.nf, s.weff_cj, &contacts);
+    let [default_source, default_drain] = diffusions(g.geomod, g.nf, g.min_source, s.weff_cj, &contacts(card));
     let gate_edge = s.weff_cj * g.nf;
     let source = matches!(side, Side::Source);
     let (default, area, perimeter) = if source {
@@ -938,13 +991,28 @@ fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &
         (default_drain, g.drain_area, g.drain_perimeter)
     };
     let area = area.unwrap_or(default.area);
-    // A given perimeter includes the edge along the gate.
-    let perimeter = perimeter.map_or(default.perimeter, |p| p - gate_edge);
+    // A given perimeter includes the edge along the gate. One that is shorter leaves no side
+    // wall, in every version. This departs from the reference on purpose, which goes on with
+    // a negative length for 4.5. That wall counts in forward bias only, and one with more
+    // capacitance per metre than the edge along the gate makes the junction's negative there:
+    // the body behind its resistors runs away, to thousands of volts. The subcircuits of
+    // SKY130 hand on `ps = pd = 0` where nobody gives them, so it is a common case.
+    //
+    // Nobody is told where area and perimeter are both 0. That says that no junction counts
+    // here, and is meant so: the 20 V transistors of SKY130 have diodes in its place, and a
+    // netlist from a layout counts a diffusion that two transistors share for one of them.
+    let cut = perimeter.filter(|p| *p < gate_edge);
+    let short = cut.filter(|p| (*p, area) != (0.0, 0.0));
+    let perimeter = perimeter.map_or(default.perimeter, |p| max(p - gate_edge, 0.0));
     let version_46 = card.options.version_46;
-    let perimeter = if version_46 { perimeter.max(0.0) } else { perimeter };
+    let perimeter = if version_46 { max(perimeter, 0.0) } else { perimeter };
 
     let pick = |s: f64, d: f64| if source { s } else { d };
     let named = |s: &'static str, d: &'static str| if source { s } else { d };
+    let side_wall = [pick(p.cjsws, p.cjswd), pick(p.jsws, p.jswd), pick(p.jtssws, p.jtsswd)];
+    if let Some(given) = short.filter(|_| side_wall.iter().any(|v| *v != 0.0)) {
+        notes.push((named("ps", "pd"), given, gate_edge));
+    }
     let (nj, xti, ijth) = (pick(p.njs, p.njd), pick(p.xtis, p.xtid), pick(p.ijthsfwd, p.ijthdfwd));
     // The limits below hold whatever `paramchk` says.
     let mut limit = |name: &'static str, v: f64, used: f64| {
@@ -956,7 +1024,7 @@ fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &
 
     // Saturation current.
     let warm = exp((th.gap_shift + xti * ln(th.ratio)) / nj);
-    let mut hot = |name, j: f64| limit(name, j * warm, (j * warm).max(0.0));
+    let mut hot = |name, j: f64| limit(name, j * warm, max(j * warm, 0.0));
     let is = if area <= 0.0 && perimeter <= 0.0 {
         if version_46 { 0.0 } else { 1e-14 }
     } else {
@@ -964,9 +1032,27 @@ fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &
             + perimeter * hot(named("jsws", "jswd"), pick(p.jsws, p.jswd))
             + gate_edge * hot(named("jswgs", "jswgd"), pick(p.jswgs, p.jswgd))
     };
-    let is = is.max(0.0);
+    let is = max(is, 0.0);
     let nvt = th.vtm * nj;
-    let vjm = if is > 0.0 { nvt * ln(1.0 + ijth / is) } else { 0.0 };
+    let junctions = card.options.junctions;
+    let vjm = match junctions {
+        _ if is <= 0.0 => 0.0,
+        Junctions::Resistanceless => nvt * OUT_OF_REACH,
+        _ => nvt * ln(1.0 + ijth / is),
+    };
+
+    // Breakdown. The tangent begins where the current is `ijthsrev`, of which the
+    // saturation current is a part.
+    let (xjbv, break_v, ijth) = (pick(p.xjbvs, p.xjbvd), pick(p.bvs, p.bvd), pick(p.ijthsrev, p.ijthdrev));
+    let (break_is, break_limit) = match junctions {
+        _ if is <= 0.0 => (0.0, 0.0),
+        Junctions::WithoutBreakdown => (0.0, 0.0),
+        Junctions::Resistanceless => (is * xjbv, -break_v - nvt * OUT_OF_REACH),
+        Junctions::Limited => {
+            let ijth = limit(named("ijthsrev", "ijthdrev"), ijth, if ijth > is { ijth } else { 10.0 * is });
+            (is * xjbv, min(-break_v - nvt * ln((ijth / is - 1.0) / xjbv), 0.0))
+        }
+    };
 
     // Capacitance and built-in potential against temperature. Where the card
     // has no capacitance or a negative one, the reference leaves zero without
@@ -995,14 +1081,20 @@ fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &
         (caps[1], potential(named("pbsws", "pbswd"), pick(p.pbsws, p.pbswd), p.tpbsw), pick(p.mjsws, p.mjswd)),
         (caps[2], potential(named("pbswgs", "pbswgd"), pick(p.pbswgs, p.pbswgd), p.tpbswg), pick(p.mjswgs, p.mjswgd)),
     ];
-    // A given perimeter shorter than the gate edge makes the side part negative.
+    // Below version 4.6 a card may give a part a negative capacitance per length.
     // Like the reference, let it count in forward bias only.
-    let [bottom, side, gate] = parts.map(|(c, phi, m)| (c.max(0.0), 1.0 / phi, m, c.max(0.0) * phi / (1.0 - m)));
+    let [bottom, side, gate] = parts.map(|(c, phi, m)| (max(c, 0.0), 1.0 / phi, m, max(c, 0.0) * phi / (1.0 - m)));
 
-    // Trap-assisted tunnelling.
+    // Trap-assisted tunnelling. Where the area is 0 and no side wall is left of a perimeter
+    // that was too short, nobody has given a junction. It does not leak along the gate then,
+    // as it has no saturation current from there above. The reference comes to the same where
+    // side wall and gate edge leak alike: its wall of negative length takes the current away
+    // again. The foundry's own results for GF180 have none either. From version 4.6 on the
+    // reference has no such wall, and the current is there.
+    let no_junction = cut.is_some() && area <= 0.0 && !version_46;
     let trap = |j: f64, xt: f64, size: f64| j * long_exp(xt * th.gap * (th.ratio - 1.0)) * size;
     let trap_nvt = |n: f64, tn: f64| th.vtm0 * n * (1.0 + tn * (th.ratio - 1.0));
-    let trap_edge = gate_edge * ((p.jtweff / s.weff_cj).sqrt() + 1.0);
+    let trap_edge = if no_junction { 0.0 } else { gate_edge * ((p.jtweff / s.weff_cj).sqrt() + 1.0) };
     Junction {
         is,
         nvt,
@@ -1030,27 +1122,23 @@ fn junction(card: &Card, g: &Drawn, s: &Size, th: &Thermal, side: Side, notes: &
         trap_v_bottom: pick(p.vtss, p.vtsd),
         trap_v_side: pick(p.vtssws, p.vtsswd),
         trap_v_gate: pick(p.vtsswgs, p.vtsswgd),
+        break_is,
+        break_v,
+        break_limit,
     }
 }
 
 /// A node exists between terminal and channel only if there is a resistance; its
 /// value then never drops below a milliohm.
-fn resistors(card: &Card, g: &Drawn, s: &Size) -> Resistors<f64> {
+fn resistors(card: &Card, g: &Drawn, s: &Size, [source, drain]: [f64; 2]) -> Resistors<f64> {
     let p = &card.p;
-    let diffusion = |squares: Option<f64>| {
-        let r = p.rsh * squares.unwrap_or(0.0);
-        if r > 0.0 {
-            1.0 / r
-        } else {
-            1e3
-        }
-    };
+    let diffusion = |r: f64| if r > 0.0 { 1.0 / r } else { 1e3 };
     let body = |r: f64| if r < 1e-3 { 1e3 } else { p.gbmin + 1.0 / r };
-    let gate = p.rshg * (p.xgw + s.weff_cj / 3.0 / p.ngcon) / (p.ngcon * g.nf * (s.l_new - p.xgl));
+    let gate = p.rshg * (g.xgw + s.weff_cj / 3.0 / g.ngcon) / (g.ngcon * g.nf * (s.l_new - p.xgl));
     Resistors {
         gate: if gate > 0.0 { 1.0 / gate } else { 1e3 },
-        drain: diffusion(g.drain_squares),
-        source: diffusion(g.source_squares),
+        drain: diffusion(drain),
+        source: diffusion(source),
         body_db: body(p.rbdb),
         body_pb: body(p.rbpb),
         body_sb: body(p.rbsb),

@@ -1,0 +1,19 @@
+Double pulse test 400 V, 20 A: a diode with transit time recovers through 15 nH, with a snubber
+vbus bus 0 400
+lp bus p 15n
+rp p p2 20m
+ll p2 sw 200u
+dfw sw k fwd
+ldi k p2 5n
+.model fwd d(is=1e-10 n=1.6 rs=20m cjo=300p vj=0.7 m=0.4 tt=30n)
+vg g 0 pwl(0 0 1u 0 1.02u 10 11u 10 11.02u 0 15u 0 15.02u 10 18u 10 18.02u 0)
+rg g gi 10
+cg gi 0 1n
+s1 sw s gi 0 fet
+ls s 0 5n
+.model fet sw(vt=5 vh=1 ron=40m roff=100meg)
+coss sw 0 200p
+rsn sw sn 10
+csn sn 0 1n
+.tran 10n 22u
+.end

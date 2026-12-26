@@ -25,6 +25,31 @@ pub fn sky130(test: &str) -> Option<PathBuf> {
     find(&format!("skipped {test}"), "SUMAC_SKY130", "SKY130 library", place)
 }
 
+/// The files `design` and `sm141064` of GF180MCU: in the folder `$SUMAC_GF180`, in a clone of the
+/// foundry's repository, or in an installed kit, whose older releases end in `.ngspice`. The kit
+/// comparison looks in the same places (tests/kit/gf180.py).
+pub fn gf180(test: &str) -> Option<[PathBuf; 2]> {
+    let named = std::env::var_os("SUMAC_GF180").map(PathBuf::from);
+    let place = named.clone().unwrap_or_else(|| root().join("deps/gf180mcu"));
+    let mut folders = ["", "models/ngspice", "fd_pr/models/ngspice", "libs.tech/ngspice"].map(String::from).to_vec();
+    folders.extend(["D", "C", "B", "A"].map(|variant| format!("gf180mcu{variant}/libs.tech/ngspice")));
+    let files = folders.iter().flat_map(|folder| {
+        ["spice", "ngspice"].map(|end| ["design", "sm141064"].map(|name| place.join(folder).join(format!("{name}.{end}"))))
+    });
+    let found = files.into_iter().find(|[_, models]| models.is_file());
+    if found.is_none() {
+        assert!(named.is_none(), "SUMAC_GF180 names '{}', where the models are not", place.display());
+        eprintln!("skipped {test}: no GF180MCU kit; set SUMAC_GF180 to the folder with its models");
+    }
+    found
+}
+
+/// The folder that holds the repository, or what the caller says instead, as for `tools/check`.
+fn root() -> PathBuf {
+    let here = || PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    std::env::var_os("SUMAC_REFEREE_ROOT").map_or_else(here, PathBuf::from)
+}
+
 /// `place` is relative to the folder that holds the repository.
 fn find(without: &str, variable: &str, what: &str, place: &str) -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(variable).map(PathBuf::from) {

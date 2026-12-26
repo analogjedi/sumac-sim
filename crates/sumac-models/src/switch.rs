@@ -21,7 +21,7 @@ use crate::{branch_current, error, only};
 use sumac_circuit::{Circuit, DeviceId, Kind, ModelKind};
 use sumac_device::{
     first_change, BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, Jumps, Limiting, NoiseSource,
-    System, Topology, Unknown, Unnoticed, GROUND_UNKNOWN,
+    Paths, Rule, System, Topology, Unknown, Unnoticed, GROUND_UNKNOWN,
 };
 use std::ops::Range;
 
@@ -257,6 +257,11 @@ impl DeviceBatch for Switches {
         Jumps::Always
     }
 
+    /// Open or closed, it is a resistor.
+    fn bend(&self, _: usize) -> f64 {
+        f64::INFINITY
+    }
+
     fn eval_held(&self, cx: &EvalCx<'_>, blocks: Range<usize>, mut out: EvalOut<'_>) -> EvalFlags {
         for (slot, i) in blocks.enumerate() {
             let (v, control) = self.inputs(cx.x, i);
@@ -314,5 +319,10 @@ impl DeviceBatch for Switches {
             exponent: 1.0,
             label: "thermal",
         });
+    }
+
+    /// The control carries nothing.
+    fn paths(&self) -> Paths {
+        Paths::joined(Rule::Contact, 4, [(0, 1)], [])
     }
 }

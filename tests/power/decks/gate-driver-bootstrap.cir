@@ -1,0 +1,35 @@
+Half bridge 48 V, 500 kHz whose high side gate is driven from a bootstrap capacitor
+* The driver of the high side floats with the switch node; the gates are 1 nF behind 4 ohm and 5 nH.
+vin in 0 48
+vdrv vdd 0 10
+rbs vdd vb 2
+dbs vb bst uf
+.model uf d(is=1e-10 n=1.7 rs=0.3 cjo=15p tt=20n)
+cbs bst sw 100n
+vih ih 0 pulse(0 5 40n 5n 5n 490n 2u)
+vil il 0 pulse(5 0 0 5n 5n 575n 2u)
+* the level shifter reads a logic level and connects the gate with the capacitor or with the switch node
+s1 bst dh ih 0 drv
+s2 dh sw 0 ih drn
+s3 vdd dl il 0 drv
+s4 dl 0 0 il drn
+.model drv sw(vt=2.5 vh=0.5 ron=2 roff=10meg)
+.model drn sw(vt=-2.5 vh=0.5 ron=1 roff=10meg)
+rgh dh x1 4
+lgh x1 gh 5n
+cgh gh sw 1n
+rgl dl x2 4
+lgl x2 gl 5n
+cgl gl 0 1n
+sh in sw gh sw fet
+sl sw 0 gl 0 fet
+.model fet sw(vt=4 vh=0.5 ron=30m roff=10meg)
+db1 sw in body
+db2 0 sw body
+.model body d(is=1e-11 n=1.1 rs=10m cjo=300p vj=0.7 m=0.4 tt=20n)
+lo sw a 10u ic=2
+rdcr a out 20m
+cout out 0 47u ic=11.9
+rload out 0 6
+.tran 10n 120u uic
+.end

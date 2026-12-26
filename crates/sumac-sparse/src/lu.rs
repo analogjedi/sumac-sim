@@ -454,18 +454,21 @@ impl<T: Scalar> Lu<T> {
     }
 }
 
-impl Lu<f64> {
+impl<T: Scalar> Lu<T> {
     /// One over each pivot, in the order of elimination.
-    pub fn inverse_pivots(&self) -> impl Iterator<Item = f64> + '_ {
+    pub fn inverse_pivots(&self) -> impl Iterator<Item = T> + '_ {
         let Order { row, col, .. } = self.plan.order();
         let scale = |(&r, &c): (&u32, &u32)| self.scaling.row[r as usize] * self.scaling.col[c as usize];
-        self.scaled_inverse_pivots().iter().zip(row.iter().zip(col)).map(move |(p, at)| p * scale(at))
+        self.scaled_inverse_pivots().iter().zip(row.iter().zip(col)).map(move |(p, at)| p.times(scale(at)))
     }
     /// The same for the scaled matrix. The signs are those of the matrix itself.
-    fn scaled_inverse_pivots(&self) -> &[f64] {
+    fn scaled_inverse_pivots(&self) -> &[T] {
         assert!(self.ready, "nothing has been factored");
         &self.values[..self.sym.pattern().n()]
     }
+}
+
+impl Lu<f64> {
     /// Which pivots are negative, one bit each in the order of elimination. For
     /// a symmetric matrix their number is that of its negative eigenvalues.
     pub fn negative_pivots(&self, out: &mut Vec<u64>) {

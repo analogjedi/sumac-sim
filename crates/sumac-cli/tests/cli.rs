@@ -62,6 +62,33 @@ fn a_deck_gives_a_raw_file_and_statistics() {
     assert!(std::fs::read_to_string(&deck).unwrap().starts_with("clash"));
 }
 
+/// The file has rows that are no points of the solution, so that the lines between the rows hold the
+/// charge. Whoever asks for the points only gets those: one per step and that of the start.
+#[test]
+fn the_rows_between_the_points_can_be_left_out() {
+    let (deck, out, stats) = (scratch("rows.cir"), scratch("rows.raw"), scratch("rows.json"));
+    std::fs::write(&deck, "rc\nv1 a 0 pulse(0 1 1u 10n 10n 5u 12u)\nr1 a b 1k\nc1 b 0 1n\nc2 a 0 1p\n.op\n.tran 24u 24u\n.end\n").unwrap();
+    let path = |p: &PathBuf| p.to_str().unwrap().to_string();
+    let run = |more: &[&str]| {
+        let mut args = vec!["run".to_string(), path(&deck), "--raw".into(), path(&out), "--stats".into(), path(&stats), "--quiet".into()];
+        args.extend(more.iter().map(|a| a.to_string()));
+        let o = sumac(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(o.status.success(), "{}", stderr(&o));
+        let plots = raw::read(&out).unwrap();
+        assert_eq!((plots.len(), plots[0].points()), (2, 1));
+        let columns = plots.into_iter().nth(1).unwrap().columns;
+        let moments: Vec<Vec<u64>> = (0..columns[0].len()).map(|k| columns.iter().map(|c| c[k].to_bits()).collect()).collect();
+        let json = std::fs::read_to_string(&stats).unwrap();
+        let accepted = json.split("\"accepted\":").last().unwrap().split(|c: char| !c.is_ascii_digit()).next().unwrap();
+        (moments, accepted.parse::<usize>().unwrap())
+    };
+    let ((all, steps), (points, same)) = (run(&[]), run(&["--points-only"]));
+    assert_eq!((points.len(), same), (steps + 1, steps));
+    assert!(all.len() > points.len() + 20, "{} rows, {} points", all.len(), points.len());
+    let mut rest = all.iter();
+    assert!(points.iter().all(|p| rest.any(|r| r == p)), "a point is not among the rows");
+}
+
 #[test]
 fn help_is_given_for_the_run_command() {
     for args in [&["--help"][..], &["run", "--help"], &["run", "a.cir", "-h"]] {
@@ -70,7 +97,7 @@ fn help_is_given_for_the_run_command() {
         let said = String::from_utf8_lossy(&o.stdout);
         assert!(said.starts_with("usage"), "{args:?}: {said}");
         // Every option has a line that says what it does.
-        for option in ["raw", "stats", "reltol", "temp", "param", "bin-width", "threads", "quiet"] {
+        for option in ["raw", "stats", "reltol", "temp", "param", "alter", "bin-width", "threads", "json", "quiet", "write-outside"] {
             let explained = |l: &str| l.starts_with(&format!("  --{option} ")) && l.split_whitespace().count() > 5;
             assert!(said.lines().any(explained), "--{option} in {said}");
         }
@@ -136,7 +163,7 @@ fn no_file_of_the_circuit_is_overwritten() {
 fn a_warning_is_shown_before_the_error_that_it_explains() {
     let deck = scratch("explained.cir");
     let decks = [
-        ("t\nv1 a 0 1\nr1 a 0 1k\n.control\nop\n.endc\n.end\n", "'.control' blocks", "error: no analysis"),
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.sens v(a)\n.end\n", "'.sens'", "error: no analysis"),
         (".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n", "the first line is the title", "unknown model 'dd'"),
     ];
     for (text, warning, error) in decks {
@@ -159,6 +186,7 @@ fn a_refused_or_failed_run_leaves_no_empty_file() {
     let path = |name: &str| folder.join(name).to_str().unwrap().to_string();
     let decks = [
         ("none", "t\nv1 a 0 1\nr1 a 0 1k\n.end\n", "no analysis"),
+        ("hollow", "t\n.subckt top a\nv1 a 0 1\nr1 a 0 1k\n.ends\n.op\n.end\n", "the circuit has no elements"),
         ("jfet", "t\nj1 d g 0 m\n.op\n.end\n", "JFET"),
         ("model", "t\nv1 a 0 1\nd1 a 0 nosuch\n.op\n.end\n", "nosuch"),
         ("clash", "t\nv1 a 0 1\nv2 a 0 2\n.op\n.end\n", "raw: no file is left, nothing was computed"),
@@ -209,6 +237,31 @@ fn an_analysis_without_a_point_leaves_no_raw_file() {
         assert!(std::fs::read_to_string(folder.join("out.json")).unwrap().contains("no unique solution"), "{card}");
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Notes tell what decided about a node, and `--quiet` hides them. It does not hide the
+/// warnings that a source depends on a node that nothing holds, and that charge which a source
+/// has passed on decides about a level.
+#[test]
+fn quiet_hides_notes_but_no_warnings() {
+    let deck = scratch("notes.cir");
+    let passed = "cc a m 1u\nrm m 0 1meg\ng1 0 out m 0 1m\nc3 out 0 1n\n";
+    std::fs::write(&deck, format!("t\nv1 a 0 2\nc1 a b 1p\nc2 b 0 3p\ne1 x 0 y 0 1\nr1 x 0 1k\n{passed}.op\n.end\n")).unwrap();
+    let raw = scratch("notes.raw");
+    let run = |more: &[&str]| {
+        let o = sumac(&[&["run", deck.to_str().unwrap(), "--raw", raw.to_str().unwrap()], more].concat());
+        assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+        stderr(&o)
+    };
+    let note = "note: no direct current reaches v(b)";
+    let warnings = ["warning: nothing links v(y) with ground", "warning: no direct current fixes the level v(out) = 2 MV"];
+    let warned = |said: &str| warnings.iter().all(|w| said.contains(w));
+    let said = run(&[]);
+    assert!(said.contains(note) && warned(&said), "{said}");
+    let said = run(&["--quiet"]);
+    assert!(!said.contains("note:") && warned(&said), "{said}");
+    std::fs::remove_file(&deck).unwrap();
+    std::fs::remove_file(&raw).unwrap();
 }
 
 /// The folder of an older raw file does not let it be removed. The user still
@@ -369,13 +422,50 @@ fn control_c_leaves_a_valid_raw_file() {
     }
 }
 
-/// A step strikes a tank that nothing damps, and the run lasts for 500 million of its periods.
+/// The steps that have ended are in the file, those under way as far as they came, and the
+/// others are counted.
+#[cfg(unix)]
+#[test]
+fn control_c_stops_a_sweep() {
+    let (deck, out) = (scratch("sweep.cir"), scratch("sweep.raw"));
+    let text = "sweep\n.param rx=1\nv1 in 0 pulse(0 1 0 1p 1p 1 2)\nr1 in out {rx}\nc1 out 0 1n\n.save v(out)\n.tran 1n 100u 0 1n\n.step param rx 1 10000 1\n.end\n";
+    std::fs::write(&deck, text).unwrap();
+    let child = heed_interrupts_and_limit_files(&mut Command::new(env!("CARGO_BIN_EXE_sumac")))
+        .args([Path::new("run"), &deck, Path::new("--raw"), &out, Path::new("--threads"), Path::new("4")])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut running = Running { child, files: vec![deck, out.clone()] };
+    let child = &mut running.child;
+    let started = std::time::Instant::now();
+    while !raw::read(&out).is_ok_and(|p| p.len() > 1) {
+        assert!(child.try_wait().unwrap().is_none(), "ended before it was interrupted");
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "no step reached the file");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    interrupt(child);
+    let mut said = String::new();
+    std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut said).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(130), "{said}");
+    let plots = raw::read_marked(&out).unwrap();
+    for (k, (plot, broken)) in plots.iter().enumerate() {
+        assert_eq!(plot.info.title, format!("sweep [step {} of 10000: rx={}]", k + 1, k + 1));
+        assert!(*broken || plot.columns[0].last() == Some(&100e-6), "{k}");
+    }
+    let stopped = plots.iter().filter(|p| p.1).count();
+    assert!(stopped <= 4 && said.matches("cancelled at t = ").count() == stopped, "{stopped}: {said}");
+    let left = format!("interrupted: {} of 10000 steps were not run\n", 10000 - plots.len());
+    assert!(said.contains(&left), "{left}: {said}");
+}
+
+/// A sine wave of 5 GHz that nobody switched off, in a run of 500 million of its periods.
 /// It would fill the disk. Instead it stops by itself, says why and keeps the points so far.
 #[cfg(unix)]
 #[test]
 fn a_run_that_would_not_end_stops_by_itself() {
-    let (deck, out) = (scratch("tank.cir"), scratch("tank.raw"));
-    let text = "tank\nv1 in 0 pulse(0 1 1u 10p 10p 1 2)\nl1 in out 1n\nc1 out 0 1p\n.save v(out)\n.tran 1m 100m\n.end\n";
+    let (deck, out) = (scratch("clock.cir"), scratch("clock.raw"));
+    let text = "clock\nv1 in 0 sin(0 1 5g)\nr1 in out 1\nc1 out 0 1p\n.save v(out)\n.tran 1m 100m\n.end\n";
     std::fs::write(&deck, text).unwrap();
     let o = heed_interrupts_and_limit_files(&mut Command::new(env!("CARGO_BIN_EXE_sumac")))
         .args([Path::new("run"), &deck, Path::new("--raw"), &out, Path::new("--quiet")])
@@ -502,13 +592,24 @@ fn the_documented_commands_work_in_a_folder_with_a_blank() {
             assert!(!outside.contains('$'), "docs/manual.md:{}: a variable outside quotes: {line}", start + k);
         }
     }
-    // The examples of the command line, run as a reader would. The one with the
-    // SkyWater kit needs the kit.
+    // The examples of the command line, run as a reader would, at the root of the
+    // clone. The one with the SkyWater kit needs the kit, and takes long. Those
+    // with GF180MCU run where the kit is at the place that they name.
+    let clone = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = std::env::var_os("SUMAC_REFEREE_ROOT").map_or(clone.join(".."), PathBuf::from);
+    let gf180 = root.join("deps/gf180mcu/fd_pr/models/ngspice/design.spice").exists();
+    if !gf180 {
+        eprintln!("skipped the_documented_commands_work_in_a_folder_with_a_blank: no GF180MCU kit below {} for a part of it", root.display());
+    }
     let line_of = |heading: &str| text.lines().position(|l| l == heading).expect(heading);
     let section = line_of("## Command line")..line_of("## C interface");
+    let runs = |lines: &[&str]| {
+        let names = |what| lines.iter().any(|l| l.contains(what));
+        !names("SKY130") && (gf180 || !names("GF180") && !names("examples/gf180"))
+    };
     let script: Vec<&str> = blocks
         .iter()
-        .filter(|(start, lines)| section.contains(start) && !lines.iter().any(|l| l.contains("SKY130")))
+        .filter(|(start, lines)| section.contains(start) && runs(lines))
         .flat_map(|(_, lines)| lines.iter().copied())
         .collect();
     assert!(script.iter().any(|l| l.contains("--bin-width")), "the examples of the options are not where they were");
@@ -516,11 +617,13 @@ fn the_documented_commands_work_in_a_folder_with_a_blank() {
     std::fs::create_dir_all(&folder).unwrap();
     let done = Command::new("sh")
         .args(["-e", "-c", &script.join("\n")])
+        .current_dir(&clone)
         .env("F", env!("CARGO_BIN_EXE_sumac"))
         .env("W", &folder)
         .output()
         .unwrap();
     assert!(done.status.success(), "{}", stderr(&done));
     assert!(folder.join("rc.raw").exists() && folder.join("rc.json").exists());
+    assert_eq!(folder.join("gfinv.raw").exists() && folder.join("gf_doubler.raw").exists(), gf180);
     std::fs::remove_dir_all(&folder).unwrap();
 }

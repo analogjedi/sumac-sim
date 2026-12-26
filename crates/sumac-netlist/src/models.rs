@@ -10,7 +10,6 @@
 //! read. Most of its parameters turn out to be the same for all instances. The
 //! others are evaluated for each, and equal results share one card.
 
-use crate::card::Card;
 use crate::deck::Model;
 use crate::elaborate::Elaborator;
 use crate::expr::{self, fault, is_blank, skip_blanks, Res};
@@ -39,7 +38,7 @@ struct Bin<'d> {
     /// without them.
     limits: Option<[Rc<Formula<'d>>; 4]>,
 }
-const LIMITS: [&str; 4] = ["lmin", "lmax", "wmin", "wmax"];
+pub(crate) const LIMITS: [&str; 4] = ["lmin", "lmax", "wmin", "wmax"];
 /// Sizes this close to the limit of a card still belong to it, in metres.
 const TOLERANCE: f64 = 1e-9;
 
@@ -69,7 +68,7 @@ fn describe(kind: ModelKind) -> &'static str {
     }
 }
 
-fn kind_of(word: &str) -> Option<ModelKind> {
+pub(crate) fn kind_of(word: &str) -> Option<ModelKind> {
     Some(match word {
         "r" | "res" => ModelKind::R,
         "c" | "cap" => ModelKind::C,
@@ -180,11 +179,12 @@ impl<'d> Scope<'d> {
         if !model.exact {
             return Ok(None);
         }
-        let card = &self.index.models[model.cards[0].model as usize];
-        let pairs = Card::new(self.index.text(card.body))?.pairs;
+        let id = model.cards[0].model;
+        let ctx = &self.frames[model.level].ctx;
+        let pairs = self.model_card(ctx, id, model.kind)?.pairs;
         let Some(pair) = pairs.iter().rfind(|p| names.contains(&p.name)) else { return Ok(None) };
-        let key = random::key(random::key(MODEL, self.index.text(card.name)), pair.name);
-        let formula = self.formula(&self.frames[model.level].ctx, pair.value, key)?;
+        let key = random::key(random::key(MODEL, self.index.text(self.index.models[id as usize].name)), pair.name);
+        let formula = self.formula(ctx, pair.value, key)?;
         self.eval(&formula).map(Some)
     }
 
@@ -320,10 +320,9 @@ pub(crate) struct CardTemplate<'d> {
 
 impl<'d> CardTemplate<'d> {
     fn read(scope: &Scope<'d>, ctx: &Context<'d>, id: u32, kind: ModelKind, scale: f64) -> Res<'d, Self> {
-        let model = &scope.index.models[id as usize];
-        let name = scope.index.text(model.name);
+        let name = scope.index.text(scope.index.models[id as usize].name);
         let key = random::key(MODEL, name);
-        let card = Card::new(scope.index.text(model.body))?;
+        let card = scope.model_card(ctx, id, kind)?;
         if let Some(word) = card.words.first() {
             return fault(word, format!("expected 'name = value' in model '{name}', not '{word}'"));
         }

@@ -1,0 +1,19 @@
+An oscillation far below the tolerances that grows, and one whose gain comes up later
+* the first grows by e in 20 us at 10 MHz, the second begins to grow after 1.4 us at 40 MHz
+l1 a 0 2.5330296u
+c1 a 0 100p
+r1 a 0 1k
+g1 a 0 a 0 -1.01m
+ik 0 a pulse(0 10p 0 1n 1n 10n 1)
+vs s 0 pwl(0 0 0.3u 5)
+l2 b s 1u
+c2 b 0 15.8p
+r2 b s 20k
+vg g0 0 pwl(0 0 0.2u 1)
+rg g0 g 100k
+cg g 0 40p
+b1 b s i=-2e-4*v(g)*v(b,s)+1e-4*v(b,s)^3
+.options stability=1
+.op
+.tran 200n 4u
+.end

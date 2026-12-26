@@ -12,6 +12,7 @@
 //! simply a slice of the file, and the line number of any word, needed only for
 //! messages, can be counted from its position.
 
+use crate::block::{is_card, Aside};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -26,6 +27,8 @@ pub(crate) struct SourceFile {
     pub text: String,
     /// Start and end of each statement in `text`.
     pub statements: Vec<(u32, u32)>,
+    /// The lines of the `.control` blocks, of which nothing is left in `text`.
+    pub blocks: Vec<Aside>,
     /// Where lines end. Only messages need it, but there may be thousands.
     line_ends: OnceLock<Vec<u32>>,
 }
@@ -75,10 +78,10 @@ impl SourceFile {
             }
         }
         match clean(&mut bytes, skip_title) {
-            Ok(statements) => {
+            Ok((statements, blocks)) => {
                 // Only whole characters were overwritten, so this cannot lose anything.
                 let text = String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
-                Ok(SourceFile { path, text, statements, line_ends: OnceLock::new() })
+                Ok(SourceFile { path, text, statements, blocks, line_ends: OnceLock::new() })
             }
             Err(bad) => Err((1 + line_ends(&bytes[..bad.offset]).count(), bad.message)),
         }
@@ -99,8 +102,12 @@ pub(crate) fn is_blank(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\r' | JOIN | 0x0c)
 }
 
-fn clean(text: &mut [u8], skip_title: bool) -> Result<Vec<(u32, u32)>, Bad> {
+/// Start and end of each statement, and what was set aside.
+type Cleaned = (Vec<(u32, u32)>, Vec<Aside>);
+
+fn clean(text: &mut [u8], skip_title: bool) -> Result<Cleaned, Bad> {
     let mut statements: Vec<(u32, u32)> = Vec::new();
+    let mut blocks: Vec<Aside> = Vec::new();
     // Where the text of the latest statement ends, and the quote it left open.
     let mut content_end = 0;
     let mut quote = 0;
@@ -152,6 +159,10 @@ fn clean(text: &mut [u8], skip_title: bool) -> Result<Vec<(u32, u32)>, Bad> {
         }
         content_end = end;
         at = line_end + 1;
+        if c == b'.' && is_card(&text[first..], b".control") {
+            let lines = set_aside(text, &mut at);
+            blocks.push(Aside { statement: statements.len() - 1, lines });
+        }
     }
 
     // Everything but file names is read without regard to case.
@@ -161,7 +172,25 @@ fn clean(text: &mut [u8], skip_title: bool) -> Result<Vec<(u32, u32)>, Bad> {
             s.make_ascii_lowercase();
         }
     }
-    Ok(statements)
+    Ok((statements, blocks))
+}
+
+/// Takes the lines from `at` to the next `.endc` out of the text, or all that
+/// are left, and moves `at` behind them.
+fn set_aside(text: &mut [u8], at: &mut usize) -> Vec<(u32, String)> {
+    let mut lines = Vec::new();
+    while *at < text.len() {
+        let end = end_of_line(text, *at);
+        let first = (*at..end).find(|&i| !is_blank(text[i])).unwrap_or(end);
+        if is_card(&text[first..], b".endc") {
+            break;
+        }
+        let line = String::from_utf8_lossy(&text[*at..end]);
+        lines.push((*at as u32, line.trim_end_matches('\r').to_string()));
+        text[*at..end].fill(b' ');
+        *at = end + 1;
+    }
+    lines
 }
 
 fn end_of_line(text: &[u8], from: usize) -> usize {

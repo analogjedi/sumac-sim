@@ -1,0 +1,70 @@
+What a block of commands computes: loops, spectra and every function of a result
+.param rl=1k
+.model dm d is=1e-14 cjo=2p kf=1e-15 af=1
+v1 in 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 in a {rl}
+d1 a out dm
+r2 out 0 5k
+c2 out 0 30p
+.noise v(out) v1 dec 3 1k 100meg
+.tran 20n 4u
+.control
+set numdgt = 16
+let tries = 0
+option reltol = 1e-4
+run
+meas tran area integ i(v1)
+meas tran peak max v(out)
+print noise1.onoise_spectrum noise2.onoise_total
+let most = vecmax(v(out)) + maximum(abs(i(v1)))
+let least = vecmin(v(a)) - minimum(v(in))
+let mid = mean(v(out)) / stddev(v(out))
+let size = norm(v(out))[3] + length(v(out))
+let going = avg(v(out)) + interpolate(v(a))
+let slope = deriv(v(out)) + deriv(v(a))
+let flown = integ(i(v1))
+print most least mid size
+print v(out) going slope flown
+fourier 1meg v(out) i(v1)
+linearize v(out) i(v1)
+let even = m3avg(v(out)) + vecd(v(out))
+let spread = real(ifft(fft(v(out))))
+print even spread
+set specwindow = blackman
+fft v(out)
+print mag(v(out)) ph(v(out)) cph(v(out))
+dc v1 -1 1 0.05
+let x = v(in) + 0.0125
+let up = exp(x) + ln(abs(x)) + log(2+x) + log10(2+x) + db(2+x) + sqrt(1+x) + sqr(x) + pow(2+x,1.3) + pwr(x,0.7)
+let round = sin(x) + cos(x) + tan(x) + asin(x/2) + acos(x/2) + atan(x) + arctan(x) + atan2(x,0.3)
+let wide = sinh(x) + cosh(x) + tanh(x) + asinh(x) + acosh(2+x) + atanh(x/2)
+let steps = floor(9*x) + ceil(9*x) + nint(9*x) + int(9*x) + sgn(x) + u(x) + uramp(x) + pos(x)
+let least2 = min(x, 0.3) + max(x, -0.3) + limit(x, -0.5, 0.5) + if(x > 0, x, -x) + ternary_fcn(x, 1, 2) + pwrs(x, 0.7)
+let made = vector(41) + unitvec(41) + sortorder(x) + abs(x)
+print up round wide steps least2 made
+dc dec v1 0.01 1 3 temp list 0 60
+print i(v1)
+foreach load 300 3k 9k
+  alter r2 = $load
+  ac dec 3 100k 1g
+  let z = v(out)
+  let sum = sqrt(z) + exp(z) + ln(z) + sin(z) + cos(z) + tan(z) + asin(z) + acos(z) + atan(z) + tanh(z) + asinh(z)
+  let more = sinh(z) + cosh(z) + acosh(z) + atanh(z) + conj(z) + j(z) + cvector(13) + norm(z)
+  let lag = group_delay(z) + phase(z) + unwrap(ph(z)) + re(z) + imag(z) + mag(z) + real(z)
+  print sum more lag
+  noise v(out) v1 dec 2 1k 10meg
+  setplot previous
+  print inoise_spectrum
+end
+setseed 7
+let any = sunif(vector(6)) + sgauss(vector(6)) + rnd(9*unitvec(6)) + poisson(3*unitvec(6)) + exponential(unitvec(6))
+print any
+while tries < 6
+  let tries = tries + 1
+  op
+  let better = @r1[resistance]*v(out)*2
+  alter r1 = better
+  print better
+end
+.endc
+.end

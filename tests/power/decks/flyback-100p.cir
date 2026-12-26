@@ -1,0 +1,23 @@
+Isolated flyback 48 V to 12 V, coupling 0.98, with nothing but 100 pF between its grounds
+* The capacitor alone decides at which level the secondary side rides.
+vin in 0 48
+lp in d 60u ic=0.3
+ls sg s 3.75u
+k1 lp ls 0.98
+vg g 0 pulse(0 10 0 20n 20n 1.8u 5u)
+s1 d 0 g 0 fet
+.model fet sw(vt=5 vh=1 ron=150m roff=10meg)
+coss d 0 120p
+dc d cl fast
+ccl cl in 10n ic=70
+rcl cl in 4.7k
+.model fast d(is=1e-9 n=1.6 rs=0.2 cjo=40p tt=20n)
+rsn s sx 15
+csn sx sg 470p
+d2 s out sch
+.model sch d(is=1e-6 n=1.05 rs=15m cjo=400p vj=0.5 m=0.45)
+cout out sg 47u ic=11.8
+rload out sg 9
+cy sg 0 100p
+.tran 50n 400u uic
+.end

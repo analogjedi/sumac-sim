@@ -1,0 +1,18 @@
+BSIM4 transistors over all regions, with the values that a device reports
+.include bsim4.inc
+Vd d 0 dc 0.9 ac 0.3 90
+Vg g 0 dc 0.8 ac 1
+Vb b 0 0
+Vs s 0 0
+M1 d g s b nmos_a w=3.1u l=0.18u nf=2 as=0.9p ad=0.8p ps=4u pd=3.7u nrd=0.1 nrs=0.1 sa=0.5u sb=0.6u sd=0.4u
+M2 d g s b nmos_b w=2.3u l=0.15u nf=1 sca=2 scb=0.3 scc=0.1 sc=1u
+Bp x 0 v = -v(d)
+Bq y 0 v = -v(g)
+Bb z 0 v = -v(b)
+M3 x y s z pmos_a w=5.3u l=0.2u nf=3 m=2
+.save i(vd) i(vg) i(vb) i(vs) i(bp) i(bq) @m1[id] @m1[gm] @m1[gds] @m1[gmbs] @m1[vth] @m1[cgg] @m1[igidl] @m1[isub] @m2[vdsat] @m2[cdg] @m2[gcrg] @m3[id] @m3[cbb] @m3[qg]
+.dc Vd -0.6 1.9 0.11 Vg -0.5 1.7 0.37
+.dc Vb -1.6 0.7 0.17 Vg 0.3 1.5 0.6
+.dc temp -40 140 36
+.ac dec 4 1meg 100g
+.end

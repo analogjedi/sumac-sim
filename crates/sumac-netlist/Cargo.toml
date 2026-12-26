@@ -13,3 +13,4 @@ license.workspace = true
 sumac-num = { path = "../sumac-num" }
 sumac-expr = { path = "../sumac-expr" }
 sumac-circuit = { path = "../sumac-circuit" }
+sumac-post = { path = "../sumac-post" }

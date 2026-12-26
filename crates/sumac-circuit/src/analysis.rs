@@ -46,6 +46,9 @@ pub struct Options {
     pub rshunt: Option<f64>,
     /// A capacitance from every node of the circuit to ground.
     pub cshunt: Option<f64>,
+    /// Whether an operating point, a small-signal analysis and a transient one ask which
+    /// natural frequencies grow: 0 not at all, 1 for a limited work, 2 for whatever it takes.
+    pub stability: usize,
 }
 
 impl Default for Options {
@@ -67,6 +70,7 @@ impl Default for Options {
             seed: 1,
             rshunt: None,
             cshunt: None,
+            stability: 1,
         }
     }
 }
@@ -97,17 +101,27 @@ pub struct Sweep {
     pub step: f64,
 }
 
+/// A sweep whose values are listed: chosen ones, or so many for each factor of ten.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SweepList {
+    pub target: SweepTarget,
+    pub values: Vec<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Analysis {
     Op,
     /// The first sweep is the innermost loop.
     Dc { sweeps: Vec<Sweep> },
+    /// The same over listed values.
+    DcList { sweeps: Vec<SweepList> },
     Ac { scale: SweepScale, points: usize, start: f64, stop: f64 },
     /// Noise at the voltage `output.0 - output.1`, also referred to the
     /// independent source `input`.
     Noise { output: (NodeId, NodeId), input: DeviceId, scale: SweepScale, points: usize, start: f64, stop: f64 },
     Tran {
+        /// The step at which results are to be printed; 0 if none was given.
         step: f64,
         stop: f64,
         /// Nothing is recorded before this time.
@@ -116,4 +130,10 @@ pub enum Analysis {
         /// Skip the operating point and start from the initial conditions.
         uic: bool,
     },
+}
+
+/// The longest step of a transient analysis if nothing shorter is asked for: SPICE takes at
+/// least 50.
+pub fn longest_step(start: f64, stop: f64) -> f64 {
+    (stop - start) / 50.0
 }

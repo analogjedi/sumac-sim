@@ -4,7 +4,11 @@
 
 //! The netlists in `examples/`, run through the command as a newcomer runs them. The number that
 //! the comment at the head of each tells the reader to look for has to come out, digit for digit,
-//! and it has to agree with one that does not come from this simulator.
+//! and it has to agree with one that does not come from this simulator. Those in `examples/gf180`
+//! need the kit of that name.
+
+#[path = "../../sumac/tests/tools/mod.rs"]
+mod tools;
 
 use sumac::{raw, Plot};
 use std::path::{Path, PathBuf};
@@ -26,22 +30,37 @@ struct Example {
 impl Example {
     fn run(name: &str) -> Example {
         let deck = folder().join(name);
+        let text = std::fs::read_to_string(&deck).unwrap();
+        Example::simulate(name, &deck, text, Command::new(env!("CARGO_BIN_EXE_sumac")))
+    }
+
+    /// One of `examples/gf180`, with the transistors of one corner.
+    fn of_gf180(kit: &Path, name: &str, corner: &str) -> Example {
+        let text = std::fs::read_to_string(folder().join("gf180").join(name)).unwrap();
+        let typical = "sm141064.spice\" typical";
+        assert_eq!(text.matches(typical).count(), 1, "{name}");
+        let deck = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{corner}-{name}", std::process::id()));
+        // An installed kit has the same files, which ended in .ngspice until 2025.
+        let end = kit.extension().unwrap().to_str().unwrap();
+        let asked = text.replace(typical, &format!("sm141064.spice\" {corner}")).replace(".spice\"", &format!(".{end}\""));
+        std::fs::write(&deck, asked).unwrap();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sumac"));
+        command.env("GF180", kit.parent().unwrap());
+        let e = Example::simulate(name, &deck, text, command);
+        std::fs::remove_file(deck).unwrap();
+        e
+    }
+
+    fn simulate(name: &str, deck: &Path, text: String, mut command: Command) -> Example {
         // Tests run side by side, and two of them run the same example.
         static RUNS: AtomicU32 = AtomicU32::new(0);
         let raw = format!("{}-{}-{name}.raw", std::process::id(), RUNS.fetch_add(1, Ordering::Relaxed));
         let raw = Path::new(env!("CARGO_TARGET_TMPDIR")).join(raw);
-        let o = Command::new(env!("CARGO_BIN_EXE_sumac"))
-            .arg("run")
-            .arg(&deck)
-            .arg("--raw")
-            .arg(&raw)
-            .arg("--quiet")
-            .output()
-            .unwrap();
+        let o = command.arg("run").arg(deck).arg("--raw").arg(&raw).arg("--quiet").output().unwrap();
         let warnings = String::from_utf8(o.stderr).unwrap();
         assert_eq!(o.status.code(), Some(0), "{name}: {warnings}");
         let plots = raw::read(&raw).unwrap();
-        Example { text: std::fs::read_to_string(deck).unwrap(), warnings, plots, raw }
+        Example { text, warnings, plots, raw }
     }
 
     fn signal(&self, plot: &str, name: &str) -> &[f64] {
@@ -127,17 +146,23 @@ fn bandgap() {
     e.says("9.5 ppm/K", 1e6 * (at(40.0) - at(-40.0)) / at(40.0) / 165.0);
 }
 
+/// The mean of the last ten periods of a signal, from one time that it rises past `middle` to the
+/// next.
+fn period(e: &Example, signal: &str, middle: f64) -> f64 {
+    let (t, y) = (e.signal(TRAN, "time"), e.signal(TRAN, signal));
+    let up: Vec<f64> = (1..t.len())
+        .filter(|&k| y[k - 1] < middle && y[k] >= middle)
+        .map(|k| t[k - 1] + (t[k] - t[k - 1]) * (middle - y[k - 1]) / (y[k] - y[k - 1]))
+        .collect();
+    assert!(up.len() > 11, "{} periods", up.len());
+    (up[up.len() - 1] - up[up.len() - 11]) / 10.0
+}
+
 /// Judged by ngspice 47 at reltol 1e-5 and steps of at most 0.1 ps, whose period is 399.362 ps.
 fn ring() {
     let e = Example::run("ring.cir");
     assert_eq!(e.warnings, "");
-    let (t, a) = (e.signal(TRAN, "time"), e.signal(TRAN, "a"));
-    let up: Vec<f64> = (1..t.len())
-        .filter(|&k| a[k - 1] < 0.9 && a[k] >= 0.9)
-        .map(|k| t[k - 1] + (t[k] - t[k - 1]) * (0.9 - a[k - 1]) / (a[k] - a[k - 1]))
-        .collect();
-    assert!(up.len() > 11, "{} periods", up.len());
-    let period = (up[up.len() - 1] - up[up.len() - 11]) / 10.0;
+    let period = period(&e, "a", 0.9);
     close("the period", period, 399.362e-12, 0.4e-12);
     e.says("399.4 ps", period * 1e12);
     e.says("39.9 ps", period * 1e11);
@@ -164,20 +189,144 @@ fn buck() {
     e.says("0.576 A", swing);
 }
 
-#[test]
-fn every_example_gives_the_number_in_its_comment() {
-    let checks: [(&str, fn()); 4] = [("rc.cir", rc), ("bandgap.cir", bandgap), ("ring.cir", ring), ("buck.cir", buck)];
-    let mut found: Vec<String> = std::fs::read_dir(folder())
+/// Judged by the closed forms of an RC low-pass, whose resistor is another one in each step.
+fn sweep() {
+    let e = Example::run("sweep.cir");
+    assert_eq!(e.warnings, "");
+    let o = Command::new(env!("CARGO_BIN_EXE_sumac")).arg("run").arg(folder().join("sweep.cir")).output().unwrap();
+    let said = String::from_utf8(o.stdout).unwrap();
+    let table = said.split("measurements of all steps\n").nth(1).unwrap_or_else(|| panic!("no table of all steps: {said}"));
+    // Below its heading, until a line that has words.
+    let rows: Vec<Vec<f64>> =
+        table.lines().skip(1).map_while(|l| l.split_whitespace().map(|w| w.parse().ok()).collect()).collect();
+    let resistors = [1e3, 2e3, 5e3];
+    assert_eq!(rows.len(), 6, "{table}");
+    for (k, row) in rows.iter().enumerate() {
+        let (rx, temp) = (resistors[k % 3], [27.0, 77.0][k / 3]);
+        assert_eq!(row[..3], [k as f64 + 1.0, rx, temp], "{table}");
+        let tau = rx * (1.0 + 2e-3 * (temp - 27.0)) * 1e-9;
+        close("the corner", row[3] * 2.0 * std::f64::consts::PI * tau, 1.0, 1e-5);
+        // The curve is a line from point to point, and where it reaches 90 % that comes later than
+        // the curve does. The six steps are at most 0.71 % off.
+        close("the rise time", row[4] / (tau * 9f64.ln()), 1.0, 8e-3);
+        // Each step has its own plots, with its values in the title.
+        let title = format!("[step {} of 6: rx={rx} temp={temp}]", k + 1);
+        let plots: Vec<&str> = e.plots.iter().filter(|p| p.info.title.ends_with(&title)).map(|p| p.info.name.as_str()).collect();
+        assert_eq!(plots, ["AC Analysis", TRAN], "{title}");
+    }
+    e.says("159.155 kHz", rows[0][3] / 1e3);
+    e.says("144.686 kHz", rows[3][3] / 1e3);
+    e.says("2.213 us", rows[0][4] * 1e6);
+}
+
+/// Judged by ngspice 47 at reltol 1e-5 and the same longest step.
+fn gf180_ring(kit: &Path) {
+    for (corner, words, right) in
+        [("typical", "1.020 ns", 1.02066), ("ss", "1.242 ns", 1.24190), ("ff", "0.856 ns", 0.855754)]
+    {
+        let e = Example::of_gf180(kit, "ring.cir", corner);
+        assert_eq!(e.warnings, "");
+        let period = period(&e, "n1", 1.65) * 1e9;
+        close(&format!("the period, {corner}"), period, right, 1e-3 * right);
+        e.says(words, period);
+        if corner == "typical" {
+            e.says("46.4 ps", 1e3 * period / 22.0);
+            e.says("980 MHz", 1e3 / period);
+        }
+    }
+}
+
+/// Judged by ngspice 47, with `enable_noisy_r` set for the noise. Its unity gain comes from the
+/// same straight line between two rows.
+fn gf180_opamp(kit: &Path) {
+    let e = Example::of_gf180(kit, "opamp.cir", "typical");
+    assert_eq!(e.warnings, "");
+    let f: Vec<f64> = e.signal("AC Analysis", "frequency").chunks(2).map(|f| f[0]).collect();
+    let out: Vec<(f64, f64)> = e
+        .signal("AC Analysis", "out")
+        .chunks(2)
+        .map(|v| (v[0].hypot(v[1]), v[1].atan2(v[0]).to_degrees()))
+        .collect();
+    close("the gain", out[0].0, 44407.9, 5.0);
+    e.says("44407 at 1 Hz", out[0].0);
+    e.says("93 dB", 20.0 * out[0].0.log10());
+    let k = out.iter().position(|v| v.0 < 1.0).unwrap();
+    let part = (out[k - 1].0 - 1.0) / (out[k - 1].0 - out[k].0);
+    let unity = 1e-6 * (f[k - 1] + (f[k] - f[k - 1]) * part);
+    let phase = out[k - 1].1 + (out[k].1 - out[k - 1].1) * part;
+    close("the frequency where the gain is 1", unity, 13.1922, 1e-3);
+    close("the phase there", phase, -115.276, 0.01);
+    e.says("13.2 MHz", unity);
+    e.says("-115 degrees", phase);
+    let noise = e.signal("Noise Spectral Density Curves", "inoise_spectrum");
+    let frequency = e.signal("Noise Spectral Density Curves", "frequency");
+    let at = |f: f64| 1e9 * noise[frequency.iter().position(|&x| (x / f - 1.0).abs() < 1e-6).unwrap()];
+    close("the noise at 1 kHz", at(1e3), 246.606, 0.01);
+    close("the noise at 1 MHz", at(1e6), 17.8105, 2e-3);
+    e.says("247 nV/sqrt(Hz) at 1 kHz", at(1e3));
+    e.says("17.8 nV/sqrt(Hz) at 1 MHz", at(1e6));
+    let supply = -1e6 * e.signal("Operating Point", "i(vdd)")[0];
+    close("the supply current", supply, 131.971, 1e-2);
+    e.says("132 uA from vdd", supply);
+}
+
+/// Judged by ngspice 47 at reltol 1e-6 and steps of at most 0.2 ns.
+fn gf180_doubler(kit: &Path) {
+    let e = Example::of_gf180(kit, "doubler.cir", "typical");
+    assert_eq!(e.warnings, "");
+    let (t, out) = (e.signal(TRAN, "time"), e.signal(TRAN, "out"));
+    let first = t.iter().position(|&t| t > 19.9e-6).unwrap();
+    let (mut area, mut time) = (0.0, 0.0);
+    for k in first..t.len() {
+        area += (t[k] - t[k - 1]) * (out[k] + out[k - 1]) / 2.0;
+        time += t[k] - t[k - 1];
+    }
+    let (mean, last) = (area / time, &out[first..]);
+    let ripple = 1e3 * (highest(last) + highest(&last.iter().map(|v| -v).collect::<Vec<_>>()));
+    let given = *e.signal(TRAN, "ein").last().unwrap();
+    let got = *e.signal(TRAN, "eout").last().unwrap();
+    close("the output", mean, 5.67009, 2e-3);
+    close("the ripple", ripple, 41.51, 0.5);
+    close("the energy given", given, 6.9200, 5e-3);
+    close("the energy got", got, 6.4300, 3e-3);
+    e.says("5.67 V in the mean", mean);
+    e.says("42 mV of ripple", ripple);
+    e.says("6.92 and", given);
+    e.says("6.43 (a volt means a nanojoule)", got);
+    e.says("93 %", 100.0 * got / given);
+}
+
+/// The names of the netlists in a folder have to be those that have a check here.
+fn all_checked<F>(folder: PathBuf, checks: &[(&str, F)]) {
+    let mut found: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .map(|f| f.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.ends_with(".cir"))
         .collect();
-    let mut checked = checks.map(|(name, _)| name.to_string());
+    let mut checked: Vec<_> = checks.iter().map(|(name, _)| name.to_string()).collect();
     found.sort();
     checked.sort();
     assert_eq!(found, checked, "an example without a check here, or a check without an example");
+}
+
+#[test]
+fn every_example_gives_the_number_in_its_comment() {
+    let checks: [(&str, fn()); 5] =
+        [("rc.cir", rc), ("bandgap.cir", bandgap), ("ring.cir", ring), ("buck.cir", buck), ("sweep.cir", sweep)];
+    all_checked(folder(), &checks);
     for (_, check) in checks {
         check();
+    }
+}
+
+#[test]
+fn every_example_for_gf180_gives_the_number_in_its_comment() {
+    let checks: [(&str, fn(&Path)); 3] =
+        [("ring.cir", gf180_ring), ("opamp.cir", gf180_opamp), ("doubler.cir", gf180_doubler)];
+    all_checked(folder().join("gf180"), &checks);
+    let Some([_, kit]) = tools::gf180("every_example_for_gf180_gives_the_number_in_its_comment") else { return };
+    for (_, check) in checks {
+        check(&kit);
     }
 }
 
@@ -213,6 +362,12 @@ fn the_viewer_reads_what_the_command_writes() {
     // One of the transient and one of the AC analysis.
     let pictures = said(&[raw, "out"]);
     assert_eq!(pictures.matches("+----").count(), 2, "{pictures}");
+    // It says which step a plot is from.
+    let swept = Example::run("sweep.cir");
+    let values = said(&[swept.raw.to_str().unwrap(), "out", "5u"]);
+    assert_eq!(values.lines().count(), 6, "{values}");
+    let last = values.lines().last().unwrap();
+    assert!(last.starts_with("Transient Analysis, step 6 of 6: rx=5000 temp=77: out is 0.59"), "{last}");
     for mistake in [&[raw, "nix"][..], &[raw, "out", "1"], &["no such file"]] {
         assert_eq!(look(mistake).unwrap().status.code(), Some(1), "{mistake:?}");
     }

@@ -5,6 +5,7 @@
 # ngspice 47 ran at the same reltol and its default options otherwise. "meter" in a setting is an ammeter in
 # series, not the integrator that the manual recommends.
 # The circuits were picked because they hurt one simulator or another. The counts say nothing about yours.
+# After each WRONG of Sumac stands what is wrong. "?" there means that nobody has said yet.
 # setting                                    sumac  ngspice
 idiode: n=0.1 5V 0.01                        right  WRONG
 idiode: n=0.1 5V 0.001                       right  WRONG
@@ -451,28 +452,28 @@ relax: 40 1.00e-03                           right  WRONG
 current: n=1 5V 0.01                         right  WRONG
 current: n=1 5V 0.001                        right  WRONG
 current: n=1 5V 0.0001                       right  WRONG
-current: n=0.1 5V 0.01                       WRONG  WRONG
-current: n=0.1 5V 0.001                      WRONG  WRONG
+current: n=0.1 5V 0.01                       right  WRONG
+current: n=0.1 5V 0.001                      right  WRONG
 current: n=0.1 5V 0.0001                     right  WRONG
-current: n=0.01 5V 0.01                      WRONG  WRONG
+current: n=0.01 5V 0.01                      right  WRONG
 current: n=0.01 5V 0.001                     right  WRONG
 current: n=0.01 5V 0.0001                    right  WRONG
-current: n=1 48V 0.01                        WRONG  WRONG
-current: n=1 48V 0.001                       WRONG  WRONG
+current: n=1 48V 0.01                        right  WRONG
+current: n=1 48V 0.001                       right  WRONG
 current: n=1 48V 0.0001                      right  WRONG
-current: n=0.1 48V 0.01                      WRONG  WRONG
+current: n=0.1 48V 0.01                      right  WRONG
 current: n=0.1 48V 0.001                     right  WRONG
 current: n=0.1 48V 0.0001                    right  WRONG
-current: n=0.01 48V 0.01                     WRONG  WRONG
+current: n=0.01 48V 0.01                     right  WRONG
 current: n=0.01 48V 0.001                    right  WRONG
 current: n=0.01 48V 0.0001                   right  WRONG
-current: n=1 400V 0.01                       WRONG  WRONG
+current: n=1 400V 0.01                       right  WRONG
 current: n=1 400V 0.001                      right  WRONG
 current: n=1 400V 0.0001                     right  WRONG
-current: n=0.1 400V 0.01                     WRONG  WRONG
-current: n=0.1 400V 0.001                    WRONG  WRONG
+current: n=0.1 400V 0.01                     right  WRONG
+current: n=0.1 400V 0.001                    right  WRONG
 current: n=0.1 400V 0.0001                   right  WRONG
-current: n=0.01 400V 0.01                    WRONG  WRONG
+current: n=0.01 400V 0.01                    right  WRONG
 current: n=0.01 400V 0.001                   right  WRONG
 current: n=0.01 400V 0.0001                  right  WRONG
 zener: bv=5.1 nbv=1 0.01                     right  right
@@ -572,7 +573,7 @@ flyback: 48V n=0.1 edge 10ns 0.0001          right  WRONG
 flyback: 48V n=0.01 jump 0.001               right  WRONG
 flyback: 48V n=0.01 jump 0.0001              right  WRONG
 flyback: 48V n=0.01 edge 10ns 0.001          right  WRONG
-flyback: 48V n=0.01 edge 10ns 0.0001         right  WRONG
+flyback: 48V n=0.01 edge 10ns 0.0001         right  right
 flyback: 400V n=1 jump 0.001                 right  WRONG
 flyback: 400V n=1 jump 0.0001                right  WRONG
 flyback: 400V n=1 edge 10ns 0.001            right  WRONG
@@ -777,18 +778,18 @@ ophyst: switch in its band, control 0.6V     right  right
 ophyst: switch in its band, control 1V       right  right
 ophyst: switch in its band, control 1.4V     right  right
 ophyst: switch holding itself                right  right
-sky: switch n=1 0.01                         WRONG  WRONG
-sky: switch n=1 0.001                        WRONG  WRONG
+sky: switch n=1 0.01                         right  WRONG
+sky: switch n=1 0.001                        right  WRONG
 sky: switch n=1 0.0001                       right  WRONG
-sky: coil n=1 0.01                           WRONG  WRONG
-sky: coil n=1 0.001                          WRONG  WRONG
+sky: coil n=1 0.01                           right  WRONG
+sky: coil n=1 0.001                          right  WRONG
 sky: coil n=1 0.0001                         right  WRONG
-sky: switch n=0.01 0.01                      WRONG  WRONG
-sky: switch n=0.01 0.001                     WRONG  WRONG
-sky: switch n=0.01 0.0001                    WRONG  WRONG
+sky: switch n=0.01 0.01                      right  WRONG
+sky: switch n=0.01 0.001                     right  WRONG
+sky: switch n=0.01 0.0001                    right  WRONG
 sky: coil n=0.01 0.01                        right  WRONG
 sky: coil n=0.01 0.001                       right  WRONG
-sky: coil n=0.01 0.0001                      WRONG  WRONG
+sky: coil n=0.01 0.0001                      right  WRONG
 sky: oscillator comparison 0.01              right  WRONG
 sky: oscillator comparison 0.001             right  WRONG
 sky: oscillator comparison 0.0001            right  WRONG
@@ -876,69 +877,69 @@ sliver: pump jump 10000000 apart             right  right
 through: zener n=1 0A 0.01                   right  WRONG
 through: zener n=1 0A 0.001                  right  right
 through: zener n=1 0A 0.0001                 right  right
-through: zener n=1 0.1A 0.01                 WRONG  WRONG
+through: zener n=1 0.1A 0.01                 right  WRONG
 through: zener n=1 0.1A 0.001                right  right
 through: zener n=1 0.1A 0.0001               right  right
-through: zener n=1 1A 0.01                   WRONG  WRONG
-through: zener n=1 1A 0.001                  WRONG  right
+through: zener n=1 1A 0.01                   right  WRONG
+through: zener n=1 1A 0.001                  right  right
 through: zener n=1 1A 0.0001                 right  right
-through: zener n=1 10A 0.01                  WRONG  WRONG
-through: zener n=1 10A 0.001                 WRONG  right
+through: zener n=1 10A 0.01                  right  WRONG
+through: zener n=1 10A 0.001                 right  right
 through: zener n=1 10A 0.0001                right  right
 through: rail n=1 0A 0.01                    right  WRONG
 through: rail n=1 0A 0.001                   right  right
 through: rail n=1 0A 0.0001                  right  right
-through: rail n=1 0.1A 0.01                  WRONG  WRONG
+through: rail n=1 0.1A 0.01                  right  WRONG
 through: rail n=1 0.1A 0.001                 right  right
 through: rail n=1 0.1A 0.0001                right  right
-through: rail n=1 1A 0.01                    WRONG  WRONG
-through: rail n=1 1A 0.001                   WRONG  right
+through: rail n=1 1A 0.01                    right  WRONG
+through: rail n=1 1A 0.001                   right  right
 through: rail n=1 1A 0.0001                  right  right
-through: rail n=1 10A 0.01                   WRONG  WRONG
-through: rail n=1 10A 0.001                  WRONG  right
+through: rail n=1 10A 0.01                   right  WRONG
+through: rail n=1 10A 0.001                  right  right
 through: rail n=1 10A 0.0001                 right  right
 through: rail n=0.01 0A 0.01                 right  WRONG
 through: rail n=0.01 0A 0.001                right  WRONG
 through: rail n=0.01 0A 0.0001               right  WRONG
-through: rail n=0.01 0.1A 0.01               WRONG  WRONG
-through: rail n=0.01 0.1A 0.001              WRONG  WRONG
+through: rail n=0.01 0.1A 0.01               right  WRONG
+through: rail n=0.01 0.1A 0.001              right  WRONG
 through: rail n=0.01 0.1A 0.0001             right  WRONG
-through: rail n=0.01 1A 0.01                 WRONG  WRONG
-through: rail n=0.01 1A 0.001                WRONG  WRONG
-through: rail n=0.01 1A 0.0001               WRONG  WRONG
-through: rail n=0.01 10A 0.01                WRONG  WRONG
-through: rail n=0.01 10A 0.001               WRONG  WRONG
-through: rail n=0.01 10A 0.0001              WRONG  WRONG
+through: rail n=0.01 1A 0.01                 right  WRONG
+through: rail n=0.01 1A 0.001                right  WRONG
+through: rail n=0.01 1A 0.0001               right  WRONG
+through: rail n=0.01 10A 0.01                right  WRONG
+through: rail n=0.01 10A 0.001               right  WRONG
+through: rail n=0.01 10A 0.0001              right  WRONG
 held: sine trap 0.01                         right  right
 held: sine trap 0.001                        right  WRONG
 held: sine trap 0.0001                       right  WRONG
 held: sine trap 1e-05                        right  WRONG
 held: sine trap 1e-06                        right  WRONG
 held: sine gear 0.01                         right  right
-held: sine gear 0.001                        WRONG  WRONG
-held: sine gear 0.0001                       WRONG  WRONG
-held: sine gear 1e-05                        WRONG  WRONG
-held: sine gear 1e-06                        WRONG  WRONG
+held: sine gear 0.001                        WRONG  WRONG   gear does not draw its steps: current 20.7 reltol off
+held: sine gear 0.0001                       WRONG  WRONG   gear does not draw its steps: current 23.3 reltol off
+held: sine gear 1e-05                        WRONG  WRONG   gear does not draw its steps: current 23.8 reltol off
+held: sine gear 1e-06                        WRONG  WRONG   gear does not draw its steps: current 32.8 reltol off
 held: sine trbdf2 0.01                       right  right
 held: sine trbdf2 0.001                      right  WRONG
 held: sine trbdf2 0.0001                     right  WRONG
-held: sine trbdf2 1e-05                      WRONG  WRONG
-held: sine trbdf2 1e-06                      WRONG  WRONG
+held: sine trbdf2 1e-05                      WRONG  WRONG   trbdf2 does not draw its steps: current 29.2 reltol off
+held: sine trbdf2 1e-06                      WRONG  WRONG   trbdf2 does not draw its steps: current 93.7 reltol off
 held: edges trap 0.01                        right  right
-held: edges trap 0.001                       WRONG  WRONG
-held: edges trap 0.0001                      WRONG  WRONG
-held: edges trap 1e-05                       WRONG  WRONG
-held: edges trap 1e-06                       WRONG  WRONG
+held: edges trap 0.001                       right  WRONG
+held: edges trap 0.0001                      right  WRONG
+held: edges trap 1e-05                       right  WRONG
+held: edges trap 1e-06                       right  WRONG
 held: edges gear 0.01                        right  right
-held: edges gear 0.001                       WRONG  WRONG
-held: edges gear 0.0001                      WRONG  WRONG
-held: edges gear 1e-05                       WRONG  WRONG
-held: edges gear 1e-06                       WRONG  WRONG
+held: edges gear 0.001                       WRONG  WRONG   gear does not draw its steps: charge 49.8 tolerances off
+held: edges gear 0.0001                      WRONG  WRONG   gear does not draw its steps: charge 251 tolerances off
+held: edges gear 1e-05                       WRONG  WRONG   gear does not draw its steps: charge 176 tolerances off
+held: edges gear 1e-06                       WRONG  WRONG   gear does not draw its steps: current 30.7 reltol off, charge 300 tolerances off
 held: edges trbdf2 0.01                      right  right
-held: edges trbdf2 0.001                     WRONG  WRONG
-held: edges trbdf2 0.0001                    WRONG  WRONG
-held: edges trbdf2 1e-05                     WRONG  WRONG
-held: edges trbdf2 1e-06                     WRONG  WRONG
+held: edges trbdf2 0.001                     WRONG  WRONG   trbdf2 does not draw its steps: charge 48.7 tolerances off
+held: edges trbdf2 0.0001                    WRONG  WRONG   trbdf2 does not draw its steps: charge 247 tolerances off
+held: edges trbdf2 1e-05                     WRONG  WRONG   trbdf2 does not draw its steps: charge 170 tolerances off
+held: edges trbdf2 1e-06                     WRONG  WRONG   trbdf2 does not draw its steps: charge 294 tolerances off
 ammeter: steady 0A 0.01                      right  right
 ammeter: steady 0A 0.001                     right  right
 ammeter: steady 0A 0.0001                    right  right
@@ -1083,42 +1084,42 @@ coils: L2=10mH roff=1e+09 0.01               right  WRONG
 coils: L2=10mH roff=1e+09 0.001              right  WRONG
 coils: L2=10mH roff=1e+09 0.0001             right  WRONG
 coils: L2=10mH roff=1e+09 1e-05              right  WRONG
-caploop: C2=0.1nF 0.01                       WRONG  right
-caploop: C2=0.1nF 0.001                      WRONG  right
-caploop: C2=0.1nF 0.0001                     WRONG  WRONG
-caploop: C2=0.1nF meter 0.01                 WRONG  right
-caploop: C2=0.1nF meter 0.001                WRONG  right
-caploop: C2=0.1nF meter 0.0001               WRONG  WRONG
-caploop: C2=0.1nF C0 0.01                    WRONG  right
-caploop: C2=0.1nF C0 0.001                   WRONG  right
-caploop: C2=0.1nF C0 0.0001                  WRONG  WRONG
-caploop: C2=0.1nF C0 meter 0.01              WRONG  right
-caploop: C2=0.1nF C0 meter 0.001             WRONG  right
-caploop: C2=0.1nF C0 meter 0.0001            WRONG  WRONG
-caploop: C2=1nF 0.01                         WRONG  right
-caploop: C2=1nF 0.001                        WRONG  right
-caploop: C2=1nF 0.0001                       WRONG  WRONG
-caploop: C2=1nF meter 0.01                   WRONG  right
-caploop: C2=1nF meter 0.001                  WRONG  right
-caploop: C2=1nF meter 0.0001                 WRONG  WRONG
-caploop: C2=1nF C0 0.01                      WRONG  right
-caploop: C2=1nF C0 0.001                     WRONG  right
-caploop: C2=1nF C0 0.0001                    WRONG  WRONG
-caploop: C2=1nF C0 meter 0.01                WRONG  right
-caploop: C2=1nF C0 meter 0.001               WRONG  right
-caploop: C2=1nF C0 meter 0.0001              WRONG  WRONG
-caploop: C2=10nF 0.01                        WRONG  right
-caploop: C2=10nF 0.001                       WRONG  right
-caploop: C2=10nF 0.0001                      WRONG  WRONG
-caploop: C2=10nF meter 0.01                  WRONG  right
-caploop: C2=10nF meter 0.001                 WRONG  right
-caploop: C2=10nF meter 0.0001                WRONG  WRONG
-caploop: C2=10nF C0 0.01                     WRONG  right
-caploop: C2=10nF C0 0.001                    WRONG  right
-caploop: C2=10nF C0 0.0001                   WRONG  WRONG
-caploop: C2=10nF C0 meter 0.01               WRONG  right
-caploop: C2=10nF C0 meter 0.001              WRONG  right
-caploop: C2=10nF C0 meter 0.0001             WRONG  WRONG
+caploop: C2=0.1nF 0.01                       right  right
+caploop: C2=0.1nF 0.001                      right  right
+caploop: C2=0.1nF 0.0001                     right  WRONG
+caploop: C2=0.1nF meter 0.01                 right  right
+caploop: C2=0.1nF meter 0.001                right  right
+caploop: C2=0.1nF meter 0.0001               right  WRONG
+caploop: C2=0.1nF C0 0.01                    right  right
+caploop: C2=0.1nF C0 0.001                   right  right
+caploop: C2=0.1nF C0 0.0001                  right  WRONG
+caploop: C2=0.1nF C0 meter 0.01              right  right
+caploop: C2=0.1nF C0 meter 0.001             right  right
+caploop: C2=0.1nF C0 meter 0.0001            right  WRONG
+caploop: C2=1nF 0.01                         right  right
+caploop: C2=1nF 0.001                        right  right
+caploop: C2=1nF 0.0001                       right  WRONG
+caploop: C2=1nF meter 0.01                   right  right
+caploop: C2=1nF meter 0.001                  right  right
+caploop: C2=1nF meter 0.0001                 right  WRONG
+caploop: C2=1nF C0 0.01                      right  right
+caploop: C2=1nF C0 0.001                     right  right
+caploop: C2=1nF C0 0.0001                    right  WRONG
+caploop: C2=1nF C0 meter 0.01                right  right
+caploop: C2=1nF C0 meter 0.001               right  right
+caploop: C2=1nF C0 meter 0.0001              right  WRONG
+caploop: C2=10nF 0.01                        right  right
+caploop: C2=10nF 0.001                       right  right
+caploop: C2=10nF 0.0001                      right  WRONG
+caploop: C2=10nF meter 0.01                  right  right
+caploop: C2=10nF meter 0.001                 right  right
+caploop: C2=10nF meter 0.0001                right  WRONG
+caploop: C2=10nF C0 0.01                     right  right
+caploop: C2=10nF C0 0.001                    right  right
+caploop: C2=10nF C0 0.0001                   right  WRONG
+caploop: C2=10nF C0 meter 0.01               right  right
+caploop: C2=10nF C0 meter 0.001              right  right
+caploop: C2=10nF C0 meter 0.0001             right  WRONG
 uicfight: C across V 0.01                    right  WRONG
 uicfight: C across V 0.001                   right  WRONG
 uicfight: C across V 0.0001                  right  WRONG
@@ -1147,42 +1148,42 @@ uicfight: C across sine 0.01                 right  WRONG
 uicfight: C across sine 0.001                right  WRONG
 uicfight: C across sine 0.0001               right  WRONG
 uicfight: C across sine 1e-05                right  WRONG
-pump: n=1 C2=10nF jump 0.01                  WRONG  right
-pump: n=1 C2=10nF jump 0.001                 WRONG  WRONG
-pump: n=1 C2=10nF jump 0.0001                WRONG  WRONG
+pump: n=1 C2=10nF jump 0.01                  right  right
+pump: n=1 C2=10nF jump 0.001                 right  WRONG
+pump: n=1 C2=10nF jump 0.0001                right  WRONG
 pump: n=1 C2=10nF edge 10ns 0.01             right  right
-pump: n=1 C2=10nF edge 10ns 0.001            WRONG  WRONG
+pump: n=1 C2=10nF edge 10ns 0.001            right  WRONG
 pump: n=1 C2=10nF edge 10ns 0.0001           right  WRONG
 pump: n=1 C2=1nF jump 0.01                   right  right
-pump: n=1 C2=1nF jump 0.001                  WRONG  WRONG
-pump: n=1 C2=1nF jump 0.0001                 WRONG  WRONG
+pump: n=1 C2=1nF jump 0.001                  right  WRONG
+pump: n=1 C2=1nF jump 0.0001                 right  WRONG
 pump: n=1 C2=1nF edge 10ns 0.01              right  right
-pump: n=1 C2=1nF edge 10ns 0.001             WRONG  WRONG
-pump: n=1 C2=1nF edge 10ns 0.0001            WRONG  WRONG
-pump: n=0.1 C2=10nF jump 0.01                WRONG  WRONG
-pump: n=0.1 C2=10nF jump 0.001               WRONG  WRONG
-pump: n=0.1 C2=10nF jump 0.0001              WRONG  WRONG
-pump: n=0.1 C2=10nF edge 10ns 0.01           WRONG  WRONG
-pump: n=0.1 C2=10nF edge 10ns 0.001          WRONG  WRONG
-pump: n=0.1 C2=10nF edge 10ns 0.0001         WRONG  WRONG
-pump: n=0.1 C2=1nF jump 0.01                 WRONG  WRONG
-pump: n=0.1 C2=1nF jump 0.001                WRONG  WRONG
-pump: n=0.1 C2=1nF jump 0.0001               WRONG  WRONG
-pump: n=0.1 C2=1nF edge 10ns 0.01            WRONG  WRONG
-pump: n=0.1 C2=1nF edge 10ns 0.001           WRONG  WRONG
-pump: n=0.1 C2=1nF edge 10ns 0.0001          WRONG  WRONG
-pump: n=0.01 C2=10nF jump 0.01               WRONG  right
-pump: n=0.01 C2=10nF jump 0.001              WRONG  WRONG
-pump: n=0.01 C2=10nF jump 0.0001             WRONG  WRONG
-pump: n=0.01 C2=10nF edge 10ns 0.01          WRONG  right
-pump: n=0.01 C2=10nF edge 10ns 0.001         WRONG  WRONG
-pump: n=0.01 C2=10nF edge 10ns 0.0001        WRONG  WRONG
-pump: n=0.01 C2=1nF jump 0.01                WRONG  right
-pump: n=0.01 C2=1nF jump 0.001               WRONG  WRONG
-pump: n=0.01 C2=1nF jump 0.0001              WRONG  WRONG
-pump: n=0.01 C2=1nF edge 10ns 0.01           WRONG  right
-pump: n=0.01 C2=1nF edge 10ns 0.001          WRONG  WRONG
-pump: n=0.01 C2=1nF edge 10ns 0.0001         WRONG  WRONG
+pump: n=1 C2=1nF edge 10ns 0.001             right  WRONG
+pump: n=1 C2=1nF edge 10ns 0.0001            right  WRONG
+pump: n=0.1 C2=10nF jump 0.01                right  WRONG
+pump: n=0.1 C2=10nF jump 0.001               right  WRONG
+pump: n=0.1 C2=10nF jump 0.0001              right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.01           right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.001          right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.0001         right  WRONG
+pump: n=0.1 C2=1nF jump 0.01                 right  WRONG
+pump: n=0.1 C2=1nF jump 0.001                right  WRONG
+pump: n=0.1 C2=1nF jump 0.0001               right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.01            right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.001           right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.0001          right  WRONG
+pump: n=0.01 C2=10nF jump 0.01               right  right
+pump: n=0.01 C2=10nF jump 0.001              right  WRONG
+pump: n=0.01 C2=10nF jump 0.0001             right  WRONG
+pump: n=0.01 C2=10nF edge 10ns 0.01          right  right
+pump: n=0.01 C2=10nF edge 10ns 0.001         right  WRONG
+pump: n=0.01 C2=10nF edge 10ns 0.0001        right  WRONG
+pump: n=0.01 C2=1nF jump 0.01                right  right
+pump: n=0.01 C2=1nF jump 0.001               right  WRONG
+pump: n=0.01 C2=1nF jump 0.0001              right  WRONG
+pump: n=0.01 C2=1nF edge 10ns 0.01           right  right
+pump: n=0.01 C2=1nF edge 10ns 0.001          right  WRONG
+pump: n=0.01 C2=1nF edge 10ns 0.0001         right  WRONG
 hbuck: ripple 2V n=1 T/50 0.001              right  WRONG
 hbuck: ripple 2V n=1 T/50 0.0001             right  WRONG
 hbuck: ripple 2V n=1 T/5 0.001               right  WRONG
@@ -1267,10 +1268,10 @@ floor: at 1e-06s 3 instants 0.001            right  right
 floor: at 1e-06s 3 instants 0.0001           right  right
 floor: at 1e-06s 10 instants 0.001           right  right
 floor: at 1e-06s 10 instants 0.0001          right  right
-floor: at 1e-06s 1000 instants 0.001         WRONG  WRONG
-floor: at 1e-06s 1000 instants 0.0001        WRONG  WRONG
-floor: at 1e-06s 1e+06 instants 0.001        WRONG  WRONG
-floor: at 1e-06s 1e+06 instants 0.0001       WRONG  WRONG
+floor: at 1e-06s 1000 instants 0.001         right  WRONG
+floor: at 1e-06s 1000 instants 0.0001        right  WRONG
+floor: at 1e-06s 1e+06 instants 0.001        right  WRONG
+floor: at 1e-06s 1e+06 instants 0.0001       right  WRONG
 floor: at 1e-06s 1e+09 instants 0.001        right  WRONG
 floor: at 1e-06s 1e+09 instants 0.0001       right  WRONG
 floor: at 0.001s 0 instants 0.001            right  right
@@ -1279,16 +1280,16 @@ floor: at 0.001s 0.3 instants 0.001          right  right
 floor: at 0.001s 0.3 instants 0.0001         right  right
 floor: at 0.001s 0.9 instants 0.001          right  right
 floor: at 0.001s 0.9 instants 0.0001         right  right
-floor: at 0.001s 1.1 instants 0.001          WRONG  WRONG
-floor: at 0.001s 1.1 instants 0.0001         WRONG  WRONG
-floor: at 0.001s 3 instants 0.001            WRONG  WRONG
-floor: at 0.001s 3 instants 0.0001           WRONG  WRONG
-floor: at 0.001s 10 instants 0.001           WRONG  WRONG
-floor: at 0.001s 10 instants 0.0001          WRONG  WRONG
-floor: at 0.001s 1000 instants 0.001         WRONG  WRONG
-floor: at 0.001s 1000 instants 0.0001        WRONG  WRONG
-floor: at 0.001s 1e+06 instants 0.001        WRONG  WRONG
-floor: at 0.001s 1e+06 instants 0.0001       WRONG  WRONG
+floor: at 0.001s 1.1 instants 0.001          WRONG  WRONG   the window between the two events comes out as 5.4 resolutions of the time instead of 1.1
+floor: at 0.001s 1.1 instants 0.0001         WRONG  WRONG   the window between the two events comes out as 5.4 resolutions of the time instead of 1.1
+floor: at 0.001s 3 instants 0.001            right  WRONG
+floor: at 0.001s 3 instants 0.0001           right  WRONG
+floor: at 0.001s 10 instants 0.001           right  WRONG
+floor: at 0.001s 10 instants 0.0001          right  WRONG
+floor: at 0.001s 1000 instants 0.001         right  WRONG
+floor: at 0.001s 1000 instants 0.0001        right  WRONG
+floor: at 0.001s 1e+06 instants 0.001        right  WRONG
+floor: at 0.001s 1e+06 instants 0.0001       right  WRONG
 floor: at 0.001s 1e+09 instants 0.001        right  WRONG
 floor: at 0.001s 1e+09 instants 0.0001       right  WRONG
 skylatch: d=0.1V no C 0.01                   right  right
@@ -1299,22 +1300,22 @@ skylatch: d=0.1V 10fF 0.001                  right  right
 skylatch: d=0.1V 10fF 0.0001                 right  WRONG
 skylatch: d=0.001V no C 0.01                 right  right
 skylatch: d=0.001V no C 0.001                right  WRONG
-skylatch: d=0.001V no C 0.0001               WRONG  WRONG
+skylatch: d=0.001V no C 0.0001               right  WRONG
 skylatch: d=0.001V 10fF 0.01                 right  right
 skylatch: d=0.001V 10fF 0.001                right  right
-skylatch: d=0.001V 10fF 0.0001               WRONG  WRONG
+skylatch: d=0.001V 10fF 0.0001               right  WRONG
 skylatch: d=1e-05V no C 0.01                 right  right
-skylatch: d=1e-05V no C 0.001                WRONG  WRONG
-skylatch: d=1e-05V no C 0.0001               WRONG  WRONG
+skylatch: d=1e-05V no C 0.001                right  WRONG
+skylatch: d=1e-05V no C 0.0001               right  WRONG
 skylatch: d=1e-05V 10fF 0.01                 right  right
 skylatch: d=1e-05V 10fF 0.001                right  right
-skylatch: d=1e-05V 10fF 0.0001               WRONG  WRONG
+skylatch: d=1e-05V 10fF 0.0001               right  WRONG
 skylatch: d=1e-07V no C 0.01                 right  right
-skylatch: d=1e-07V no C 0.001                WRONG  WRONG
-skylatch: d=1e-07V no C 0.0001               WRONG  WRONG
+skylatch: d=1e-07V no C 0.001                right  WRONG
+skylatch: d=1e-07V no C 0.0001               right  WRONG
 skylatch: d=1e-07V 10fF 0.01                 right  right
 skylatch: d=1e-07V 10fF 0.001                right  right
-skylatch: d=1e-07V 10fF 0.0001               WRONG  WRONG
+skylatch: d=1e-07V 10fF 0.0001               right  WRONG
 tgate: w=1um to 0.9V 0.01                    right  right
 tgate: w=1um to 0.9V 0.001                   right  WRONG
 tgate: w=1um to 0.9V 0.0001                  right  WRONG
@@ -1322,8 +1323,8 @@ tgate: w=1um to 1.8V 0.01                    right  right
 tgate: w=1um to 1.8V 0.001                   right  WRONG
 tgate: w=1um to 1.8V 0.0001                  right  WRONG
 tgate: w=1um together 0.01                   right  WRONG
-tgate: w=1um together 0.001                  WRONG  WRONG
-tgate: w=1um together 0.0001                 WRONG  WRONG
+tgate: w=1um together 0.001                  right  WRONG
+tgate: w=1um together 0.0001                 right  WRONG
 tgate: w=10um to 0.9V 0.01                   right  right
 tgate: w=10um to 0.9V 0.001                  right  right
 tgate: w=10um to 0.9V 0.0001                 right  right
@@ -1331,56 +1332,56 @@ tgate: w=10um to 1.8V 0.01                   right  right
 tgate: w=10um to 1.8V 0.001                  right  right
 tgate: w=10um to 1.8V 0.0001                 right  right
 tgate: w=10um together 0.01                  right  WRONG
-tgate: w=10um together 0.001                 WRONG  WRONG
-tgate: w=10um together 0.0001                WRONG  WRONG
-unseen: 1uV 1uF 2ps 0.01                     WRONG  right
-unseen: 1uV 1uF 2ps 0.001                    WRONG  WRONG
-unseen: 1uV 1uF 2ps 0.0001                   WRONG  WRONG
-unseen: 1uV 1uF 2ps 1e-05                    WRONG  WRONG
+tgate: w=10um together 0.001                 right  WRONG
+tgate: w=10um together 0.0001                right  WRONG
+unseen: 1uV 1uF 2ps 0.01                     right  right
+unseen: 1uV 1uF 2ps 0.001                    right  WRONG
+unseen: 1uV 1uF 2ps 0.0001                   right  WRONG
+unseen: 1uV 1uF 2ps 1e-05                    right  WRONG
 unseen: 1uV 1uF 20ps 0.01                    right  WRONG
-unseen: 1uV 1uF 20ps 0.001                   WRONG  WRONG
-unseen: 1uV 1uF 20ps 0.0001                  WRONG  WRONG
-unseen: 1uV 1uF 20ps 1e-05                   WRONG  WRONG
+unseen: 1uV 1uF 20ps 0.001                   right  WRONG
+unseen: 1uV 1uF 20ps 0.0001                  right  WRONG
+unseen: 1uV 1uF 20ps 1e-05                   right  WRONG
 unseen: 1uV 1uF 200ps 0.01                   right  right
-unseen: 1uV 1uF 200ps 0.001                  WRONG  WRONG
-unseen: 1uV 1uF 200ps 0.0001                 WRONG  WRONG
-unseen: 1uV 1uF 200ps 1e-05                  WRONG  WRONG
-unseen: 10uV 0.1uF 2ps 0.01                  WRONG  right
-unseen: 10uV 0.1uF 2ps 0.001                 WRONG  WRONG
-unseen: 10uV 0.1uF 2ps 0.0001                WRONG  WRONG
-unseen: 10uV 0.1uF 2ps 1e-05                 WRONG  WRONG
-unseen: 10uV 0.1uF 20ps 0.01                 WRONG  WRONG
-unseen: 10uV 0.1uF 20ps 0.001                WRONG  WRONG
-unseen: 10uV 0.1uF 20ps 0.0001               WRONG  WRONG
-unseen: 10uV 0.1uF 20ps 1e-05                WRONG  WRONG
+unseen: 1uV 1uF 200ps 0.001                  right  WRONG
+unseen: 1uV 1uF 200ps 0.0001                 right  WRONG
+unseen: 1uV 1uF 200ps 1e-05                  right  WRONG
+unseen: 10uV 0.1uF 2ps 0.01                  right  right
+unseen: 10uV 0.1uF 2ps 0.001                 right  WRONG
+unseen: 10uV 0.1uF 2ps 0.0001                right  WRONG
+unseen: 10uV 0.1uF 2ps 1e-05                 right  WRONG
+unseen: 10uV 0.1uF 20ps 0.01                 right  WRONG
+unseen: 10uV 0.1uF 20ps 0.001                right  WRONG
+unseen: 10uV 0.1uF 20ps 0.0001               right  WRONG
+unseen: 10uV 0.1uF 20ps 1e-05                right  WRONG
 unseen: 10uV 0.1uF 200ps 0.01                right  right
-unseen: 10uV 0.1uF 200ps 0.001               WRONG  WRONG
-unseen: 10uV 0.1uF 200ps 0.0001              WRONG  WRONG
-unseen: 10uV 0.1uF 200ps 1e-05               WRONG  WRONG
-wavestart: 1000MHz 10n direct 0.01           WRONG  WRONG
-wavestart: 1000MHz 10n direct 0.001          WRONG  WRONG
-wavestart: 1000MHz 10n direct 0.0001         WRONG  WRONG
-wavestart: 1000MHz 10n tap 0.01              WRONG  WRONG
-wavestart: 1000MHz 10n tap 0.001             WRONG  WRONG
-wavestart: 1000MHz 10n tap 0.0001            WRONG  WRONG
-wavestart: 1000MHz 20n direct 0.01           WRONG  WRONG
-wavestart: 1000MHz 20n direct 0.001          WRONG  WRONG
-wavestart: 1000MHz 20n direct 0.0001         WRONG  WRONG
-wavestart: 1000MHz 20n tap 0.01              WRONG  WRONG
-wavestart: 1000MHz 20n tap 0.001             WRONG  WRONG
-wavestart: 1000MHz 20n tap 0.0001            WRONG  WRONG
-wavestart: 1000MHz 100n direct 0.01          WRONG  WRONG
-wavestart: 1000MHz 100n direct 0.001         WRONG  WRONG
-wavestart: 1000MHz 100n direct 0.0001        WRONG  WRONG
-wavestart: 1000MHz 100n tap 0.01             WRONG  WRONG
-wavestart: 1000MHz 100n tap 0.001            WRONG  WRONG
-wavestart: 1000MHz 100n tap 0.0001           WRONG  WRONG
-wavestart: 1000MHz 1u direct 0.01            WRONG  WRONG
-wavestart: 1000MHz 1u direct 0.001           WRONG  WRONG
-wavestart: 1000MHz 1u direct 0.0001          WRONG  WRONG
-wavestart: 1000MHz 1u tap 0.01               WRONG  WRONG
-wavestart: 1000MHz 1u tap 0.001              WRONG  WRONG
-wavestart: 1000MHz 1u tap 0.0001             WRONG  WRONG
+unseen: 10uV 0.1uF 200ps 0.001               right  WRONG
+unseen: 10uV 0.1uF 200ps 0.0001              right  WRONG
+unseen: 10uV 0.1uF 200ps 1e-05               right  WRONG
+wavestart: 1000MHz 10n direct 0.01           right  WRONG
+wavestart: 1000MHz 10n direct 0.001          right  WRONG
+wavestart: 1000MHz 10n direct 0.0001         right  WRONG
+wavestart: 1000MHz 10n tap 0.01              right  WRONG
+wavestart: 1000MHz 10n tap 0.001             right  WRONG
+wavestart: 1000MHz 10n tap 0.0001            right  WRONG
+wavestart: 1000MHz 20n direct 0.01           right  WRONG
+wavestart: 1000MHz 20n direct 0.001          right  WRONG
+wavestart: 1000MHz 20n direct 0.0001         right  WRONG
+wavestart: 1000MHz 20n tap 0.01              right  WRONG
+wavestart: 1000MHz 20n tap 0.001             right  WRONG
+wavestart: 1000MHz 20n tap 0.0001            right  WRONG
+wavestart: 1000MHz 100n direct 0.01          right  WRONG
+wavestart: 1000MHz 100n direct 0.001         right  WRONG
+wavestart: 1000MHz 100n direct 0.0001        right  WRONG
+wavestart: 1000MHz 100n tap 0.01             right  WRONG
+wavestart: 1000MHz 100n tap 0.001            right  WRONG
+wavestart: 1000MHz 100n tap 0.0001           right  WRONG
+wavestart: 1000MHz 1u direct 0.01            right  WRONG
+wavestart: 1000MHz 1u direct 0.001           right  WRONG
+wavestart: 1000MHz 1u direct 0.0001          right  WRONG
+wavestart: 1000MHz 1u tap 0.01               right  WRONG
+wavestart: 1000MHz 1u tap 0.001              right  WRONG
+wavestart: 1000MHz 1u tap 0.0001             right  WRONG
 wavestart: 100MHz 10n direct 0.01            right  WRONG
 wavestart: 100MHz 10n direct 0.001           right  WRONG
 wavestart: 100MHz 10n direct 0.0001          right  WRONG
@@ -1399,86 +1400,86 @@ wavestart: 100MHz 100n direct 0.0001         right  WRONG
 wavestart: 100MHz 100n tap 0.01              right  WRONG
 wavestart: 100MHz 100n tap 0.001             right  WRONG
 wavestart: 100MHz 100n tap 0.0001            right  WRONG
-wavestart: 100MHz 1u direct 0.01             WRONG  WRONG
-wavestart: 100MHz 1u direct 0.001            WRONG  WRONG
+wavestart: 100MHz 1u direct 0.01             right  WRONG
+wavestart: 100MHz 1u direct 0.001            right  WRONG
 wavestart: 100MHz 1u direct 0.0001           right  WRONG
-wavestart: 100MHz 1u tap 0.01                WRONG  WRONG
-wavestart: 100MHz 1u tap 0.001               WRONG  WRONG
+wavestart: 100MHz 1u tap 0.01                right  WRONG
+wavestart: 100MHz 1u tap 0.001               right  WRONG
 wavestart: 100MHz 1u tap 0.0001              right  WRONG
-observed: zener meter 1A 0.001               WRONG  WRONG
-observed: zener meter 10A 0.01               WRONG  WRONG
-observed: zener meter 10A 0.001              WRONG  WRONG
+observed: zener meter 1A 0.001               right  WRONG
+observed: zener meter 10A 0.01               right  WRONG
+observed: zener meter 10A 0.001              right  WRONG
 observed: zener meter 10A 0.0001             right  right
-observed: zener leak 1A 0.001                WRONG  WRONG
-observed: zener leak 10A 0.01                WRONG  WRONG
-observed: zener leak 10A 0.001               WRONG  WRONG
+observed: zener leak 1A 0.001                right  WRONG
+observed: zener leak 10A 0.01                right  WRONG
+observed: zener leak 10A 0.001               right  WRONG
 observed: zener leak 10A 0.0001              right  right
-observed: loaded rail 1A 0.001               WRONG  WRONG
-observed: loaded rail 10A 0.01               WRONG  WRONG
-observed: loaded rail 10A 0.001              WRONG  WRONG
+observed: loaded rail 1A 0.001               right  WRONG
+observed: loaded rail 10A 0.01               right  WRONG
+observed: loaded rail 10A 0.001              right  WRONG
 observed: loaded rail 10A 0.0001             right  right
-observed: loaded rail meter 1A 0.001         WRONG  WRONG
-observed: loaded rail meter 10A 0.01         WRONG  WRONG
-observed: loaded rail meter 10A 0.001        WRONG  WRONG
+observed: loaded rail meter 1A 0.001         right  WRONG
+observed: loaded rail meter 10A 0.01         right  WRONG
+observed: loaded rail meter 10A 0.001        right  WRONG
 observed: loaded rail meter 10A 0.0001       right  right
-observed: loaded rail leak 1A 0.001          WRONG  WRONG
-observed: loaded rail leak 10A 0.01          WRONG  WRONG
-observed: loaded rail leak 10A 0.001         WRONG  WRONG
+observed: loaded rail leak 1A 0.001          right  WRONG
+observed: loaded rail leak 10A 0.01          right  WRONG
+observed: loaded rail leak 10A 0.001         right  WRONG
 observed: loaded rail leak 10A 0.0001        right  right
-offset: n=1 beside 1A 0.01                   WRONG  right
-offset: n=1 beside 1A 0.001                  WRONG  right
-offset: n=1 inside 0.1A 0.01                 WRONG  WRONG
-offset: n=1 inside 0.1A 0.001                WRONG  right
-offset: n=1 inside 1A 0.01                   WRONG  WRONG
-offset: n=1 inside 1A 0.001                  WRONG  WRONG
-offset: n=1 inside 10A 0.01                  WRONG  WRONG
-offset: n=1 inside 10A 0.001                 WRONG  WRONG
-offset: n=0.01 beside 1A 0.01                WRONG  right
-offset: n=0.01 beside 1A 0.001               WRONG  right
-offset: n=0.01 inside 0.1A 0.01              WRONG  WRONG
-offset: n=0.01 inside 0.1A 0.001             WRONG  WRONG
-offset: n=0.01 inside 1A 0.01                WRONG  WRONG
-offset: n=0.01 inside 1A 0.001               WRONG  WRONG
-offset: n=0.01 inside 10A 0.01               WRONG  WRONG
-offset: n=0.01 inside 10A 0.001              WRONG  WRONG
-stale: 48V n=0.1 0.1A 0.001                  WRONG  right
+offset: n=1 beside 1A 0.01                   right  right
+offset: n=1 beside 1A 0.001                  right  right
+offset: n=1 inside 0.1A 0.01                 right  WRONG
+offset: n=1 inside 0.1A 0.001                WRONG  right   one row, 1 ps after the clamp has let go, is 8.01 V off where 8.00 V are allowed
+offset: n=1 inside 1A 0.01                   right  WRONG
+offset: n=1 inside 1A 0.001                  right  WRONG
+offset: n=1 inside 10A 0.01                  right  WRONG
+offset: n=1 inside 10A 0.001                 right  WRONG
+offset: n=0.01 beside 1A 0.01                right  right
+offset: n=0.01 beside 1A 0.001               right  right
+offset: n=0.01 inside 0.1A 0.01              right  WRONG
+offset: n=0.01 inside 0.1A 0.001             right  WRONG
+offset: n=0.01 inside 1A 0.01                right  WRONG
+offset: n=0.01 inside 1A 0.001               right  WRONG
+offset: n=0.01 inside 10A 0.01               right  WRONG
+offset: n=0.01 inside 10A 0.001              right  WRONG
+stale: 48V n=0.1 0.1A 0.001                  right  right
 stale: 48V n=0.1 0.1A 0.0001                 right  WRONG
-stale: 48V n=0.1 10A 0.001                   WRONG  right
+stale: 48V n=0.1 10A 0.001                   right  right
 stale: 48V n=0.1 10A 0.0001                  right  WRONG
-stale: 48V n=0.01 0.1A 0.001                 WRONG  WRONG
-stale: 48V n=0.01 0.1A 0.0001                WRONG  WRONG
-stale: 48V n=0.01 10A 0.001                  WRONG  WRONG
-stale: 48V n=0.01 10A 0.0001                 WRONG  WRONG
-stale: 400V n=0.1 0.1A 0.001                 WRONG  WRONG
-stale: 400V n=0.1 0.1A 0.0001                WRONG  WRONG
-stale: 400V n=0.1 10A 0.001                  WRONG  WRONG
-stale: 400V n=0.1 10A 0.0001                 WRONG  WRONG
-stale: 5V n=0.01 0.1A 0.001                  WRONG  right
+stale: 48V n=0.01 0.1A 0.001                 right  WRONG
+stale: 48V n=0.01 0.1A 0.0001                right  WRONG
+stale: 48V n=0.01 10A 0.001                  right  WRONG
+stale: 48V n=0.01 10A 0.0001                 right  WRONG
+stale: 400V n=0.1 0.1A 0.001                 right  WRONG
+stale: 400V n=0.1 0.1A 0.0001                right  WRONG
+stale: 400V n=0.1 10A 0.001                  right  WRONG
+stale: 400V n=0.1 10A 0.0001                 right  WRONG
+stale: 5V n=0.01 0.1A 0.001                  right  right
 stale: 5V n=0.01 0.1A 0.0001                 right  WRONG
-stale: 5V n=0.01 10A 0.001                   WRONG  right
-stale: 5V n=0.01 10A 0.0001                  WRONG  WRONG
-creep: step 89u 0.01                         stop   WRONG
+stale: 5V n=0.01 10A 0.001                   right  right
+stale: 5V n=0.01 10A 0.0001                  right  WRONG
+creep: step 89u 0.01                         right  WRONG
 creep: step 89u 0.001                        right  WRONG
 creep: step 30u 0.01                         right  right
-creep: step 30u 0.001                        WRONG  right
-kinkstart: n=1 step 220u 0.01                WRONG  WRONG
-kinkstart: n=1 step 220u 0.001               WRONG  WRONG
-kinkstart: n=1 step 220u 0.0001              WRONG  WRONG
+creep: step 30u 0.001                        right  right
+kinkstart: n=1 step 220u 0.01                WRONG  WRONG   the first step after the corner, 13.6 us long, passes over the kink of the diode
+kinkstart: n=1 step 220u 0.001               WRONG  WRONG   the first step after the corner, 10.6 us long, passes over the kink of the diode
+kinkstart: n=1 step 220u 0.0001              WRONG  WRONG   the first step after the corner, 4.9 us long, passes over the kink of the diode
 kinkstart: n=1 step 220u 1e-05               right  WRONG
 kinkstart: n=1 step 22u 0.01                 right  WRONG
 kinkstart: n=1 step 22u 0.001                right  WRONG
-kinkstart: n=0.01 step 220u 0.01             WRONG  WRONG
-kinkstart: n=0.01 step 220u 0.001            WRONG  WRONG
-kinkstart: n=0.01 step 220u 0.0001           WRONG  WRONG
+kinkstart: n=0.01 step 220u 0.01             WRONG  WRONG   the first step after the corner, 13.6 us long, passes over the kink of the diode
+kinkstart: n=0.01 step 220u 0.001            WRONG  WRONG   the first step after the corner, 10.6 us long, passes over the kink of the diode
+kinkstart: n=0.01 step 220u 0.0001           WRONG  WRONG   the first step after the corner, 4.9 us long, passes over the kink of the diode
 kinkstart: n=0.01 step 220u 1e-05            right  WRONG
 kinkstart: n=0.01 step 22u 0.01              right  WRONG
 kinkstart: n=0.01 step 22u 0.001             right  WRONG
-tunnel: W=10mV 0.01                          WRONG  WRONG
-tunnel: W=10mV 0.001                         WRONG  WRONG
-tunnel: W=10mV 0.0001                        WRONG  WRONG
-tunnel: W=5mV 0.01                           WRONG  WRONG
-tunnel: W=5mV 0.001                          WRONG  WRONG
-tunnel: W=5mV 0.0001                         WRONG  WRONG
+tunnel: W=10mV 0.01                          WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=10mV 0.001                         WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=10mV 0.0001                        WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=5mV 0.01                           WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
+tunnel: W=5mV 0.001                          WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
+tunnel: W=5mV 0.0001                         WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
 contradiction: source alone +1us 0.001       stop   stop
 contradiction: source beside RC +0.1us 0.01  stop   stop
 contradiction: source beside RC +0.1us 0.001 stop   stop
@@ -1494,98 +1495,98 @@ contradiction: switch beside RC +10us 0.01   stop   stop
 edges: edge 1u step 10u 0.01                 right  right
 edges: edge 1u step 10u 0.001                right  right
 edges: edge 1u step 10u 0.0001               right  WRONG
-edges: edge 1u step 10u 1e-05                WRONG  WRONG
+edges: edge 1u step 10u 1e-05                right  WRONG
 edges: edge 10n step 10u 0.01                right  right
 edges: edge 10n step 10u 0.001               right  WRONG
-edges: edge 10n step 10u 0.0001              WRONG  WRONG
-edges: edge 10n step 10u 1e-05               WRONG  WRONG
-edges: edge 1n step 10u 0.01                 WRONG  right
-edges: edge 1n step 10u 0.001                WRONG  WRONG
-edges: edge 1n step 10u 0.0001               WRONG  WRONG
-edges: edge 1n step 10u 1e-05                WRONG  WRONG
-edges: edge 1n step 1u 0.01                  WRONG  right
-edges: edge 1n step 1u 0.001                 WRONG  WRONG
-edges: edge 1n step 1u 0.0001                WRONG  WRONG
-edges: edge 1n step 1u 1e-05                 WRONG  WRONG
-edges: edge 1p step 10u 0.01                 WRONG  right
-edges: edge 1p step 10u 0.001                WRONG  WRONG
-edges: edge 1p step 10u 0.0001               WRONG  WRONG
-edges: edge 1p step 10u 1e-05                WRONG  WRONG
+edges: edge 10n step 10u 0.0001              right  WRONG
+edges: edge 10n step 10u 1e-05               right  WRONG
+edges: edge 1n step 10u 0.01                 right  right
+edges: edge 1n step 10u 0.001                right  WRONG
+edges: edge 1n step 10u 0.0001               right  WRONG
+edges: edge 1n step 10u 1e-05                right  WRONG
+edges: edge 1n step 1u 0.01                  right  right
+edges: edge 1n step 1u 0.001                 right  WRONG
+edges: edge 1n step 1u 0.0001                right  WRONG
+edges: edge 1n step 1u 1e-05                 right  WRONG
+edges: edge 1p step 10u 0.01                 right  right
+edges: edge 1p step 10u 0.001                right  WRONG
+edges: edge 1p step 10u 0.0001               right  WRONG
+edges: edge 1p step 10u 1e-05                right  WRONG
 pwlsine: 8 points 0.001                      right  right
 pwlsine: 8 points 0.0001                     right  right
-pwlsine: 8 points 1e-05                      WRONG  right
+pwlsine: 8 points 1e-05                      right  right
 pwlsine: 128 points 0.001                    right  right
 pwlsine: 128 points 0.0001                   right  right
-pwlsine: 128 points 1e-05                    WRONG  right
-methods: gear caploop 0.01                   WRONG  right
-methods: gear caploop 0.001                  WRONG  right
-methods: gear caploop 0.0001                 WRONG  WRONG
+pwlsine: 128 points 1e-05                    right  right
+methods: gear caploop 0.01                   right  right
+methods: gear caploop 0.001                  WRONG  right   gear writes no rows for the charge, which is 178 reltol off
+methods: gear caploop 0.0001                 WRONG  WRONG   gear writes no rows for the charge, which is 1.78e3 reltol off
 methods: gear caploop C0 meter 0.01          right  right
-methods: gear caploop C0 meter 0.001         WRONG  right
-methods: gear caploop C0 meter 0.0001        WRONG  WRONG
-methods: gear pump jump 0.01                 WRONG  WRONG
-methods: gear pump jump 0.001                WRONG  WRONG
-methods: gear pump jump 0.0001               WRONG  WRONG
-methods: gear pump edge 10ns 0.01            WRONG  WRONG
-methods: gear pump edge 10ns 0.001           WRONG  WRONG
-methods: gear pump edge 10ns 0.0001          WRONG  WRONG
+methods: gear caploop C0 meter 0.001         WRONG  right   gear writes no rows for the charge, which is 178 reltol off
+methods: gear caploop C0 meter 0.0001        WRONG  WRONG   gear writes no rows for the charge, which is 1.78e3 reltol off
+methods: gear pump jump 0.01                 WRONG  WRONG   gear writes no rows for the charge, which is 26.6 reltol off
+methods: gear pump jump 0.001                WRONG  WRONG   gear writes no rows for the charge, which is 2.21e3 reltol off
+methods: gear pump jump 0.0001               WRONG  WRONG   gear writes no rows for the charge, which is 319 reltol off
+methods: gear pump edge 10ns 0.01            WRONG  WRONG   gear writes no rows for the charge, which is 38.8 reltol off
+methods: gear pump edge 10ns 0.001           WRONG  WRONG   gear writes no rows for the charge, which is 153 reltol off
+methods: gear pump edge 10ns 0.0001          WRONG  WRONG   gear writes no rows for the charge, which is 411 reltol off
 methods: gear edge 10n 0.01                  right  right
 methods: gear edge 10n 0.001                 right  WRONG
-methods: gear edge 10n 0.0001                WRONG  WRONG
-methods: trbdf2 caploop 0.01                 WRONG  right
-methods: trbdf2 caploop 0.001                WRONG  right
-methods: trbdf2 caploop 0.0001               WRONG  WRONG
-methods: trbdf2 caploop C0 meter 0.01        WRONG  right
-methods: trbdf2 caploop C0 meter 0.001       WRONG  right
-methods: trbdf2 caploop C0 meter 0.0001      WRONG  WRONG
-methods: trbdf2 pump jump 0.01               WRONG  WRONG
-methods: trbdf2 pump jump 0.001              WRONG  WRONG
-methods: trbdf2 pump jump 0.0001             WRONG  WRONG
-methods: trbdf2 pump edge 10ns 0.01          WRONG  WRONG
-methods: trbdf2 pump edge 10ns 0.001         WRONG  WRONG
-methods: trbdf2 pump edge 10ns 0.0001        WRONG  WRONG
+methods: gear edge 10n 0.0001                WRONG  WRONG   gear writes no rows for the charge, which is 122 reltol off
+methods: trbdf2 caploop 0.01                 WRONG  right   trbdf2 writes no rows for the charge, which is 24.2 reltol off
+methods: trbdf2 caploop 0.001                WRONG  right   trbdf2 writes no rows for the charge, which is 242 reltol off
+methods: trbdf2 caploop 0.0001               WRONG  WRONG   trbdf2 writes no rows for the charge, which is 2.42e3 reltol off
+methods: trbdf2 caploop C0 meter 0.01        WRONG  right   trbdf2 writes no rows for the charge, which is 24.2 reltol off
+methods: trbdf2 caploop C0 meter 0.001       WRONG  right   trbdf2 writes no rows for the charge, which is 242 reltol off
+methods: trbdf2 caploop C0 meter 0.0001      WRONG  WRONG   trbdf2 writes no rows for the charge, which is 2.42e3 reltol off
+methods: trbdf2 pump jump 0.01               WRONG  WRONG   trbdf2 writes no rows for the charge, which is 25.3 reltol off
+methods: trbdf2 pump jump 0.001              WRONG  WRONG   trbdf2 writes no rows for the charge, which is 227 reltol off
+methods: trbdf2 pump jump 0.0001             WRONG  WRONG   trbdf2 writes no rows for the charge, which is 155 reltol off
+methods: trbdf2 pump edge 10ns 0.01          WRONG  WRONG   trbdf2 writes no rows for the charge, which is 109 reltol off
+methods: trbdf2 pump edge 10ns 0.001         WRONG  WRONG   trbdf2 writes no rows for the charge, which is 421 reltol off
+methods: trbdf2 pump edge 10ns 0.0001        WRONG  WRONG   trbdf2 writes no rows for the charge, which is 429 reltol off
 methods: trbdf2 edge 10n 0.01                right  right
 methods: trbdf2 edge 10n 0.001               right  WRONG
-methods: trbdf2 edge 10n 0.0001              WRONG  WRONG
-pump5: edge 1ns step 0.1u 0.0001             WRONG  WRONG
-pump5: edge 1ns step 1u 0.001                WRONG  WRONG
-pump5: edge 1ns step 1u 0.0001               WRONG  WRONG
-pump5: edge 1ns step 1u 1e-05                WRONG  WRONG
-pump5: edge 10ns step 0.1u 0.0001            WRONG  WRONG
-pump5: edge 10ns step 1u 0.001               WRONG  WRONG
-pump5: edge 10ns step 1u 0.0001              WRONG  WRONG
-pump5: edge 10ns step 1u 1e-05               WRONG  WRONG
+methods: trbdf2 edge 10n 0.0001              WRONG  WRONG   trbdf2 writes no rows for the charge, which is 122 reltol off
+pump5: edge 1ns step 0.1u 0.0001             right  WRONG
+pump5: edge 1ns step 1u 0.001                right  WRONG
+pump5: edge 1ns step 1u 0.0001               right  WRONG
+pump5: edge 1ns step 1u 1e-05                right  WRONG
+pump5: edge 10ns step 0.1u 0.0001            right  WRONG
+pump5: edge 10ns step 1u 0.001               right  WRONG
+pump5: edge 10ns step 1u 0.0001              right  WRONG
+pump5: edge 10ns step 1u 1e-05               right  WRONG
 varactor: ramp m=0.5 0.01                    right  right
-varactor: ramp m=0.5 0.001                   WRONG  right
-varactor: ramp m=0.5 0.0001                  WRONG  WRONG
-varactor: ramp m=0.5 1e-05                   WRONG  WRONG
+varactor: ramp m=0.5 0.001                   right  right
+varactor: ramp m=0.5 0.0001                  right  WRONG
+varactor: ramp m=0.5 1e-05                   right  WRONG
 varactor: swing m=0.5 0.01                   right  right
-varactor: swing m=0.5 0.001                  WRONG  WRONG
-varactor: swing m=0.5 0.0001                 WRONG  WRONG
-varactor: swing m=0.5 1e-05                  WRONG  WRONG
-varactor: ramp m=0.33 0.001                  WRONG  right
+varactor: swing m=0.5 0.001                  right  WRONG
+varactor: swing m=0.5 0.0001                 right  WRONG
+varactor: swing m=0.5 1e-05                  right  WRONG
+varactor: ramp m=0.33 0.001                  right  right
 varactor: swing m=0.33 0.001                 right  right
-capjump: ramp 0.01                           WRONG  right
+capjump: ramp 0.01                           right  right
 capjump: ramp 0.001                          right  WRONG
-capjump: ramp 0.0001                         WRONG  WRONG
-capjump: ramp 1e-05                          WRONG  WRONG
-capjump: swing 0.01                          WRONG  WRONG
-capjump: swing 0.001                         WRONG  WRONG
-capjump: swing 0.0001                        WRONG  WRONG
+capjump: ramp 0.0001                         right  WRONG
+capjump: ramp 1e-05                          right  WRONG
+capjump: swing 0.01                          right  WRONG
+capjump: swing 0.001                         right  WRONG
+capjump: swing 0.0001                        right  WRONG
 capjump: behind 1k 0.001                     right  right
 capjump: behind 1k 0.0001                    right  right
-twosrc: loop same instant 0.01               WRONG  right
-twosrc: loop same instant 0.001              WRONG  right
-twosrc: loop same instant 0.0001             WRONG  WRONG
+twosrc: loop same instant 0.01               right  right
+twosrc: loop same instant 0.001              right  right
+twosrc: loop same instant 0.0001             right  WRONG
 twosrc: series same instant 0.01             right  right
-twosrc: series same instant 0.001            WRONG  right
-twosrc: series same instant 0.0001           WRONG  WRONG
+twosrc: series same instant 0.001            right  right
+twosrc: series same instant 0.0001           right  WRONG
 twosrc: loop 1ns later 0.01                  right  right
-twosrc: loop 1ns later 0.001                 WRONG  right
-twosrc: loop 1ns later 0.0001                WRONG  WRONG
+twosrc: loop 1ns later 0.001                 right  right
+twosrc: loop 1ns later 0.0001                right  WRONG
 twosrc: series 1ns later 0.01                right  right
 twosrc: series 1ns later 0.001               right  right
-twosrc: series 1ns later 0.0001              WRONG  WRONG
+twosrc: series 1ns later 0.0001              right  WRONG
 cancel: 300V clock 0.01                      right  right
 cancel: 300V clock 0.001                     right  right
 cancel: 300V clock 0.0001                    right  right
@@ -1598,61 +1599,61 @@ growth: d=0.001V rest 0.0001                 right  right
 growth: d=0.001V rising 0.001                right  right
 growth: d=0.001V rising 0.0001               right  right
 growth: d=1e-09V rest 0.001                  right  right
-growth: d=1e-09V rest 0.0001                 WRONG  WRONG
+growth: d=1e-09V rest 0.0001                 right  WRONG
 growth: d=1e-09V rising 0.001                right  right
-growth: d=1e-09V rising 0.0001               WRONG  WRONG
-icstart: at 0 ic uic step 100u 0.001         WRONG  right
-icstart: at 0 ic uic step 1u 0.001           WRONG  right
-icstart: at 0 ic uic step 1u 0.0001          WRONG  right
-icstart: at 0 ic step 100u 0.001             WRONG  right
-icstart: at 0 ic step 1u 0.001               WRONG  right
-icstart: at 0 ic= uic step 100u 0.001        WRONG  right
-icstart: at 0 ic= uic step 1u 0.001          WRONG  right
+growth: d=1e-09V rising 0.0001               right  WRONG
+icstart: at 0 ic uic step 100u 0.001         right  right
+icstart: at 0 ic uic step 1u 0.001           right  right
+icstart: at 0 ic uic step 1u 0.0001          right  right
+icstart: at 0 ic step 100u 0.001             right  right
+icstart: at 0 ic step 1u 0.001               right  right
+icstart: at 0 ic= uic step 100u 0.001        right  right
+icstart: at 0 ic= uic step 1u 0.001          right  right
 icstart: later ic uic step 100u 0.001        right  right
 icstart: later ic step 100u 0.001            right  right
 icstart: later ic= uic step 100u 0.001       right  right
-coilstop: at -5.22mA 0.01                    WRONG  WRONG
-coilstop: at -5.22mA 0.001                   WRONG  WRONG
-coilstop: at -11.2mA 0.01                    WRONG  WRONG
-coilstop: at -11.2mA 0.001                   WRONG  WRONG
+coilstop: at -5.22mA 0.01                    right  WRONG
+coilstop: at -5.22mA 0.001                   right  WRONG
+coilstop: at -11.2mA 0.01                    right  WRONG
+coilstop: at -11.2mA 0.001                   right  WRONG
 coilstop: at -11.2mA 0.0001                  right  right
-coilstop: at -19.1mA 0.01                    WRONG  WRONG
-coilstop: at -19.1mA 0.001                   WRONG  WRONG
-coilstop: at -38.9mA 0.01                    WRONG  WRONG
+coilstop: at -19.1mA 0.01                    right  WRONG
+coilstop: at -19.1mA 0.001                   right  WRONG
+coilstop: at -38.9mA 0.01                    right  WRONG
 coilstop: at -38.9mA 0.001                   right  WRONG
-coilstop: at -118mA 0.01                     WRONG  WRONG
+coilstop: at -118mA 0.01                     right  WRONG
 coilstop: at -118mA 0.001                    right  WRONG
 ringphase: 2.25 periods 0.01                 right  right
 ringphase: 2.25 periods 0.001                right  WRONG
-ringphase: 2.25 periods 0.0001               WRONG  WRONG
+ringphase: 2.25 periods 0.0001               right  WRONG
 ringphase: 10.25 periods 0.01                right  WRONG
-ringphase: 10.25 periods 0.001               WRONG  WRONG
-ringphase: 10.25 periods 0.0001              WRONG  WRONG
+ringphase: 10.25 periods 0.001               right  WRONG
+ringphase: 10.25 periods 0.0001              right  WRONG
 ringphase: 10.5 periods 0.01                 right  WRONG
-ringphase: 10.5 periods 0.001                WRONG  WRONG
-ringphase: 10.5 periods 0.0001               WRONG  WRONG
+ringphase: 10.5 periods 0.001                right  WRONG
+ringphase: 10.5 periods 0.0001               right  WRONG
 ringphase: 30.25 periods 0.01                right  right
-ringphase: 30.25 periods 0.001               WRONG  WRONG
-ringphase: 30.25 periods 0.0001              WRONG  WRONG
-bridgeonset: 2.2nF 0.01                      WRONG  WRONG
-bridgeonset: 2.2nF 0.001                     WRONG  WRONG
-bridgeonset: 2.2nF ammeters 0.01             WRONG  WRONG
-bridgeonset: 2.2nF ammeters 0.001            WRONG  WRONG
+ringphase: 30.25 periods 0.001               right  WRONG
+ringphase: 30.25 periods 0.0001              right  WRONG
+bridgeonset: 2.2nF 0.01                      right  WRONG
+bridgeonset: 2.2nF 0.001                     right  WRONG
+bridgeonset: 2.2nF ammeters 0.01             right  WRONG
+bridgeonset: 2.2nF ammeters 0.001            right  WRONG
 bridgeonset: 2.2nF ammeters 0.0001           right  WRONG
 bridgeonset: 22nF 0.01                       right  WRONG
-bridgeonset: 22nF 0.001                      WRONG  WRONG
+bridgeonset: 22nF 0.001                      right  WRONG
 bridgeonset: 22nF 0.0001                     right  WRONG
-bridgeonset: 22nF ammeters 0.01              WRONG  WRONG
-bridgeonset: 22nF ammeters 0.001             WRONG  WRONG
-fluxwindow: at 0.001s 10 instants 0.001      WRONG  WRONG
-fluxwindow: at 0.001s 1000 instants 0.001    WRONG  WRONG
-fluxwindow: at 0.001s 10000 instants 0.001   WRONG  WRONG
-fluxwindow: at 0.001s 100000 instants 0.001  WRONG  WRONG
-fluxwindow: at 0.001s 100000 instants 0.0001 WRONG  WRONG
-fluxwindow: at 0.001s 1e+06 instants 0.001   WRONG  WRONG
-fluxwindow: at 1e-06s 10 instants 0.001      WRONG  WRONG
-fluxwindow: at 1e-06s 10000 instants 0.001   WRONG  WRONG
-fluxwindow: at 1e-06s 100000 instants 0.001  WRONG  WRONG
+bridgeonset: 22nF ammeters 0.01              right  WRONG
+bridgeonset: 22nF ammeters 0.001             right  WRONG
+fluxwindow: at 0.001s 10 instants 0.001      right  WRONG
+fluxwindow: at 0.001s 1000 instants 0.001    right  WRONG
+fluxwindow: at 0.001s 10000 instants 0.001   right  WRONG
+fluxwindow: at 0.001s 100000 instants 0.001  right  WRONG
+fluxwindow: at 0.001s 100000 instants 0.0001 right  WRONG
+fluxwindow: at 0.001s 1e+06 instants 0.001   right  WRONG
+fluxwindow: at 1e-06s 10 instants 0.001      right  WRONG
+fluxwindow: at 1e-06s 10000 instants 0.001   right  WRONG
+fluxwindow: at 1e-06s 100000 instants 0.001  right  WRONG
 graze: level 0.9 0.01                        right  WRONG
 graze: level 0.9 0.001                       right  WRONG
 graze: level 0.98 0.01                       right  WRONG
@@ -1670,17 +1671,17 @@ struck: 100ps Q=50 step 1u 0.001             right  WRONG
 late: return k=10 0.001                      right  right
 late: first k=10 0.001                       right  right
 late: return k=100 0.01                      right  right
-late: return k=100 0.001                     WRONG  right
+late: return k=100 0.001                     right  right
 late: return k=100 0.0001                    right  WRONG
 late: first k=100 0.01                       right  right
-late: first k=100 0.001                      WRONG  right
+late: first k=100 0.001                      right  right
 late: first k=100 0.0001                     right  WRONG
-late: return k=1000 0.01                     WRONG  right
-late: return k=1000 0.001                    WRONG  WRONG
-late: return k=1000 0.0001                   WRONG  WRONG
-late: first k=1000 0.01                      WRONG  right
-late: first k=1000 0.001                     WRONG  WRONG
-late: first k=1000 0.0001                    WRONG  WRONG
+late: return k=1000 0.01                     right  right
+late: return k=1000 0.001                    right  WRONG
+late: return k=1000 0.0001                   right  WRONG
+late: first k=1000 0.01                      right  right
+late: first k=1000 0.001                     right  WRONG
+late: first k=1000 0.0001                    right  WRONG
 tinywave: sin 0V 0.001                       right  right
 tinywave: sin 1nV 0.001                      right  right
 tinywave: sin 1nV 0.0001                     right  right

@@ -6,6 +6,7 @@
 //! node to ground, there to keep nodes from floating.
 
 use crate::batch::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Jumps, NoiseSource, Topology, Unnoticed};
+use crate::paths::Paths;
 use crate::system::{System, Unknown, UnknownKind};
 use sumac_circuit::Circuit;
 use std::ops::Range;
@@ -67,6 +68,12 @@ impl DeviceBatch for Open {
     fn jumps(&self) -> Jumps {
         self.batch.jumps()
     }
+    fn bend(&self, instance: usize) -> f64 {
+        self.batch.bend(instance)
+    }
+    fn wiring(&self) -> usize {
+        self.batch.wiring()
+    }
     fn eval_held(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags {
         self.batch.eval_held(cx, blocks, out)
     }
@@ -92,17 +99,29 @@ impl DeviceBatch for Open {
     fn acts_by_itself(&self) -> bool {
         self.batch.acts_by_itself()
     }
+    fn moves_charge_by_itself(&self) -> bool {
+        self.batch.moves_charge_by_itself()
+    }
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
         self.batch.noise(cx, instance, out)
     }
     fn no_noise(&self, cx: &EvalCx<'_>, instance: usize) -> Option<&'static str> {
         self.batch.no_noise(cx, instance)
     }
+    fn resistance(&self, cx: &EvalCx<'_>, instance: usize) -> Option<f64> {
+        self.batch.resistance(cx, instance)
+    }
+    fn hold_resistance(&mut self, instance: usize, ohms: f64, part: f64) {
+        self.batch.hold_resistance(instance, ohms, part)
+    }
     fn internal_names(&self) -> &[&'static str] {
         self.batch.internal_names()
     }
     fn internals(&self, cx: &EvalCx<'_>, instance: usize, out: &mut [f64]) {
         self.batch.internals(cx, instance, out)
+    }
+    fn paths(&self) -> Paths {
+        self.batch.paths()
     }
 }
 

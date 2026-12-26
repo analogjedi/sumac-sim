@@ -10,6 +10,7 @@ use crate::time::{seconds, tick_at, Tick};
 use sumac_circuit::{NodeId, GROUND};
 use sumac_device::Unknown;
 use sumac_engine::Simulator;
+use sumac_num::math;
 
 /// A voltage with respect to ground: a number, or that of a circuit node.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -195,7 +196,7 @@ impl Comparator {
     /// Where to end a step that is to contain a crossing expected at `t`: if there
     /// is room for it, a little later, in case the estimate is slightly wrong.
     fn aim(&self, t: f64, clear: Tick, tolerance: f64) -> Tick {
-        let margin = (0.5 * tolerance).min(tolerance - seconds(self.unit)).max(0.0);
+        let margin = math::max((0.5 * tolerance).min(tolerance - seconds(self.unit)), 0.0);
         self.on_grid(t + margin, clear)
     }
 }
@@ -248,7 +249,7 @@ impl Course {
             return 0.0;
         }
         let (b, a) = (self.rate(), -4.0 * self.bow);
-        let root = (b * b - 4.0 * a * self.start).max(0.0).sqrt();
+        let root = math::max(b * b - 4.0 * a * self.start, 0.0).sqrt();
         // Two ways to write the same root; each is accurate where the other cancels.
         let s = if b > 0.0 { -2.0 * self.start / (b + root) } else { (root - b) / (2.0 * a) };
         s.clamp(0.0, 1.0)

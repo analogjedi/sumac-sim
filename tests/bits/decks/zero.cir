@@ -1,0 +1,29 @@
+Values that are zero or leave a term out: the sign of a zero must not decide
+Vin in 0 pulse(-1 1 0 10n 10n 40n 100n)
+Vz z 0 0
+Bmin a 0 v = min(v(z), -v(z)) + max(-v(z), v(z))
+Batan b 0 v = atan2(v(z), -v(in)) + atan2(-v(z), v(in)) + pwrs(-v(z), 3)
+Bdiv c 0 v = v(in)/(v(z) + 1e-300)*1e-300
+Bsgn d 0 v = sgn(-v(z)) + abs(-v(z)) + v(in)%1 + uramp(-v(z))
+R1 a 0 1k
+R2 b e 1k
+C1 e 0 1p
+R3 c 0 1k
+R4 d f 1k
+C2 f 0 1p
+D1 f g dm
+.model dm d(is=1e-14 rs=0 cjo=0 tt=0 vj=1 m=0)
+R5 g 0 10k
+R6 in g 100k
+M1 h in 0 0 nm w=1u l=1u
+.model nm nmos level=54 version=4.5 tnoimod=1 cgso=0 cgdo=0 cgbo=0 jss=0 cjs=0 cjsws=0 rdsw=0
+R7 h 0 1k
+* So far beyond its voltages that the slopes of its current are sums that cancel.
+Vfar s 0 100meg
+Vd k 0 40meg
+M2 k z s 0 n3 w=9u l=0.18u
+.model n3 nmos level=49 version=3.2 tox=4n vth0=0.45 u0=0.04 k1=0.5 k2=-0.01 vsat=9e4 rdsw=200
+.save all @m2[id] @m2[gm] @m2[gds] @m2[gmbs] @m1[gm] @m1[gmbs]
+.dc Vin -1 1 0.125
+.tran 1n 150n
+.end

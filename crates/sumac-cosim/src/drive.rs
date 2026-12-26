@@ -15,7 +15,7 @@ use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Source, Wave, GROUN
 use sumac_device::{
     BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, NoiseSource, System, Topology,
 };
-use sumac_num::{Dual, LaneWith};
+use sumac_num::{math, real, Dual, LaneWith};
 use std::ops::Range;
 
 /// Turns a digital output into a voltage behind a resistance.
@@ -179,7 +179,7 @@ impl Driver {
                 c.add(
                     Device::new(format!("{label}#stage"), Kind::Vccs, &nodes)
                         .with("on", 1.0 / d.r_on)
-                        .with("range", d.r_off.map_or(0.0, |off| (off / d.r_on).ln()))
+                        .with("range", d.r_off.map_or(0.0, |off| real::ln(off / d.r_on)))
                         .with("high", high.1)
                         .with("low", low.1),
                 )?;
@@ -396,7 +396,7 @@ impl DeviceBatch for Stages {
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
         let [.., level, grip] = self.inputs(cx.x, instance);
         let [on, range, ..] = self.values[instance];
-        let white = self.four_kt * (grip * range - range).exp() * on;
+        let white = self.four_kt * math::exp(grip * range - range) * on;
         let high = level.clamp(0.0, 1.0);
         for (to, share) in [(1, high), (2, 1.0 - high)] {
             out.push(NoiseSource { from: 0, to, white: white * share, flicker: 0.0, exponent: 1.0, label: "thermal" });

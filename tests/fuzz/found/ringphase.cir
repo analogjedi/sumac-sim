@@ -1,0 +1,21 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* Two edges of 1 V, 10.25 periods apart, into 1 mH and 1 nF.  Nothing damps the ring.
+* R8 (exact answer): the errors of right steps add up: i(v1) row: 348 tolerances at 0.000117526 s, and no step adds more than 1.18
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R8
+* Found by reading the seeds on which the tight runs disagree, and then made small by hand.
+* Right, by formula: the period is 2 pi sqrt(L C) = 6.28319 us.  After the first edge v(n2) swings between 0 and 2 V.
+* After the second edge it is 2 - 2 A cos(w (t2 - t1) / 2) cos(w (t - (t1 + t2 + Tr) / 2)) with w = 1e6 /s, Tr = 10 ns
+* and A = 2 sin(w Tr / 2) / (w Tr): maxima of 3.414243 V and minima of 0.585757 V, for ever.
+* The engine: maxima of 3.7863 V at reltol 1e-2, 3.5854 V at 1e-3 (50 tolerances), 3.4531 V at 1e-4 (114 tolerances).  Its
+* period is too long by 1.1, 4.3 and 9.2 times reltol, which no single step shows.
+*! seed=1
+*! reltol=0.001
+*! relation=R8
+V1 n1 0 pwl(0 0 1e-05 0 1.001e-05 1 7.44026e-05 1 7.44126e-05 2)
+L1 n1 n2 1e-03
+C1 n2 0 1e-09
+.tran 1e-06 1.2e-04
+.save v(n1) v(n2) i(v1) i(l1)
+.end

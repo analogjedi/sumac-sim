@@ -1,0 +1,35 @@
+* An RC low-pass for three resistors at two temperatures: one netlist, six runs.
+*
+*   sumac run examples/sweep.cir --raw sweep.raw
+*   python3 examples/look.py sweep.raw out 5u
+*
+* The first line runs all six, side by side on as many cores as there are, and
+* prints what .meas asks for. The table at the end puts the steps together. The
+* second line says where v(out) is after 5 us, in each step.
+*
+* Look for, in that table:
+*
+* corner     1 / (2 pi R C). For 1 kohm and 1 nF at 27 C that is 159.155 kHz. At
+*            77 C the resistor has grown by 50 times 2 permille, so step 4 says
+*            144.686 kHz, 1.1 times less.
+* rise       from 10 to 90 % takes ln 9 = 2.197 time constants. Step 1 says
+*            2.213 us, because the lines between the points cut the curve. With
+*            --reltol 1e-6 it says 2.198.
+*
+* The step whose number you doubt can be run alone, and gives the same bits:
+*
+*   sumac run examples/sweep.cir --param rx=2k --temp 77
+
+.param rx=1k
+v1 in 0 ac 1 pulse(0 1 0 1n 1n 1 2)
+r1 in out {rx} tc1=2m
+c1 out 0 1n
+
+.step param rx list 1k 2k 5k
+.temp 27 77
+
+.ac dec 100 1k 10meg
+.tran 25u
+.meas ac corner when vdb(out)=-3.0103
+.meas tran rise trig v(out) val=0.1 rise=1 targ v(out) val=0.9 rise=1
+.end

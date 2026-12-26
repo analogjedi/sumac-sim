@@ -1,0 +1,21 @@
+Elements at temperatures of their own
+.option tnom=25 temp=85
+.model rm r(rsh=100 tc1=2m tc2=-1u tnom=30)
+.model rt r(tce=0.3)
+.model dm d(is=1e-15 n=1.1 cjo=1p tt=1n xti=3.1 eg=1.1)
+.model q1 npn(is=1e-16 bf=90 vaf=50 xtb=1.3)
+.model n4 nmos level=54 version=4.5 tnoimod=1
+V1 in 0 1.2
+R1 in a 1k tc1=1m tc2=1u temp=-20
+R2 in b rm l=10u w=1u dtemp=17
+R3 in c 1k tce=0.21
+D1 a 0 dm temp=110
+D2 b 0 dm dtemp=-31
+Q1 c c 0 q1
+M1 d d 0 0 n4 w=2u l=0.5u
+R4 in d 5k
+C1 d 0 1p tc1=1m tc2=2u
+.op
+.dc V1 0 2 0.1
+.dc temp -50 150 25
+.end

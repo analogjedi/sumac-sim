@@ -16,7 +16,7 @@ mod analysis;
 mod names;
 mod source;
 
-pub use analysis::{Analysis, Integration, Options, Sweep, SweepScale, SweepTarget};
+pub use analysis::{longest_step, Analysis, Integration, Options, Sweep, SweepList, SweepScale, SweepTarget};
 pub use names::{Name, Params};
 pub use source::{Source, Wave};
 
@@ -155,7 +155,7 @@ pub struct Behavior {
     pub program: Program,
     pub inputs: Vec<Quantity>,
     /// Of a resistor whose value is an expression: that value in ohms, from the same
-    /// inputs. `program` gives its current, and this its noise.
+    /// inputs. `program` is the voltage across it divided by this, which also gives its noise.
     pub resistance: Option<Program>,
 }
 
@@ -192,6 +192,30 @@ pub enum Save {
     Internal(DeviceId, String),
 }
 
+/// A card that wants something made of the results, such as `.meas`. It is kept as text for
+/// whoever runs the circuit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Card {
+    /// With its dot.
+    pub word: String,
+    /// Everything after the word, in one line and in lower case.
+    pub text: String,
+    /// Where it stands.
+    pub file: String,
+    pub line: usize,
+    /// Signals it names that the circuit cannot give, each with the reason.
+    pub missing: Vec<(String, String)>,
+}
+
+/// `.func name(a, b) body`, for the cards that call it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CardFunction {
+    pub name: String,
+    pub arguments: Vec<String>,
+    /// As written, within quotes or braces.
+    pub body: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Circuit {
     pub title: String,
@@ -208,6 +232,14 @@ pub struct Circuit {
     pub nodesets: Vec<(NodeId, f64)>,
     pub analyses: Vec<Analysis>,
     pub saves: Vec<Save>,
+    /// The cards `.meas`, `.print` and `.four`, in the order of the deck.
+    pub after: Vec<Card>,
+    /// The parameters of the top level that these cards name, and what they are worth.
+    pub params: Vec<(String, f64)>,
+    /// The functions of the top level that they call.
+    pub functions: Vec<CardFunction>,
+    /// `.csparam`: numbers for a `.control` block.
+    pub csparams: Vec<(String, f64)>,
     /// Things the front end accepted but the user should know about.
     pub warnings: Vec<String>,
 }

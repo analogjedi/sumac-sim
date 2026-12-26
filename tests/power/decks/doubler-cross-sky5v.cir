@@ -1,0 +1,15 @@
+Cross-coupled voltage doubler of 5 V SkyWater transistors, 2.5 V to 4.9 V at 10 MHz
+.lib "@SKY130@" tt
+vdd vin 0 2.5
+v1 p1 0 pulse(0 2.5 0 1n 1n 49n 100n)
+v2 p2 0 pulse(2.5 0 0 1n 1n 49n 100n)
+xn1 vin b a 0 sky130_fd_pr__nfet_g5v0d10v5 w=20 l=0.5
+xn2 vin a b 0 sky130_fd_pr__nfet_g5v0d10v5 w=20 l=0.5
+xp1 out b a out sky130_fd_pr__pfet_g5v0d10v5 w=40 l=0.5
+xp2 out a b out sky130_fd_pr__pfet_g5v0d10v5 w=40 l=0.5
+c1 p1 a 5p
+c2 p2 b 5p
+co out 0 20p
+rl out 0 200k
+.tran 1n 5u
+.end

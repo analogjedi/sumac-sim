@@ -9,7 +9,7 @@ mod common;
 use common::{ac, assert_close, circuit, driven_system, noise_of_ngspice, operating_point, raw, scatter, sums, system};
 use common::{unknown, voltages};
 use sumac_circuit::Circuit;
-use sumac_device::testing::{check_batch, check_limiting, eval_all, Checks};
+use sumac_device::testing::{check_batch, check_bend, check_limiting, eval_all, Checks};
 use sumac_device::{lower, EvalCx, Limiting, System};
 
 const DECK: &str = include_str!("ngspice/diode.cir");
@@ -149,6 +149,27 @@ fn passes_the_checks_every_model_must_pass() {
                 let mut x2 = x.clone();
                 x2[unknown(&sys, "a") as usize] += 0.3;
                 check_limiting(b.as_ref(), &state, &x, &x2, 1e-12).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+            }
+        }
+    }
+}
+
+/// None of the exponentials of any diode is steeper than it declares. At the voltage where
+/// breakdown begins, and at three e-folds in reverse, two formulas meet.
+#[test]
+fn bend_no_faster_than_they_declare() {
+    let mut seed = 1;
+    for temp in TEMPERATURES {
+        let sys = system(DECK, temp);
+        for k in 0..400 {
+            // From reverse to strong conduction, all junctions at one voltage.
+            let volts = [scatter(&mut seed, -4.0, -0.4), scatter(&mut seed, 0.0, 1.2)][k % 2];
+            let junction = |u: usize| if sys.name(u as u32).ends_with("#internal") { volts + scatter(&mut seed, -0.02, 0.02) } else { 0.0 };
+            let mut x: Vec<f64> = (0..sys.len()).map(junction).collect();
+            x[0] = 0.0;
+            x[unknown(&sys, "a") as usize] = volts;
+            for b in &sys.batches {
+                check_bend(b.as_ref(), &x, 1e-12).unwrap_or_else(|e| panic!("{volts} V, {temp} C: {e}"));
             }
         }
     }

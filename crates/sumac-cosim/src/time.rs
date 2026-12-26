@@ -45,7 +45,7 @@ pub fn show(t: Tick) -> String {
         return "0".into();
     }
     let &(size, name) = units.iter().rev().find(|u| t >= u.0).unwrap_or(&units[0]);
-    let digits = (size as f64).log10().round() as usize;
+    let digits = size.ilog10() as usize;
     let fraction = format!("{:0digits$}", t % size);
     let fraction = fraction.trim_end_matches('0');
     if fraction.is_empty() || size == 1 {

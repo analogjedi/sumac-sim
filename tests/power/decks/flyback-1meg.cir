@@ -1,0 +1,23 @@
+Isolated flyback 48 V to 12 V at 200 kHz, coupling 0.95, from zero, with 1 megohm between its grounds
+vin in 0 48
+lp in d 60u
+ls sg s 3.75u
+k1 lp ls 0.95
+vg g 0 pulse(0 10 0 20n 20n 1.8u 5u)
+s1 d src g 0 fet
+.model fet sw(vt=5 vh=1 ron=150m roff=10meg)
+rsense src 0 50m
+coss d 0 120p
+* clamp of resistor, capacitor and diode for the leakage
+dc d cl fast
+ccl cl in 10n
+rcl cl in 2.2k
+.model fast d(is=1e-9 n=1.6 rs=0.2 cjo=40p tt=20n)
+d2 s out sch
+.model sch d(is=1e-6 n=1.05 rs=15m cjo=400p vj=0.5 m=0.45)
+cout out esr 47u
+resr esr sg 8m
+rload out sg 9
+rg sg 0 1meg
+.tran 50n 800u uic
+.end

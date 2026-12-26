@@ -1,0 +1,4 @@
+Two resonances behind a step, with the rule of Gear
+.include ringing.inc
+.option method=gear
+.end

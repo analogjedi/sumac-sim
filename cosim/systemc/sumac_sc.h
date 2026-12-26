@@ -21,9 +21,12 @@
 // and build it, with the same C++ standard as SystemC itself (one line; a
 // backslash at the end of a comment is a warning with GCC):
 //
-//     c++ -std=c++17 -shared -fPIC -fvisibility=hidden -I$SYSTEMC/include
-//         -Icosim/systemc -Icrates/sumac-cosim/include model.cpp
-//         -L$SYSTEMC/lib -lsystemc -o libmodel.so
+//     c++ -std=c++17 -shared -fPIC -fvisibility=hidden -ffp-contract=off
+//         -I$SYSTEMC/include -Icosim/systemc -Icrates/sumac-cosim/include
+//         model.cpp -L$SYSTEMC/lib -lsystemc -o libmodel.so
+//
+// Without -ffp-contract=off a compiler fuses products and sums on some
+// processors, and the model computes other last bits there.
 //
 // Ports may be bool, sc_uint<W> and double. There is no sc_main: every signal is
 // created and bound here, with the initial value of its input, so that the start

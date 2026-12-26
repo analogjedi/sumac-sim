@@ -1,0 +1,25 @@
+Switches with hysteresis: a relaxation oscillator, one that a current controls and a chopper
+.model s1 sw(vt=1.5 vh=0.5 ron=10 roff=10meg)
+.model s2 csw(it=2m ih=0.5m ron=5 roff=1meg)
+.model s3 sw(vt=0.5 ron=1 roff=1meg)
+.model dm d(is=1e-12 rs=0.1 cjo=2p tt=1n)
+I1 0 a 1m
+C1 a 0 1n
+S1 a 0 a 0 s1 off
+V1 b 0 sin(0 5 0.7meg 0 0)
+R1 b c 1k
+Vsense c d 0
+R2 d 0 330
+W1 e 0 Vsense s2
+R3 vcc e 1k
+C2 e 0 20p
+Vcc vcc 0 5
+Vg g 0 pulse(0 1 0.1u 5n 5n 0.4u 1u)
+S2 vcc sw g 0 s3
+D1 0 sw dm
+L1 sw out 10u
+C3 out 0 100n
+R4 out 0 10
+.ic v(a)=0
+.tran 10n 6u uic
+.end

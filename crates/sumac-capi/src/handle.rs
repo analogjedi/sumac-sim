@@ -24,7 +24,7 @@ pub const SUMAC_ERR_INTERNAL: c_int = 8;
 pub const SUMAC_ERR_CANCELLED: c_int = 9;
 
 pub const SUMAC_API_VERSION_MAJOR: u32 = 0;
-pub const SUMAC_API_VERSION_MINOR: u32 = 3;
+pub const SUMAC_API_VERSION_MINOR: u32 = 4;
 
 /// `major * 1000 + minor` of the library in use.
 #[no_mangle]
@@ -52,6 +52,8 @@ pub(crate) fn status(kind: ErrorKind) -> c_int {
 /// and there is never a unique reference to the whole.
 pub struct Handle<T> {
     busy: AtomicBool,
+    /// It is part of another object and goes with that one, so that freeing it does nothing.
+    part: bool,
     status: UnsafeCell<Status>,
     body: UnsafeCell<T>,
 }
@@ -64,13 +66,16 @@ struct Status {
 }
 
 impl<T> Handle<T> {
+    fn new(body: T, part: bool) -> Handle<T> {
+        Handle { busy: AtomicBool::new(false), part, status: UnsafeCell::default(), body: UnsafeCell::new(body) }
+    }
     /// A new handle, to be freed with [`free`].
     pub(crate) fn make(body: T) -> *mut Handle<T> {
-        Box::into_raw(Box::new(Handle {
-            busy: AtomicBool::new(false),
-            status: UnsafeCell::default(),
-            body: UnsafeCell::new(body),
-        }))
+        Box::into_raw(Box::new(Handle::new(body, false)))
+    }
+    /// A handle that another object keeps.
+    pub(crate) fn part(body: T) -> Handle<T> {
+        Handle::new(body, true)
     }
 
     /// The right to use status and body, unless somebody has it.
@@ -94,7 +99,7 @@ pub(crate) fn text(s: impl Into<Vec<u8>>) -> CString {
     CString::new(bytes).expect("zeros were removed")
 }
 
-fn panic_message(p: Box<dyn Any + Send>) -> String {
+pub(crate) fn panic_message(p: Box<dyn Any + Send>) -> String {
     let what = p
         .downcast_ref::<&str>()
         .map(|s| s.to_string())
@@ -137,9 +142,10 @@ pub(crate) unsafe fn message<T>(handle: *const Handle<T>) -> *const c_char {
     }
 }
 
-/// Free a handle. One that is in use stays: the call under way still needs it.
+/// Free a handle. One that is in use stays: the call under way still needs it. So does one that
+/// belongs to another object.
 pub(crate) unsafe fn free<T>(handle: *mut Handle<T>) {
-    if let Some(in_use) = handle.as_ref().and_then(Handle::take) {
+    if let Some(in_use) = handle.as_ref().filter(|h| !h.part).and_then(Handle::take) {
         std::mem::forget(in_use);
         // A panic while dropping must not reach C either.
         let _ = catch_unwind(AssertUnwindSafe(|| drop(Box::from_raw(handle))));

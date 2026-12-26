@@ -1,0 +1,18 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 11 (ladder), shrunk for R2
+* R2 (print step) is violated: print step divided by 7: v(n1) tube, reference's row: 238 tolerances at 1.15221e-10 s
+* The limit is 20 tolerances.  Shrunk from seed 11.
+* To see it, compare:
+*   sumac run DECK --raw out.raw --threads 1 --quiet --reltol 0.001
+*   the same with .tran 1.4285714285714285e-10 and with .tran 5e-09 in place of 1e-09
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R2
+*! seed=11
+*! motifs=ladder
+*! reltol=0.001
+*! relation=R2
+V1 n1 0 sin(0 7 1.22e+10 1e-10)
+.tran 1e-09 9e-09
+.save v(n1) i(v1)
+.end

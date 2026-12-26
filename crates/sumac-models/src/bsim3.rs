@@ -22,12 +22,12 @@
 use crate::card::constants::{CELSIUS, K, Q};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape};
-use crate::junction::Depletion;
+use crate::junction::{shortest, Depletion};
 use crate::{error, only};
 use sumac_bsim4::limiting;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
 use sumac_device::{junction_noise, BuildError, DeviceBuilder, System, UnknownKind};
-use sumac_num::{Dual, Lane, LaneWith, MaskOps};
+use sumac_num::{math, real, Dual, Lane, LaneWith, MaskOps};
 use std::collections::{BTreeMap, HashSet};
 use std::f64::consts::PI;
 
@@ -47,13 +47,11 @@ pub(crate) const NAMES: Names = Names {
         "lwc", "lwlc", "wlc", "wwc", "wwlc", "xpart", "cgso", "cgdo", "cgbo", "cgsl", "cgdl", "ckappa", "cf", "clc",
         "cle", "vfbcv", "acde", "moin", "noff", "voffcv", "rsh", "js", "jsw", "nj", "xti", "ijth", "cj", "mj", "pb",
         "cjsw", "mjsw", "pbsw", "cjswg", "mjswg", "pbswg", "tcj", "tpb", "tcjsw", "tpbsw", "tcjswg", "tpbswg",
-        "noia", "noib", "noic", "em", "ef", "af", "kf",
+        "noia", "noib", "noic", "em", "ef", "af", "kf", "elm",
     ],
     aliases: &[("vtho", "vth0"), ("npeak", "nch")],
     unsupported: &[
         ("nqsmod", "a channel that takes time to charge"),
-        // The transit time of the channel, for `nqsmod` alone.
-        ("elm", "a channel that takes time to charge"),
         ("acm", ACM),
         ("calcacm", ACM),
         // These act with `acm` alone. ngspice ignores them otherwise, but a card
@@ -96,9 +94,16 @@ impl DeviceBuilder for Bsim3 {
                 d,
                 &[
                     "l", "w", "nf", "ad", "as", "pd", "ps", "nrd", "nrs", "delvto", "mulu0", "m", "temp", "dtemp",
-                    "off",
+                    "off", "min", "geomod", "rgeomod",
                 ],
             )?;
+            // They come with symbols that also serve BSIM4, and with 0 they ask for nothing.
+            for name in ["min", "geomod", "rgeomod"] {
+                let v = d.params.get_or(name, 0.0);
+                if v != 0.0 {
+                    return Err(error(d, format!("{name} = {v} is a choice that BSIM3 does not have, only BSIM4")));
+                }
+            }
             if d.params.get_or("nf", 1.0) != 1.0 {
                 return Err(error(d, "BSIM3 has no fingers: use m or nf = 1"));
             }
@@ -365,7 +370,11 @@ fn parameters(
     };
     choice("mobmod", 1.0, &[1.0])?;
     choice("capmod", 3.0, &[3.0])?;
-    choice("xpart", 0.0, &[0.0])?;
+    // Both give 60 % of the channel's charge to the source.
+    choice("xpart", 0.0, &[0.0, 0.4])?;
+    // The transit time of the channel, for `nqsmod` alone. 5 is what the model has if it is not
+    // given; some cards say 0. Whoever chose another value expects `nqsmod`.
+    choice("elm", 5.0, &[0.0, 5.0])?;
     // The units of coefficients that no supported card has.
     choice("binunit", 1.0, &[1.0, 2.0])?;
     // The repairs of the model as published, for a card that asks for them.
@@ -402,7 +411,7 @@ fn parameters(
     // How much both edges move inwards: a constant and three terms that depend on
     // the drawn size, each given by its name and default.
     let edge = |constant: f64, [a, b, c]: [(&str, f64); 3], l_power: f64, w_power: f64| {
-        let (l, w) = (l.powf(l_power), w.powf(w_power));
+        let (l, w) = (real::pow(l, l_power), real::pow(w, w_power));
         constant + card.or(a.0, a.1) / l + card.or(b.0, b.1) / w + card.or(c.0, c.1) / (l * w)
     };
     let (lln, lwn) = (card.or("lln", 1.0), card.or("lwn", 1.0));
@@ -434,20 +443,20 @@ fn parameters(
     };
     let xj = positive(d, card, "xj", 0.15e-6)?;
     let t300 = tnom / 300.15;
-    let ni = 1.45e10 * t300 * t300.sqrt() * (21.5565981 - gap(tnom) / (2.0 * vtm0)).exp();
-    let phi = 2.0 * vtm0 * (nch / ni).ln();
+    let ni = 1.45e10 * t300 * t300.sqrt() * real::exp(21.5565981 - gap(tnom) / (2.0 * vtm0));
+    let phi = 2.0 * vtm0 * real::ln(nch / ni);
     if phi.is_nan() || phi <= 0.0 {
         return Err(fault(format!("nch = {nch} leaves no potential to invert the channel")));
     }
     let sqrt_phi = phi.sqrt();
     let xdep0 = (2.0 * EPSSI / (CHARGE * nch * 1e6)).sqrt() * sqrt_phi;
-    let vbi = vtm0 * (1e20 * nch / (ni * ni)).ln();
+    let vbi = vtm0 * real::ln(1e20 * nch / (ni * ni));
     let (k1, k2) = match (card.get("k1"), card.get("k2")) {
         (None, None) => return Err(fault("needs k1 and k2; deriving them from the doping is not supported".into())),
         (k1, k2) => (k1.unwrap_or(0.53), k2.unwrap_or(-0.0186)),
     };
     // The body bias beyond which it has no more influence.
-    let vbsc = if k2 < 0.0 { (0.9 * (phi - (0.5 * k1 / k2).powi(2))).clamp(-30.0, -3.0) } else { -30.0 };
+    let vbsc = if k2 < 0.0 { (0.9 * (phi - (0.5 * k1 / k2).sq())).clamp(-30.0, -3.0) } else { -30.0 };
     let vbm = match card.or("vbm", -3.0) {
         v if v < 0.0 => v,
         v => return Err(fault(format!("vbm is {v}, but must be negative"))),
@@ -467,7 +476,7 @@ fn parameters(
     let drout = not_negative("drout", 0.56)?;
     let dsub = not_negative("dsub", drout)?;
     let twice = |t: f64| t + 2.0 * t * t;
-    let decay = |x: f64| twice(if x > -EXP_LIMIT { x.exp() } else { MIN_EXP });
+    let decay = |x: f64| twice(if x > -EXP_LIMIT { real::exp(x) } else { MIN_EXP });
     let (dvt0, dvt1) = (card.or("dvt0", 2.2), not_negative("dvt1", 0.53)?);
     let (dvt0w, dvt1w) = (card.or("dvt0w", 0.0), not_negative("dvt1w", 5.3e6)?);
     let nlx = card.or("nlx", 1.74e-7);
@@ -503,10 +512,10 @@ fn parameters(
         u if u > 1.0 => u / 1e4,
         u => u,
     };
-    let u0 = u0 * ratio.powf(card.or("ute", -1.5)) * d.params.get_or("mulu0", 1.0);
+    let u0 = u0 * real::pow(ratio, card.or("ute", -1.5)) * d.params.get_or("mulu0", 1.0);
     let vsat = card.or("vsat", 8e4) - card.or("at", 3.3e4) * heat;
     let rdsw = card.or("rdsw", 0.0);
-    let mut rds0 = (rdsw + card.or("prt", 0.0) * heat) / (weff * 1e6).powf(card.or("wr", 1.0));
+    let mut rds0 = (rdsw + card.or("prt", 0.0) * heat) / real::pow(weff * 1e6, card.or("wr", 1.0));
     if check && rdsw < 0.0 {
         rds0 = repair("rdsw", rdsw, 0.0);
     } else if check && rds0 > 0.0 && rds0 < 0.001 {
@@ -550,7 +559,7 @@ fn parameters(
     let cgso = checked("cgso", overlap("cgso", cgsl));
     let cgdo = checked("cgdo", overlap("cgdo", cgdl));
     let cgbo = checked("cgbo", card.or("cgbo", 2.0 * dwc * cox));
-    let cf = card.or("cf", 2.0 * EPSOX / PI * (1.0 + 0.4e-6 / tox).ln());
+    let cf = card.or("cf", 2.0 * EPSOX / PI * real::ln(1.0 + 0.4e-6 / tox));
 
     // Junctions
     let nj = positive(d, card, "nj", 1.0)?;
@@ -558,26 +567,26 @@ fn parameters(
     let growth = if temp == tnom {
         1.0
     } else {
-        ((gap(tnom) / vtm0 - gap(temp) / vtm + card.or("xti", 3.0) * ratio.ln()) / nj).exp()
+        real::exp((gap(tnom) / vtm0 - gap(temp) / vtm + card.or("xti", 3.0) * real::ln(ratio)) / nj)
     };
     let (js, jsw) = (card.or("js", 1e-4) * growth, card.or("jsw", 0.0) * growth);
     let ijth = not_negative("ijth", 0.1)?;
     let cjsw = card.or("cjsw", 5e-10);
     let (mjsw, pbsw) = (card.or("mjsw", 0.33), card.or("pbsw", 1.0).max(0.1));
     let depletion = |c: f64, tc: &str, grading: f64, pb: f64, tpb: &str, size: f64| {
-        let c = c * (1.0 + card.or(tc, 0.0) * dt).max(0.0) * size * m;
+        let c = c * math::max(1.0 + card.or(tc, 0.0) * dt, 0.0) * size * m;
         let pb = (pb - card.or(tpb, 0.0) * dt).max(0.01);
         Depletion::new(c, pb, grading, 0.0).map_err(&fault)
     };
     let junction = |area: &str, perimeter: &str| {
         let (area, perimeter) = (d.params.get_or(area, 0.0), d.params.get_or(perimeter, 0.0));
-        let is = if area <= 0.0 && perimeter <= 0.0 { 1e-14 } else { (area * js + perimeter * jsw).max(0.0) };
+        let is = if area <= 0.0 && perimeter <= 0.0 { 1e-14 } else { math::max(area * js + perimeter * jsw, 0.0) };
         let (outside, along_gate) =
             if perimeter < weff { (0.0, perimeter) } else { (perimeter - weff, weff) };
         Ok(Junction {
             is,
             vte,
-            v_knee: if is > 0.0 && ijth > 0.0 { vte * (ijth / is + 1.0).ln() } else { f64::INFINITY },
+            v_knee: if is > 0.0 && ijth > 0.0 { vte * real::ln(ijth / is + 1.0) } else { f64::INFINITY },
             knee: ijth,
             bottom: depletion(card.or("cj", 5e-4), "tcj", card.or("mj", 0.5), card.or("pb", 1.0).max(0.1), "tpb", area)?,
             side: depletion(cjsw, "tcjsw", mjsw, pbsw, "tpbsw", outside)?,
@@ -632,7 +641,7 @@ fn parameters(
         vth_shift_b: card.or("kt2", 0.022) * heat,
         eta0: card.or("eta0", 0.08),
         etab: card.or("etab", -0.07),
-        theta0: twice((-0.5 * dsub * leff / reach).exp()),
+        theta0: twice(real::exp(-0.5 * dsub * leff / reach)),
         nfactor: card.or("nfactor", 1.0),
         cdsc: card.or("cdsc", 2.4e-4),
         cdscb: card.or("cdscb", 0.0),
@@ -661,7 +670,7 @@ fn parameters(
         delta: not_negative("delta", 0.01)?,
         litl: (3.0 * xj * tox).sqrt(),
         pclm: positive(d, card, "pclm", 1.3)?,
-        theta_rout: card.or("pdiblc1", 0.39) * twice((-0.5 * drout * leff / reach).exp()) + card.or("pdiblc2", 0.0086),
+        theta_rout: card.or("pdiblc1", 0.39) * twice(real::exp(-0.5 * drout * leff / reach)) + card.or("pdiblc2", 0.0086),
         pdiblcb: card.or("pdiblcb", 0.0),
         pvag: card.or("pvag", 0.0),
         pscbe1,
@@ -672,9 +681,9 @@ fn parameters(
         voffcv: card.or("voffcv", 0.0),
         vfbzb: vfbzb + delvto,
         ldeb: (EPSSI * vtm0 / (CHARGE * nch * 1e6)).sqrt() / 3.0,
-        acde: card.or("acde", 1.0) * (nch / 2e16).powf(-0.25),
+        acde: card.or("acde", 1.0) * real::pow(nch / 2e16, -0.25),
         moin: positive(d, card, "moin", 15.0)?,
-        bulk_factor_cv: 1.0 + (not_negative("clc", 0.1e-6)? / leff_cv).powf(card.or("cle", 0.6)),
+        bulk_factor_cv: 1.0 + real::pow(not_negative("clc", 0.1e-6)? / leff_cv, card.or("cle", 0.6)),
         cgso: (cgso + cf) * weff_cv,
         cgdo: (cgdo + cf) * weff_cv,
         cgbo: cgbo * leff_cv,
@@ -1063,6 +1072,17 @@ impl Model<3, 4, 2> for Transistor {
     const LIMITED: usize = 3;
     const COST: f64 = 300.0;
     const INTERNALS: &'static [&'static str] = &["id", "gm", "gds", "gmbs", "vth", "vdsat", "ibd", "ibs", "vgs", "vds", "vbs"];
+    const CHARGE_ONLY: &'static [usize] = &[GATE];
+
+    /// Below the threshold the current of the channel is an exponential of all four voltages
+    /// whose exponents add up to those of a junction with `n` = 1. Products of such
+    /// exponentials bend up to 1.4 times as fast where the tests look.
+    fn bend(&self, p: &Params<f64>) -> f64 {
+        let junctions = [&p.source, &p.drain].map(|j| {
+            shortest([(j.is > 0.0, j.vte), (true, j.bottom.bend()), (true, j.side.bend()), (true, j.gate_side.bend())])
+        });
+        (0.5 * p.vtm).min(junctions[0]).min(junctions[1])
+    }
 
     #[inline(always)]
     fn flows<L: LaneWith<Dual<L, 3>>>(

@@ -1,0 +1,24 @@
+Behavioural elements: charge, resistance and capacitance that depend on voltages, tables and polynomials
+Vin in 0 dc 1 ac 1 sin(1 0.8 3meg 0 0)
+R1 in a 1k
+B1 a 0 i = 1p*ddt(v(a) + 0.2*v(a)^2) + 0.1m*tanh(v(a))
+R2 in b r = '1k*(1 + 0.3*v(b)^2 + 0.001*(temper - 27))'
+C2 b 0 c = '2p*(1 + 0.4*tanh(v(b)))'
+E1 c 0 value = {v(a)*v(b) + 0.1*i(Vm)*1k}
+R3 c d 1k
+Vm d m 0
+G1 0 m value = {-0.3m*v(m)*abs(v(m)) + 0.1m*sin(3*v(b))}
+C3 m 0 1p
+E2 e 0 table {v(b)} = (0, 0) (0.5, 0.9) (1.2, 1.1) (2, 0.4)
+C5 e 0 q = '1p*v(e) + 0.2p*v(e)*v(e)'
+R4 e f 1k
+C4 f 0 3p
+F1 0 g poly(1) Vm 0 1.1 200
+H1 h 0 poly(1) Vm 0 1k 1e5
+R5 g h 1k
+R6 g 0 2k
+.temp 55
+.dc Vin -1 3 0.1
+.ac dec 5 10k 1g
+.tran 5n 0.8u
+.end

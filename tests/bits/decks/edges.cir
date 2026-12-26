@@ -1,0 +1,12 @@
+Functions of large and small numbers
+Vx x 0 0
+Bbig big 0 v = sin(10^(v(x)))
+Bbig2 big2 0 v = cos(10^(1.7*v(x))) + tan(10^(v(x)/2))
+Bsmall small 0 v = tanh(10^(-v(x)))*1e3 + sinh(10^(-v(x)))
+Bmany many 0 v = exp(-10*v(x)) + exp(20*v(x))*1e-90
+Blog log 0 v = log10(10^(-3*v(x))) + ln(1e-300*10^(v(x)))
+Barea area 0 v = asinh(10^(2*v(x)))*1e-3 + acosh(1 + 10^(-v(x))) + atanh(10^(-v(x)))
+Broot root 0 v = pwr(v(x), 0.3) + pwrs(-v(x), 1.7) + 1.0001^(1000*v(x))
+Batan atan 0 v = atan(10^(v(x))) + atan2(-10^(-v(x)), -1)
+.dc Vx 0.01 17.01 0.17
+.end

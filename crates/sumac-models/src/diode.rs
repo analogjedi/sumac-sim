@@ -11,11 +11,11 @@
 use crate::card::constants::{CELSIUS, EPS_OXIDE, K, REFERENCE};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape};
-use crate::junction::{self, at_temperature, critical_voltage, silicon_gap, thermal_voltage, Depletion};
+use crate::junction::{self, at_temperature, critical_voltage, hold, silicon_gap, thermal_voltage, Depletion};
 use crate::{error, only};
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
 use sumac_device::{BuildError, DeviceBuilder, System, UnknownKind};
-use sumac_num::{Dual, Lane, LaneWith, MaskOps};
+use sumac_num::{real, Dual, Lane, LaneWith, MaskOps};
 
 pub(crate) const NAMES: Names = Names {
     kinds: &[ModelKind::D],
@@ -219,7 +219,7 @@ fn parameters(
     if ![0.0, 1.0, 2.0].contains(&tlev) {
         return Err(error(d, format!("diode model '{}' has tlev={tlev}; 0, 1 and 2 are supported", card.name)));
     }
-    let growth = |n: f64, xti: f64, scale: f64| ((exponent(scale) + xti * (t / tnom).ln()) / n).exp();
+    let growth = |n: f64, xti: f64, scale: f64| real::exp((exponent(scale) + xti * real::ln(t / tnom)) / n);
     let (n, n_side) = (positive("n", 1.0)?, positive("ns", 1.0)?);
     let (n_recombination, n_tunnel) = (positive("nr", 2.0)?, positive("ntun", 30.0)?);
     let xti = card.or("xti", 3.0);
@@ -230,21 +230,22 @@ fn parameters(
 
     let bottom_m = card.or("m", 0.5) * polynomial("tm1", "tm2");
     let side_m = card.or("mjsw", 0.33);
-    let layer = |potential: f64, c: f64, m: f64, fc: f64, [tpb, tc]: [&str; 2]| {
+    let mut layer = |name: &str, c: f64, m: f64, fc: f64, [tpb, tc]: [&str; 2]| {
+        let own = card.or(name, 1.0);
         let (potential, c) = match card.or("tlevc", 0.0) {
-            0.0 if tlev == 2.0 => at_temperature(t, tnom, gap, potential, c, m),
-            0.0 => at_temperature(t, tnom, silicon_gap, potential, c, m),
+            0.0 if tlev == 2.0 => at_temperature(t, tnom, gap, own, c, m),
+            0.0 => at_temperature(t, tnom, silicon_gap, own, c, m),
             1.0 => {
                 let dt = t - REFERENCE;
-                (potential - card.or(tpb, 0.0) * dt, c * (1.0 + card.or(tc, 0.0) * dt))
+                (own - card.or(tpb, 0.0) * dt, c * (1.0 + card.or(tc, 0.0) * dt))
             }
             other => return Err(error(d, format!("diode model '{}' has tlevc={other}; use 0 or 1", card.name))),
         };
+        let potential = if c == 0.0 { potential } else { hold(potential, [&card.name, name], own, t, warnings) };
         Depletion::new(c, potential, m, fc).map_err(|e| error(d, format!("{e} (model '{}')", card.name)))
     };
-    let bottom = layer(card.or("vj", 1.0), card.or("cjo", 0.0) * area_m, bottom_m, card.or("fc", 0.5), ["tpb", "cta"])?;
-    let side =
-        layer(card.or("php", 1.0), card.or("cjp", 0.0) * perimeter_m, side_m, card.or("fcs", 0.5), ["tphp", "ctp"])?;
+    let bottom = layer("vj", card.or("cjo", 0.0) * area_m, bottom_m, card.or("fc", 0.5), ["tpb", "cta"])?;
+    let side = layer("php", card.or("cjp", 0.0) * perimeter_m, side_m, card.or("fcs", 0.5), ["tphp", "ctp"])?;
 
     let vt_breakdown = positive("nbv", n)? * vt;
     let breakdown = match card.get("bv") {
@@ -310,7 +311,7 @@ fn parameters(
         start: if off || critical.is_infinite() { 0.0 } else { critical },
         critical,
         four_kt: 4.0 * K * t,
-        flicker: card.or("kf", 0.0) * m.powf(1.0 - af),
+        flicker: card.or("kf", 0.0) * real::pow(m, 1.0 - af),
         flicker_exponent: af,
     }))
 }
@@ -321,9 +322,9 @@ fn breakdown_voltage(bv: f64, ibv: f64, is: f64, vt_breakdown: f64, vt: f64) -> 
     if ibv < is * bv / vt {
         return Some(bv);
     }
-    let mut v = bv - vt_breakdown * (1.0 + ibv / is).ln();
+    let mut v = bv - vt_breakdown * real::ln(1.0 + ibv / is);
     for _ in 0..1000 {
-        let next = bv - vt_breakdown * (ibv / is + 1.0 - v / vt).ln();
+        let next = bv - vt_breakdown * real::ln(ibv / is + 1.0 - v / vt);
         if (next - v).abs() <= 1e-15 * bv.abs() {
             return Some(next);
         }
@@ -358,6 +359,18 @@ impl Model<1, 1, 1> for Junction {
     const LIMITED: usize = 1;
     const COST: f64 = 30.0;
     const INTERNALS: &'static [&'static str] = &["vd", "id", "gd", "cd", "charge"];
+
+    fn bend(&self, p: &Params<f64>) -> f64 {
+        junction::shortest([
+            (true, p.vte),
+            (p.is_side > 0.0, p.vte_side),
+            (p.breakdown.is_finite(), p.vt_breakdown),
+            (p.recombination > 0.0, p.vt_recombination),
+            (p.tunnel > 0.0 || p.tunnel_side > 0.0, p.vt_tunnel),
+            (true, p.bottom.bend()),
+            (true, p.side.bend()),
+        ])
+    }
 
     #[inline(always)]
     fn flows<L: LaneWith<Dual<L, 1>>>(

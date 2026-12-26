@@ -1,0 +1,19 @@
+A differential pair of the kit with its random mismatch, and a mirror
+.lib "$SUMAC_SKY130" tt
+.option seed=1234
+.param mc_mm_switch=1
+Vdd vdd 0 1.8
+Vp p 0 dc 0.9 ac 1
+Vn n 0 0.9
+X1 a p t 0 sky130_fd_pr__nfet_01v8 w=4 l=0.5
+X2 b n t 0 sky130_fd_pr__nfet_01v8 w=4 l=0.5
+X3 a a vdd vdd sky130_fd_pr__pfet_01v8 w=4 l=1
+X4 b a vdd vdd sky130_fd_pr__pfet_01v8 w=4 l=1
+X5 t r 0 0 sky130_fd_pr__nfet_01v8 w=2 l=1
+X6 r r 0 0 sky130_fd_pr__nfet_01v8 w=2 l=1
+I1 vdd r 10u
+C1 b 0 50f
+.op
+.dc Vp 0.85 0.95 0.01
+.noise v(b) Vp dec 4 1k 1g
+.end

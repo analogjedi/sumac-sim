@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use crate::paths::Paths;
 use crate::system::Unknown;
 use sumac_circuit::DeviceId;
 use sumac_num::Lane;
@@ -204,18 +205,18 @@ pub struct Unnoticed<'a> {
     pub charge: f64,
 }
 
-/// When something first differs, between `from`, where it does not, and `to`: a
-/// moment at which it does, late by at most 1e-12 of the interval. Nothing if it does
-/// not differ at `to`.
+/// When something first differs, between `from`, where it does not, and `to`: a time at
+/// which it does, and at the number next to it does not. Nothing if it does not differ
+/// at `to`.
 pub fn first_change(from: f64, to: f64, mut differs: impl FnMut(f64) -> bool) -> Option<f64> {
     if !differs(to) {
         return None;
     }
     let (mut before, mut after) = (from, to);
-    while after - before > 1e-12 * (to - from) {
+    loop {
         let middle = 0.5 * (before + after);
         if middle <= before || middle >= after {
-            break;
+            return Some(after);
         }
         if differs(middle) {
             after = middle;
@@ -223,7 +224,6 @@ pub fn first_change(from: f64, to: f64, mut differs: impl FnMut(f64) -> bool) ->
             before = middle;
         }
     }
-    Some(after)
 }
 
 /// Many instances of one device model, evaluated together.
@@ -266,6 +266,30 @@ pub trait DeviceBatch: Send + Sync {
     /// Whether the device has states between which its equations jump.
     fn jumps(&self) -> Jumps {
         Jumps::Never
+    }
+
+    /// How far the voltages of an instance may move before its equations bend, in volts:
+    /// while no terminal moves by more than `s` times this length, no derivative of a
+    /// current or charge changes by more than a factor `e^(2 s)`, or by as much of the
+    /// largest derivative of that current or charge, in the state the instance is held in.
+    /// For a junction that is its `n kT/q`. Infinite if the equations are straight lines, 0
+    /// if the device cannot say. Where two formulas of a model meet with different slopes
+    /// there is no such length, and nothing is promised.
+    ///
+    /// Newton's method takes a point for solved when the correction that is left is small
+    /// against this. An exponential may be steep enough to make any correction in volts a
+    /// large one, and nobody but the device knows. One that answers 0 is judged by its
+    /// derivatives at that point alone, which are blind to a constant part.
+    fn bend(&self, _instance: usize) -> f64 {
+        0.0
+    }
+
+    /// So many of the first entries of the Jacobian are the wiring of a source and the same
+    /// wherever the circuit is: that its current flows through its nodes, and that it holds
+    /// the voltage between them. A row without them is what the law of the device gives,
+    /// which is how one that does not say how fast it bends is judged.
+    fn wiring(&self) -> usize {
+        0
     }
 
     /// Like `eval` with [`Limiting::Off`], but every instance stays in the state that
@@ -319,6 +343,11 @@ pub trait DeviceBatch: Send + Sync {
     fn acts_by_itself(&self) -> bool {
         false
     }
+    /// Whether a charge of the device contains the time, so that it may change while every
+    /// voltage stays what it is.
+    fn moves_charge_by_itself(&self) -> bool {
+        false
+    }
 
     /// Noise sources of one instance at the operating point `cx.x`. Noise
     /// analysis solves that point for itself, with nothing to remember, so a
@@ -330,6 +359,15 @@ pub trait DeviceBatch: Send + Sync {
         None
     }
 
+    /// The resistance in ohms, at `cx.x`, of an instance that is a resistor whose value is
+    /// an expression. Nothing for any other device, and for a resistor with a number.
+    fn resistance(&self, _cx: &EvalCx<'_>, _instance: usize) -> Option<f64> {
+        None
+    }
+    /// From now on the resistance of such an instance is `part` of what its expression gives
+    /// and the rest of `ohms`. In the beginning all of it is what the expression gives.
+    fn hold_resistance(&mut self, _instance: usize, _ohms: f64, _part: f64) {}
+
     /// Names of the internal values [`DeviceBatch::internals`] reports.
     fn internal_names(&self) -> &[&'static str] {
         &[]
@@ -339,4 +377,26 @@ pub trait DeviceBatch: Send + Sync {
     /// device remembers, as the conductance of a switch inside its hysteresis band
     /// does, cannot be reported here and must be left out.
     fn internals(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut [f64]) {}
+
+    /// Which local unknowns exchange direct current with one another, and which charge.
+    /// What only holds a charge or controls something, like the gate of a transistor,
+    /// leaves its node without a steady state that the DC equations could find, and the
+    /// engine has to know. About a device that does not say, it concludes nothing.
+    fn paths(&self) -> Paths {
+        Paths::unknown(self.topology().n_local)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_change;
+
+    #[test]
+    fn a_change_is_placed_at_the_first_number_that_shows_it() {
+        let next = |t: f64| f64::from_bits(t.to_bits() + 1);
+        for right in [next(1e-3), 1.1e-3, 0.7, next(0.7), 1.0] {
+            assert_eq!(first_change(1e-3, 1.0, |t| t >= right), Some(right));
+        }
+        assert_eq!(first_change(1e-3, 1.0, |t| t > 1.0), None);
+    }
 }

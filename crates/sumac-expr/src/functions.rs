@@ -37,7 +37,7 @@
 //! so that a failure elsewhere is not hidden.
 
 use crate::ast::{BinOp, Func};
-use sumac_num::math;
+use sumac_num::{math, real};
 
 /// How far to step away from a point where the value or the slope is infinite.
 /// Large enough that a Newton step computed there stays within reason, small
@@ -81,7 +81,7 @@ pub(crate) fn unary(f: Func, x: f64) -> f64 {
         Func::Sqrt => (if x < 0.0 { 0.0 } else { x }).sqrt(),
         Func::Exp => exp(x),
         Func::Ln => math::ln(if x < f64::MIN_POSITIVE { f64::MIN_POSITIVE } else { x }),
-        Func::Log10 => (if x < f64::MIN_POSITIVE { f64::MIN_POSITIVE } else { x }).log10(),
+        Func::Log10 => real::log10(if x < f64::MIN_POSITIVE { f64::MIN_POSITIVE } else { x }),
         Func::Abs => x.abs(),
         Func::Sgn => {
             if x > 0.0 {
@@ -92,30 +92,30 @@ pub(crate) fn unary(f: Func, x: f64) -> f64 {
                 x
             }
         }
-        Func::Sin => x.sin(),
-        Func::Cos => x.cos(),
-        Func::Tan => x.tan(),
-        Func::Asin => x.clamp(-1.0, 1.0).asin(),
-        Func::Acos => x.clamp(-1.0, 1.0).acos(),
-        Func::Atan => x.atan(),
+        Func::Sin => real::sin(x),
+        Func::Cos => real::cos(x),
+        Func::Tan => real::tan(x),
+        Func::Asin => real::asin(x.clamp(-1.0, 1.0)),
+        Func::Acos => real::acos(x.clamp(-1.0, 1.0)),
+        Func::Atan => real::atan(x),
         Func::Sinh => {
             if x.abs() > EXP_LINEAR {
                 0.5 * exp(x.abs()).copysign(x)
             } else {
-                x.sinh()
+                real::sinh(x)
             }
         }
         Func::Cosh => {
             if x.abs() > EXP_LINEAR {
                 0.5 * exp(x.abs())
             } else {
-                x.cosh()
+                real::cosh(x)
             }
         }
-        Func::Tanh => x.tanh(),
-        Func::Asinh => x.asinh(),
-        Func::Acosh => (if x < 1.0 { 1.0 } else { x }).acosh(),
-        Func::Atanh => x.clamp(-BELOW_ONE, BELOW_ONE).atanh(),
+        Func::Tanh => real::tanh(x),
+        Func::Asinh => real::asinh(x),
+        Func::Acosh => real::acosh(if x < 1.0 { 1.0 } else { x }),
+        Func::Atanh => real::atanh(x.clamp(-BELOW_ONE, BELOW_ONE)),
         Func::Floor => x.floor(),
         Func::Ceil => x.ceil(),
         Func::Nint => x.round_ties_even(),
@@ -177,8 +177,8 @@ pub(crate) fn unary_slope(f: Func, x: f64, y: f64) -> f64 {
         Func::Ln => log_slope(x),
         Func::Log10 => std::f64::consts::LOG10_E * log_slope(x),
         Func::Abs => unary(Func::Sgn, x),
-        Func::Sin => x.cos(),
-        Func::Cos => -x.sin(),
+        Func::Sin => real::cos(x),
+        Func::Cos => -real::sin(x),
         Func::Tan => 1.0 + y * y,
         Func::Asin => arc_slope(x),
         Func::Acos => -arc_slope(x),
@@ -187,10 +187,10 @@ pub(crate) fn unary_slope(f: Func, x: f64, y: f64) -> f64 {
         Func::Cosh => unary(Func::Sinh, x.clamp(-EXP_LINEAR, EXP_LINEAR)),
         Func::Tanh => {
             // 1 - y^2 would lose all its digits where tanh is nearly flat.
-            let c = x.cosh();
+            let c = real::cosh(x);
             1.0 / (c * c)
         }
-        Func::Asinh => 1.0 / x.hypot(1.0),
+        Func::Asinh => 1.0 / real::hypot(x, 1.0),
         Func::Acosh => {
             if x < 1.0 {
                 0.0
@@ -243,13 +243,23 @@ fn arc_slope(x: f64) -> f64 {
     }
 }
 
+/// `a^b`. For IEEE 754 `NaN^0` and `1^NaN` are 1. Here that would hide a failure elsewhere,
+/// and with a sign that depends on the processor if it is taken from that `NaN`.
+fn power(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        a + b
+    } else {
+        real::pow(a, b)
+    }
+}
+
 /// Value of a function of two arguments.
 #[inline]
 pub(crate) fn binary_func(f: Func, a: f64, b: f64) -> f64 {
     match f {
         // Adding 0 turns -0 into 0. The sign of a zero is an accident of how it
         // was computed and must not decide between pi and -pi.
-        Func::Atan2 => (a + 0.0).atan2(b + 0.0),
+        Func::Atan2 => real::atan2(a + 0.0, b + 0.0),
         // Written so that a NaN on either side survives.
         Func::Min => {
             if a < b || a.is_nan() {
@@ -267,9 +277,9 @@ pub(crate) fn binary_func(f: Func, a: f64, b: f64) -> f64 {
         }
         Func::Pwr => {
             if a == 0.0 && b < 0.0 {
-                ASIDE.powf(b)
+                real::pow(ASIDE, b)
             } else {
-                a.abs().powf(b)
+                power(a.abs(), b)
             }
         }
         Func::Pwrs => {
@@ -282,7 +292,7 @@ pub(crate) fn binary_func(f: Func, a: f64, b: f64) -> f64 {
                     0.0
                 }
             } else {
-                a.abs().powf(b).copysign(a)
+                power(a.abs(), b).copysign(a)
             }
         }
         _ => unreachable!("{f:?} does not take two arguments"),
@@ -336,7 +346,7 @@ fn power_slope_at_zero(p: f64) -> f64 {
     if p == 1.0 {
         1.0
     } else if p > 0.0 && p < 1.0 {
-        p * ASIDE.powf(p - 1.0)
+        p * real::pow(ASIDE, p - 1.0)
     } else {
         0.0
     }
@@ -387,9 +397,9 @@ pub(crate) fn operator(op: BinOp, a: f64, b: f64) -> f64 {
         }
         BinOp::Pow => {
             if a > 0.0 {
-                a.powf(b)
+                power(a, b)
             } else if a < 0.0 {
-                a.powf(b.round())
+                power(a, b.round())
             } else if a == 0.0 {
                 0.0
             } else {
@@ -470,8 +480,8 @@ impl Func {
             Func::Pwr | Func::Pwrs if x == 0.0 && args[1] < 0.0 => Err("zero to a negative power"),
             // The straight continuation is for trial solutions only.
             Func::Exp => checked(math::exp(x)),
-            Func::Sinh => checked(x.sinh()),
-            Func::Cosh => checked(x.cosh()),
+            Func::Sinh => checked(real::sinh(x)),
+            Func::Cosh => checked(real::cosh(x)),
             Func::Limit => checked(limit(x, args[1], args[2])),
             _ if self.arity() == 2 => checked(binary_func(self, x, args[1])),
             _ => checked(unary(self, x)),

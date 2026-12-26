@@ -10,9 +10,16 @@ use std::fmt;
 #[non_exhaustive]
 pub enum Error {
     Build(BuildError),
-    /// The equations have no unique solution, for example because of a loop of
-    /// voltage sources or a node without a path for direct current.
+    /// The equations have no unique solution at some point, and only the numbers show it: a
+    /// gain cancels something, or a slope is zero there.
     Singular { unknowns: Vec<String> },
+    /// The equations have no unique solution at any point, and the structure of the circuit
+    /// tells the reason: a ring of voltage sources, or a current into something that nothing
+    /// links with ground. In words.
+    Undetermined(String),
+    /// A current charges a part of the circuit from which no direct current returns, or a
+    /// voltage stands across a coil without resistance: something rises for ever. In words.
+    NoSteadyState(String),
     /// Newton's method failed with every strategy. Lists the unknowns that were
     /// still moving most.
     NoConvergence { analysis: &'static str, unknowns: Vec<String> },
@@ -42,9 +49,13 @@ impl fmt::Display for Error {
             Error::Build(e) => e.fmt(f),
             Error::Singular { unknowns } => write!(
                 f,
-                "no unique solution at {}: look for a loop of voltage sources or inductors, or a node without a DC path to ground",
+                "no unique solution at {}: whatever would decide about it cancels, as where a controlled source or a negative \
+                 resistance takes back just what a resistor gives, or does not react, as a behavioral source at its limit. A \
+                 resistor to ground, or one in series with a coil or voltage source, would decide",
                 unknowns.join(", ")
             ),
+            Error::Undetermined(what) => write!(f, "no unique solution: {what}"),
+            Error::NoSteadyState(what) => write!(f, "no steady state: {what}"),
             Error::NoConvergence { analysis, unknowns } => {
                 write!(f, "{analysis} did not converge; still changing: {}", unknowns.join(", "))
             }

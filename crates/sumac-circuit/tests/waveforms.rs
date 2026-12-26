@@ -200,6 +200,139 @@ fn no_corner_is_invented() {
     }
 }
 
+/// Waves that are no straight lines, and the size of each up to a given time.
+fn random_curve(r: &mut Random) -> (Wave, impl Fn(f64) -> f64) {
+    let delay = if r.next() < 0.3 { 0.0 } else { r.within(-3e-9, 6e-9) };
+    let phase = r.within(-180.0, 180.0);
+    let (a, b) = (r.within(-1.0, 1.0), r.within(-1.0, 1.0));
+    let freq = 10f64.powf(r.within(7.0, 9.5));
+    let mut grows = 0.0;
+    let wave = match (r.next() * 4.0) as usize {
+        0 => {
+            let damping = [0.0, r.within(0.0, 3e8), r.within(-3e8, 0.0)][(r.next() * 3.0) as usize];
+            grows = (-damping).max(0.0);
+            Wave::Sin { offset: a, amplitude: b, freq, delay, damping, phase }
+        }
+        1 => {
+            let (rise_delay, fall_delay) = (delay, delay + r.within(-1e-9, 5e-9));
+            let (rise_tau, fall_tau) = (r.within(0.1e-9, 3e-9), r.within(0.1e-9, 3e-9));
+            Wave::Exp { v1: a, v2: b, rise_delay, rise_tau, fall_delay, fall_tau }
+        }
+        2 => {
+            let (index, signal) = (r.within(0.0, 8.0), freq * r.within(0.01, 1.0));
+            Wave::Sffm { offset: a, amplitude: b, carrier: freq, index, signal, delay, phase_c: phase, phase_s: 20.0 }
+        }
+        _ => {
+            let modulating = freq * r.within(0.01, 1.0);
+            Wave::Am { offset: 0.1, modulation_offset: a, amplitude: b, modulating, carrier: freq, delay, phase_m: phase, phase_c: 75.0 }
+        }
+    };
+    let size = match wave {
+        Wave::Exp { .. } => (b - a).abs(),
+        Wave::Am { .. } => a.abs() + b.abs(),
+        _ => b.abs(),
+    };
+    (wave, move |t: f64| size * (grows * (t - delay).max(0.0)).exp())
+}
+
+/// Between two points a wave stays as close to the straight line between them as its
+/// curvature says, and that says not much more than is true.
+#[test]
+fn no_wave_turns_more_sharply_than_it_says() {
+    let mut r = Random(0x9e37_79b9_7f4a_7c15);
+    let mut closest = 0.0f64;
+    for n in 0..4000 {
+        let (w, size) = random_curve(&mut r);
+        w.check().unwrap();
+        let from = if r.next() < 0.3 { w.next_corner(0.0).min(1e-7) } else { r.within(0.0, 20e-9) };
+        let sharp = w.curvature(from);
+        let most = w.next_corner(from) - from;
+        // Up to a period or two, and short enough to be nearly a parabola.
+        for h in [1.0, 0.1].map(|part| (part * r.within(0.0, 10.0) / sharp.sqrt()).min(most)) {
+            if !h.is_finite() {
+                continue; // nothing moves any more, or not yet
+            }
+            let v = |s: f64| w.value(from + h * s);
+            // Just after a jump: values belong to what comes before.
+            let (a, b) = (v(1e-9), v(1.0));
+            let farthest = (1..400).map(|k| k as f64 / 400.0).map(|s| (v(s) - (a + (b - a) * s)).abs()).fold(0.0, f64::max);
+            let bound = h * h / 8.0 * sharp * size(from + h);
+            assert!(farthest <= bound * (1.0 + 1e-6) + 1e-7 * size(from + h), "wave {n}: {farthest} V, not {bound} V: {w:?}");
+            if h * h * sharp > 1e-3 {
+                closest = closest.max(farthest / bound);
+            }
+        }
+    }
+    assert!(closest > 0.95, "the bound is {closest} times too wide at best");
+}
+
+/// A wave without a size does not turn, nor does one that has died away or not begun.
+#[test]
+fn a_wave_that_is_not_there_does_not_turn() {
+    let sine = |amplitude, delay, damping| Wave::Sin { offset: 1.0, amplitude, freq: 1e8, delay, damping, phase: 0.0 };
+    assert_eq!(sine(0.0, 0.0, 0.0).curvature(1e-3), 0.0);
+    assert_eq!(sine(1.0, 2e-3, 0.0).curvature(1e-3), 0.0);
+    // Times that differ by rounding are the same.
+    assert_eq!(sine(1.0, 1e-3, 0.0).curvature(1e-3 * (1.0 - f64::EPSILON)), (1e8 * std::f64::consts::TAU).powi(2));
+    assert!(sine(1.0, 0.0, 1e6).curvature(1e-3) < 1e-300);
+    let exp = |v2, rise_delay| Wave::Exp { v1: 0.0, v2, rise_delay, rise_tau: 1e-9, fall_delay: 0.0, fall_tau: 1e-9 };
+    assert_eq!((exp(0.0, 0.0).curvature(0.0), exp(1.0, 1e-9).curvature(0.0)), (0.0, 0.0));
+    assert!(exp(1.0, 0.0).curvature(1e-6) < 1e-300);
+    let fm = Wave::Sffm { offset: 0.0, amplitude: 0.0, carrier: 1e8, index: 1.0, signal: 1e6, delay: 0.0, phase_c: 0.0, phase_s: 0.0 };
+    let am = |modulation_offset| Wave::Am { offset: 1.0, modulation_offset, amplitude: 0.0, modulating: 1e6, carrier: 1e8, delay: 0.0, phase_m: 0.0, phase_c: 0.0 };
+    assert_eq!((fm.curvature(1e-3), am(0.0).curvature(1e-3)), (0.0, 0.0));
+    assert!(am(0.5).curvature(1e-3) > 0.0);
+}
+
+/// Between two corners the slope is that of the values, and at each of them that of the side
+/// that is asked for.
+#[test]
+fn slopes_are_those_of_the_values() {
+    let mut r = Random(0xd1b5_4a32_d192_ed03);
+    let mut checked = 0;
+    for n in 0..4000 {
+        let w = if n % 2 == 0 { random_curve(&mut r).0 } else { random_wave(&mut r) };
+        w.check().unwrap();
+        let start = r.within(0.0, 10e-9);
+        let from = Some(w.next_corner(start)).filter(|t| t.is_finite()).unwrap_or(start);
+        let to = w.next_corner(from).min(from + 5e-9);
+        // Shorter ones say more about rounding.
+        if to - from < 1e-12 {
+            continue;
+        }
+        let sharp = w.curvature(from);
+        let d = 1e-3 * (to - from).min(1.0 / sharp.sqrt());
+        let quotient = |t: f64| (w.value(t + 0.5 * d) - w.value(t - 0.5 * d)) / d;
+        let largest = (0..=20).map(|k| quotient(from + d + (to - from - 2.0 * d) * k as f64 / 20.0).abs()).fold(0.0, f64::max);
+        let same = |slope: f64, quotient: f64, what: &str| {
+            assert!((slope - quotient).abs() <= 0.03 * largest + 1.0, "wave {n}, {what}: {slope:e} V/s, not {quotient:e} V/s: {w:?}");
+        };
+        let gap = 4.0 * f64::EPSILON * to;
+        let middle = r.within(from + 2.0 * d, to - 2.0 * d);
+        same(w.slope(middle, gap, true), quotient(middle), "in between");
+        assert_eq!(w.slope(middle, gap, true), w.slope(middle, gap, false));
+        same(w.slope(from, gap, true), quotient(from + d), "after a corner");
+        same(w.slope(to, gap, false), quotient(to - d), "before a corner");
+        checked += 1;
+    }
+    assert!(checked > 3000, "only {checked}");
+}
+
+/// No two values are further apart, and those of a wave that turns are nearly as far.
+#[test]
+fn a_wave_swings_as_far_as_it_says() {
+    let mut r = Random(0x94d0_49bb_1331_11eb);
+    for n in 0..1000 {
+        let (w, _) = random_curve(&mut r);
+        let swing = w.swing();
+        let values: Vec<f64> = (0..2000).map(|k| w.value(1e-6 + 1e-10 * k as f64)).collect();
+        let far = values.iter().fold(f64::MIN, |a, &b| a.max(b)) - values.iter().fold(f64::MAX, |a, &b| a.min(b));
+        assert!(far <= swing * (1.0 + 1e-9), "wave {n}: {far} V, more than {swing} V: {w:?}");
+    }
+    let sine = |damping| Wave::Sin { offset: 1.0, amplitude: -0.5, freq: 1e8, delay: 0.0, damping, phase: 0.0 };
+    assert_eq!((sine(0.0).swing(), sine(1e3).swing(), sine(-1e3).swing()), (1.0, 1.0, f64::INFINITY));
+}
+
 #[test]
 fn jumps_belong_to_what_follows() {
     let mut r = Random(0x2545_f491_4f6c_dd1d);

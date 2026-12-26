@@ -10,6 +10,7 @@
 //! therefore zero, and rows must be exchanged before elimination can start.
 
 use crate::Pattern;
+use sumac_num::math;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -248,10 +249,10 @@ pub fn largest_product(p: &Pattern, sample: &[f64]) -> Option<(Matching, Vec<f64
     let mut cost = vec![f64::INFINITY; p.nnz()];
     let mut tops = vec![0.0; n];
     for c in 0..n {
-        let top = p.col(c).map(|e| sample[e]).fold(0.0, f64::max).ln();
+        let top = math::ln(p.col(c).map(|e| sample[e]).fold(0.0, f64::max));
         tops[c] = top;
         for e in p.col(c).filter(|&e| sample[e] > 0.0) {
-            cost[e] = top - sample[e].ln();
+            cost[e] = top - math::ln(sample[e]);
         }
     }
     let entries = |c: usize| p.col(c).map(|e| (rows[e] as usize, e)).filter(|&(_, e)| cost[e] < f64::INFINITY);
@@ -288,7 +289,7 @@ pub fn largest_product(p: &Pattern, sample: &[f64]) -> Option<(Matching, Vec<f64
         loop {
             for (r, e) in entries(c).filter(|&(r, _)| !done[r]) {
                 // Rounding may leave a reduced cost slightly negative.
-                let d = length + (cost[e] - u[r] - v[c]).max(0.0);
+                let d = length + math::max(cost[e] - u[r] - v[c], 0.0);
                 if d < dist[r] && d < best {
                     if dist[r] == f64::INFINITY {
                         touched.push(r);

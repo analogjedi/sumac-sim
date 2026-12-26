@@ -1,0 +1,18 @@
+A switched-capacitor integrator with an ideal amplifier and a comparator that feeds back
+.model sm sw(vt=0.9 vh=0.05 ron=300 roff=1g)
+Vin in 0 sin(0.1 0.6 0.4meg 0 0)
+Vp1 p1 0 pulse(0 1.8 10n 1n 1n 40n 100n)
+Vp2 p2 0 pulse(0 1.8 60n 1n 1n 40n 100n)
+S1 in a p1 0 sm
+S2 a fb p2 0 sm
+S3 b 0 p1 0 sm
+S4 b x p2 0 sm
+Cs a b 0.5p
+Cp b 0 20f
+Cf x out 1p
+E1 out 0 0 x 5000
+Bq fb 0 v = v(hold) > 0 ? 1 : -1
+S5 out hold p1 0 sm
+Ch hold 0 0.3p
+.tran 5n 1.2u
+.end

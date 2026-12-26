@@ -5,7 +5,7 @@
 //! The layer over the engine, on circuits built in code whose answers are known.
 
 use sumac::circuit::{Analysis, Circuit, Device, Kind, Save, Source, Sweep, SweepScale, SweepTarget, Wave, GROUND};
-use sumac::{raw, Design, ErrorKind, Plot, TranSpec, Unit};
+use sumac::{raw, Design, ErrorKind, Mark, Plot, TranSpec, Unit};
 use std::f64::consts::TAU;
 use std::path::PathBuf;
 
@@ -83,7 +83,9 @@ fn op_ac_tran_and_dc_match_the_formulas() {
     assert_eq!(stats.matrix_nonzeros, 6);
     assert_eq!(stats.analyses.iter().map(|a| a.analysis).collect::<Vec<_>>(), ["op", "ac", "tran", "dc"]);
     assert_eq!(stats.analyses[2].points, tr.points() as u64);
-    assert_eq!(stats.analyses[2].work.accepted + 1, tr.points() as u64);
+    // Every step ends at a point. The rows between them are for the charge.
+    let points = tr.marks.iter().filter(|m| **m == Mark::Point).count();
+    assert_eq!(stats.analyses[2].work.accepted + 1, points as u64);
     let json = stats.to_json();
     for key in ["\"load_s\":", "\"elaborate_s\":", "\"matrix_nonzeros\":6", "\"type\":\"tran\"", "\"accepted\":", "\"refined\":0", "\"renewed\":0"] {
         assert!(json.contains(key), "{key} missing from {json}");

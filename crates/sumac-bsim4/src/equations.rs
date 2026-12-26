@@ -218,6 +218,8 @@ pub(crate) struct Core<L> {
     pub abulk_unbiased: L,
     /// Depletion width under the gate.
     pub xdep: L,
+    /// Series resistance that the current includes.
+    pub rds: L,
     /// Gate voltage without the drop across the depleted layer of the gate, as a
     /// function of the gate voltage.
     pub vgs_eff: Dual<L, 1>,
@@ -461,6 +463,7 @@ pub(crate) fn channel<L: Real>(c: &Channel<L>, bias: Bias<L>, mobility_1: bool) 
         abulk: abulk.v,
         abulk_unbiased: abulk_unbiased.v,
         xdep: xdep.v,
+        rds: rds.v,
         vgs_eff,
         inner: Inner { vbseff: vb, vgst, swing, abulk0 },
     }
@@ -607,6 +610,23 @@ pub(crate) fn charges<L: Real>(c: &Channel<L>, core: &Core<L>, vds: L) -> Charge
     }
 }
 
+/// Charge of the carriers per gate area that makes the channel noise with `tnoimod = 0`:
+/// (10.10) of the manual without `Wactive Lactive NF`.
+///
+/// The manual does not say which `Abulk` and which `Vdseff` it means there. With those of
+/// the current the formula has a pole at `Abulk Vdseff = 2 Vgsteff`, which every transistor
+/// comes to below threshold. So they have to be those of the charge model, where
+/// `AbulkCV Vdseff` ends at `Vgsteff`, and with it the charge at two thirds of its value
+/// without drain voltage. ngspice does the same.
+#[inline(always)]
+pub(crate) fn noise_charge<L: Real>(c: &Channel<L>, core: &Core<L>, vds: L) -> L {
+    let k = L::splat;
+    let bulk = core.inner.abulk0.v * c.bulk_cv;
+    let t0 = bulk * smooth_min(Gdb::constant(vds), Gdb::constant(core.vgsteff / bulk), k(0.02)).v;
+    let t2 = core.vgsteff - t0 * 0.5;
+    centroid(c, core.vgsteff).v * (t2 + t0.sq() / (t2 * 12.0))
+}
+
 /// Charge between gate and lightly doped drain or source.
 #[inline(always)]
 pub(crate) fn overlap_charge<L: Real>(v: L, c0: L, light: L, kappa: L) -> Dual<L, 1> {
@@ -650,6 +670,20 @@ pub(crate) fn junction_current<L: Real>(j: &Junction<L>, v: L) -> Dual<L, 1> {
                 + trap(j.trap_gate, j.trap_nvt_gate, j.trap_v_gate)
         },
     )
+}
+
+/// What the breakdown of a junction adds to [`junction_current`], for the cards that
+/// model it. (11.2) of the manual multiplies the forward current `is (exp(v / nvt) - 1)` by
+/// `1 + xjbvs exp(-(bvs + v) / nvt)`. Multiplied out, the second term leaves
+/// `is xjbvs (exp(-bvs / nvt) - exp(-(bvs + v) / nvt))`, which is zero without a voltage.
+/// Beyond `break_limit` it continues as its tangent.
+#[inline(always)]
+pub(crate) fn breakdown_current<L: Real>(j: &Junction<L>, v: L) -> Dual<L, 1> {
+    let at = v.max(j.break_limit);
+    let current = |v: L| j.break_is * ((j.break_v + v) / -j.nvt).exp();
+    let i = current(at);
+    let slope = i / j.nvt;
+    Dual { v: current(L::splat(0.0)) - i + (v - at) * slope, d: [slope] }
 }
 
 /// Depletion charge of a junction.

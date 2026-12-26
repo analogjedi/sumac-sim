@@ -524,5 +524,771 @@
   "id": "am-opamp-buf",
   "design": "2AMLogic_sky130-opamp",
   "path": "sim/opamp-characterization/records/20261011-101231-39ac614-274895-ss-n40-device-check/buffer.cir"
+ },
+ {
+  "id": "opamp-autosizer",
+  "kit": "gf180",
+  "design": "Prathik28_gf180-opamp-autosizer",
+  "path": "final_opamp.sp",
+  "circuit": "two-stage Miller op-amp: open-loop AC and unity buffer step",
+  "substitute": {
+   "GF180_MODELS/": "",
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0"
+  },
+  "note": "device names of the older kit (nmos_3p3, nmos_6p0) renamed"
+ },
+ {
+  "id": "sar4-adc",
+  "kit": "gf180",
+  "design": "Prathik28_sar-adc-4bit-gf180",
+  "path": "spice/adc_130b.sp",
+  "circuit": "complete transistor-level 4-bit SAR ADC, one conversion",
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0"
+  },
+  "note": "device names of the older kit (nmos_3p3, nmos_6p0) renamed"
+ },
+ {
+  "id": "sar4-ramp",
+  "kit": "gf180",
+  "design": "Prathik28_sar-adc-4bit-gf180",
+  "path": "spice/adc_rampb.sp",
+  "circuit": "the same ADC over an input ramp",
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0"
+  },
+  "analyses": [
+   "tran 20p 1u"
+  ],
+  "note": "device names of the older kit (nmos_3p3, nmos_6p0) renamed; tran shortened from 15.38 us to 1 us"
+ },
+ {
+  "id": "flash-flash",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_flash.spice",
+  "circuit": "3-bit flash ADC core on a slow input ramp",
+  "analyses": [
+   "tran 20p 500n"
+  ],
+  "note": "tran shortened from 4 us to 500 ns (ngspice needs more than 60 s for 4 us)"
+ },
+ {
+  "id": "flash-comparator",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_comparator.spice",
+  "circuit": "clocked comparator of the flash ADC"
+ },
+ {
+  "id": "flash-buffer",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_buffer.spice",
+  "circuit": "clock buffer"
+ },
+ {
+  "id": "flash-encoder",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_encoder.spice",
+  "circuit": "thermometer-to-binary encoder"
+ },
+ {
+  "id": "flash-sr-latch",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_sr_latch.spice",
+  "circuit": "SR latch"
+ },
+ {
+  "id": "flash-tt-um-tomprus00-flas",
+  "kit": "gf180",
+  "design": "Tomprus00_ttgf-flash-adc-3b",
+  "path": "sim/tb_tt_um_tomprus00_flash_adc_3b.spice",
+  "circuit": "Tiny Tapeout top of the flash ADC with standard-cell logic",
+  "includes": {
+   "/foss/pdks/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0"
+  },
+  "analyses": [
+   "tran 20p 500n"
+  ],
+  "note": "device names of the older kit (nmos_3p3, nmos_6p0) renamed; tran shortened from 4 us to 500 ns"
+ },
+ {
+  "id": "cmp7t",
+  "kit": "gf180",
+  "design": "JasonDim_ttgf26c-duth-zerva-comparator-7t",
+  "path": "sim/tb_comparator_7t.spice",
+  "circuit": "7-transistor continuous-time comparator"
+ },
+ {
+  "id": "buck-driver",
+  "kit": "gf180",
+  "design": "JorgeMarinN_SSCS-Chipathon-2025_AC3E-Chile-team",
+  "path": "xschem/spice/TB_DCDCBuck_GD_FR_2.spice",
+  "circuit": "gate driver of a buck converter"
+ },
+ {
+  "id": "cmos-vco",
+  "kit": "gf180",
+  "design": "JorgeMarinN_SSCS-Chipathon-2025_AC3E-Chile-team",
+  "path": "xschem/spice/tb_CMOSVCO_v7p1_GF180-5V.spice",
+  "circuit": "CMOS VCO with swept control voltage"
+ },
+ {
+  "id": "mos-rvco",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/RVCO_0812/simulation/RVCO_0812.spice",
+  "circuit": "charge pump with relaxation VCO",
+  "analyses": [
+   "tran 1n 2u"
+  ],
+  "note": "tran shortened from 100 us to 2 us; the subcircuit of its latch is empty, so that q and qb have no path for direct current"
+ },
+ {
+  "id": "mos-rvco-shunt",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/RVCO_0812/simulation/RVCO_0812.spice",
+  "circuit": "charge pump with relaxation VCO",
+  "analyses": [
+   "tran 1n 2u"
+  ],
+  "note": "tran shortened from 100 us to 2 us; a resistor from every node to ground: q and qb have no other path for direct current",
+  "add": [
+   ".options rshunt=1e15"
+  ]
+ },
+ {
+  "id": "mos-vco",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/VCO0907/VCO0907.spice",
+  "circuit": "VCO with comparators and SR latch",
+  "analyses": [
+   "tran 10p 1u"
+  ]
+ },
+ {
+  "id": "mos-cp",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/VCOCP/simulation/VCOCP.spice",
+  "circuit": "PLL charge pump"
+ },
+ {
+  "id": "mos-ota",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/simulation/OTAtb.spice",
+  "circuit": "OTA operating point and DC sweep"
+ },
+ {
+  "id": "mos-nolclk",
+  "kit": "gf180",
+  "design": "AndrewwChon_PLL_MOSbius",
+  "path": "designs/libs/qw_core_analog/PCP1248X/NOLclk_tb.spice",
+  "circuit": "non-overlapping clock generator",
+  "substitute": {
+   ".subckt NOLclk_tb\n": "\n",
+   "**** end user architecture code\n.ends": "**** end user architecture code",
+   "**** end user architecture code\n**.ends": "**** end user architecture code"
+  },
+  "note": "as published the whole testbench is inside .subckt NOLclk_tb, which nothing instantiates: wrapper removed"
+ },
+ {
+  "id": "csringosc",
+  "kit": "gf180",
+  "design": "algofoogle_ttgf0p3-algofoogle-analog",
+  "path": "xschem/simulation/tb_csringosc.spice",
+  "circuit": "current-starved ring oscillator",
+  "analyses": [
+   "tran 10p 200n"
+  ],
+  "note": "tran shortened from 51 us to 200 ns"
+ },
+ {
+  "id": "pll-post",
+  "kit": "gf180",
+  "design": "matthewychen_GF180-PLL",
+  "path": "analog/mag/pll_analog_tb_typical.spice",
+  "circuit": "post-layout DAC-controlled PLL",
+  "substitute": {
+   ".ic v(xdut.": "* v(xdut.",
+   ".ic v(xdut.xvco": "* v(xdut.xvco"
+  },
+  "note": ".ic card removed: it names nodes that do not exist (the program stops on it, ngspice warns); calls the loop with its ports in another order than its definition, so that vout hangs on an input"
+ },
+ {
+  "id": "pll-post-shunt",
+  "kit": "gf180",
+  "design": "matthewychen_GF180-PLL",
+  "path": "analog/mag/pll_analog_tb_typical.spice",
+  "circuit": "post-layout DAC-controlled PLL",
+  "substitute": {
+   ".ic v(xdut.": "* v(xdut.",
+   ".ic v(xdut.xvco": "* v(xdut.xvco"
+  },
+  "note": ".ic card removed: it names nodes that do not exist (the program stops on it, ngspice warns); a resistor from every node to ground: vout has no other path for direct current",
+  "add": [
+   ".options rshunt=1e15"
+  ]
+ },
+ {
+  "id": "lpopamp-open-ac",
+  "kit": "gf180",
+  "design": "lhrodovalho_gf180mcu_rodovalho_ip__lpopamp",
+  "path": "ngspice/tb_lpopamp_open_ac_sch/include/tb_lpopamp_open_ac_sch.sp",
+  "circuit": "low-power op-amp (about 1000 transistors as fingers), open loop",
+  "substitute": {
+   "$PDK_ROOT/$PDK/libs.tech/ngspice/": "",
+   "#corner": "typical",
+   "#temp": "27",
+   "#vdd": "3.3"
+  }
+ },
+ {
+  "id": "lpopamp-tran-step-large",
+  "kit": "gf180",
+  "design": "lhrodovalho_gf180mcu_rodovalho_ip__lpopamp",
+  "path": "ngspice/tb_lpopamp_buf_tran_step_large_sch/include/tb_lpopamp_buf_tran_step_large_sch.sp",
+  "circuit": "buffer large step",
+  "substitute": {
+   "$PDK_ROOT/$PDK/libs.tech/ngspice/": "",
+   "#corner": "typical",
+   "#temp": "27",
+   "#vdd": "3.3"
+  },
+  "analyses": [
+   "tran 40n 40u"
+  ]
+ },
+ {
+  "id": "lpopamp-tran-sine",
+  "kit": "gf180",
+  "design": "lhrodovalho_gf180mcu_rodovalho_ip__lpopamp",
+  "path": "ngspice/tb_lpopamp_buf_tran_sine_sch/include/tb_lpopamp_buf_tran_sine_sch.sp",
+  "circuit": "buffer with 1 kHz sine",
+  "substitute": {
+   "$PDK_ROOT/$PDK/libs.tech/ngspice/": "",
+   "#corner": "typical",
+   "#temp": "27",
+   "#vdd": "3.3"
+  },
+  "analyses": [
+   "tran 1u 5m 1m"
+  ]
+ },
+ {
+  "id": "lpopamp-noise",
+  "kit": "gf180",
+  "design": "lhrodovalho_gf180mcu_rodovalho_ip__lpopamp",
+  "path": "ngspice/tb_lpopamp_buf_noise_sch/include/tb_lpopamp_buf_noise_sch.sp",
+  "circuit": "buffer noise",
+  "substitute": {
+   "$PDK_ROOT/$PDK/libs.tech/ngspice/": "",
+   "#corner": "typical",
+   "#temp": "27",
+   "#vdd": "3.3"
+  }
+ },
+ {
+  "id": "lvlshifter",
+  "kit": "gf180",
+  "design": "lhrodovalho_gf180mcu_rodovalho_ip__lpopamp",
+  "path": "ngspice/tb_lvlshifter/include/tb_lvlshifter.sp",
+  "circuit": "3 V to 3.3 V level shifter",
+  "substitute": {
+   "$PDK_ROOT/$PDK/libs.tech/ngspice/": "",
+   "#corner": "typical",
+   "#temp": "27",
+   "#vdd": "3.3"
+  },
+  "analyses": [
+   "tran 10n 1u"
+  ],
+  "add": [
+   ".options sparse"
+  ],
+  "note": "template filled in; with its solver KLU ngspice stops here (Timestep too small), with SPARSE it does not"
+ },
+ {
+  "id": "ota-proto",
+  "kit": "gf180",
+  "design": "agurlask_sample-ota_gf180mcuD",
+  "path": "xschem/prototype_amp/prototype_amp.spice",
+  "circuit": "two-stage PMOS-input OTA"
+ },
+ {
+  "id": "cim-ro",
+  "kit": "gf180",
+  "design": "hal000h_tiny-tapeout-gf180mcu-analog-accelerator",
+  "path": "sim/tb/tb_ro.spice",
+  "circuit": "enabled ring oscillator of a compute-in-memory chip",
+  "includes": {
+   "@@PDK_NGSPICE@@/../../libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0",
+   "@@CORNER@@": "typical",
+   "@@CORNER_BR@@": "typical",
+   "@@TEMP@@": "27"
+  },
+  "note": "template corner filled in; older cell device names renamed"
+ },
+ {
+  "id": "cim-cim",
+  "kit": "gf180",
+  "design": "hal000h_tiny-tapeout-gf180mcu-analog-accelerator",
+  "path": "sim/tb/tb_cim.spice",
+  "circuit": "compute-in-memory column",
+  "includes": {
+   "@@PDK_NGSPICE@@/../../libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0",
+   "@@CORNER@@": "typical",
+   "@@CORNER_BR@@": "typical",
+   "@@TEMP@@": "27"
+  },
+  "note": "template corner filled in; older cell device names renamed"
+ },
+ {
+  "id": "cim-sa",
+  "kit": "gf180",
+  "design": "hal000h_tiny-tapeout-gf180mcu-analog-accelerator",
+  "path": "sim/tb/tb_sa.spice",
+  "circuit": "clocked sense amplifier",
+  "includes": {
+   "@@PDK_NGSPICE@@/../../libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0",
+   "@@CORNER@@": "typical",
+   "@@CORNER_BR@@": "typical",
+   "@@TEMP@@": "27"
+  },
+  "note": "template corner filled in; older cell device names renamed"
+ },
+ {
+  "id": "cim-mma",
+  "kit": "gf180",
+  "design": "hal000h_tiny-tapeout-gf180mcu-analog-accelerator",
+  "path": "sim/tb/tb_mma.spice",
+  "circuit": "matrix-multiply column",
+  "includes": {
+   "@@PDK_NGSPICE@@/../../libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0",
+   "@@CORNER@@": "typical",
+   "@@CORNER_BR@@": "typical",
+   "@@TEMP@@": "27"
+  },
+  "note": "template corner filled in; older cell device names renamed"
+ },
+ {
+  "id": "cim-top",
+  "kit": "gf180",
+  "design": "hal000h_tiny-tapeout-gf180mcu-analog-accelerator",
+  "path": "sim/tb/tb_top.spice",
+  "circuit": "whole Tiny Tapeout analog top",
+  "includes": {
+   "@@PDK_NGSPICE@@/../../libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   "nmos_3p3": "nfet_03v3",
+   "pmos_3p3": "pfet_03v3",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0",
+   "@@CORNER@@": "typical",
+   "@@CORNER_BR@@": "typical",
+   "@@TEMP@@": "27"
+  },
+  "note": "template corner filled in; older cell device names renamed"
+ },
+ {
+  "id": "mb-pll",
+  "kit": "gf180",
+  "design": "yutaka-kotani-stj_2026_sscs_gf180",
+  "path": "designs/libs/tb_mosbius/tb_mb_pll.spice",
+  "circuit": "charge-pump PLL built from MOSbius blocks",
+  "includes": {
+   "/foss/pdks/gf180mcuD/libs.ref/gf180mcu_fd_sc_mcu7t5v0/spice/gf180mcu_fd_sc_mcu7t5v0.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  },
+  "substitute": {
+   ".subckt tb_mb_pll\n": "\n",
+   "**** end user architecture code\n.ends": "**** end user architecture code",
+   "nmos_6p0": "nfet_06v0",
+   "pmos_6p0": "pfet_06v0"
+  },
+  "analyses": [
+   "tran 1n 5u"
+  ],
+  "note": "as published the whole testbench is inside .subckt tb_mb_pll, which nothing instantiates: an empty circuit; wrapper removed; older cell device names renamed; tran shortened from 100 us to 5 us"
+ },
+ {
+  "id": "perceptron",
+  "kit": "gf180",
+  "design": "valrek-sol_analog-perceptron-gf180mcu",
+  "path": "lvs/spice/tb_realistic_perceptron_core.spice",
+  "circuit": "programmable analog perceptron",
+  "substitute": {
+   ".subckt tb_realistic_perceptron_core\n": "\n",
+   "**** end user architecture code\n.ends": "**** end user architecture code"
+  },
+  "note": "as published the whole testbench is inside .subckt tb_realistic_perceptron_core, which nothing instantiates: an empty circuit; wrapper removed"
+ },
+ {
+  "id": "bulkldo-tran",
+  "kit": "gf180",
+  "design": "xiaohangguo_tcas-i-2022-599-bulk-driven-ldo",
+  "path": "netlist/tb/tb6_tran.cir",
+  "circuit": "bulk-driven capless LDO, load step"
+ },
+ {
+  "id": "bulkldo-tran-start",
+  "kit": "gf180",
+  "design": "xiaohangguo_tcas-i-2022-599-bulk-driven-ldo",
+  "path": "netlist/tb/tb6_tran.cir",
+  "circuit": "bulk-driven capless LDO, load step",
+  "add": [
+   ".options sparse",
+   ".nodeset v(vout)=0.500 v(ib)=0.241 v(vout_il)=0.500 v(xdut.vbn)=0.267 v(xdut.vcn)=0.337 v(xdut.vcp)=0.167 v(xdut.vtail)=0.380 v(xdut.nc1)=0.073 v(xdut.nc2)=0.073 v(xdut.nc5)=0.255 v(xdut.vo1)=0.345 v(xdut.nc7)=0.538 v(xdut.nc8)=0.539 v(xdut.ns2)=0.178 v(xdut.voea)=0.175"
+  ],
+  "note": "started at the wanted one of its two operating points; with its solver KLU ngspice cannot take a .nodeset for some of these nodes"
+ },
+ {
+  "id": "adc-col",
+  "kit": "gf180",
+  "design": "sscs-ose_sscs-chipathon-2024",
+  "path": "chipathon_2023/initial_notebooks_2023/accepted_notebooks/ADC_COL/netlist.spice",
+  "circuit": "column ADC front end"
+ },
+ {
+  "id": "lna-core",
+  "kit": "gf180",
+  "design": "EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA",
+  "path": "sim/opt/lna-core_tb.spice",
+  "circuit": "low-noise amplifier core with its pads",
+  "substitute": {
+   "V1 rf_in_ext GND DC 0 AC 1 0 portnum 1 z0 50": "V1 port1 GND DC 0 AC 1\nRport1 port1 rf_in_ext 50",
+   "V2 rf_out_ext GND DC 0 AC 1 0 portnum 2 z0 50": "Rport2 rf_out_ext GND 50",
+   "cap_nmos_06v0 m=36.0": "cap_nmos_06v0",
+   "cap_nmos_06v0 m=4.0": "cap_nmos_06v0",
+   "cap_nmos_06v0 m=8.0": "cap_nmos_06v0"
+  },
+  "analyses": [
+   "op",
+   "ac dec 10 10meg 10g"
+  ],
+  "note": "ports written as a source and resistors of 50 ohm (portnum is not supported), m= taken from the pads' MOS capacitors (ngspice 47 stops on it), ac instead of the design's own commands"
+ },
+ {
+  "id": "avalon-nand",
+  "kit": "gf180",
+  "design": "AvalonSemiconductors_gf180mcu_as_sc_mcu7t3v3",
+  "path": "utils/simple_2.spice",
+  "circuit": "bench for a NAND cell whose instance is missing: only pad diodes, resistors and sources are at top level",
+  "includes": {
+   "./gf180mcu_fd_sc_mcu7t5v0__nand2_2.spice": "@EngGhaith_The-Silent-Owl-GF180MCU-WB-LNA/lvs/extra_be_checks/spice/gf180mcu_fd_sc_mcu7t5v0.spice"
+  }
+ },
+ {
+  "id": "bgr-js-post",
+  "kit": "gf180",
+  "design": "jonahsaunders_gf180mcu_jonah_saunders_ip__bandgap",
+  "path": "layout/release/postlayout/c_typical_typical_typical_3.3/test.spice",
+  "circuit": "post-layout bandgap reference",
+  "includes": {
+   "/design/layout/build/pex/Bandgap_Core_Res_c_simulation.spice": "layout/release/pex/Bandgap_Core_Res_c_simulation.spice"
+  }
+ },
+ {
+  "id": "mosbius-inv",
+  "kit": "gf180",
+  "design": "madhavgulati277_SSCS-Chipathon-Track-C-MOSbius",
+  "path": "resources/Analog/eda/xschem-ngspice-files/TB_inv1.spice",
+  "circuit": "10 V capable inverter testbench"
+ },
+ {
+  "id": "2am-bgr-startup",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-bandgap",
+  "path": "sim/startup-slow-ramp/testbench/bandgap_startup_ramp.spice",
+  "circuit": "bandgap with start-up circuit on a 1 ms supply ramp",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".param tramp=1m"
+  ],
+  "analyses": [
+   "tran 2u 5m"
+  ]
+ },
+ {
+  "id": "2am-bgr-noise",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-bandgap",
+  "path": "sim/output-noise/testbench/tb_output_noise.spice",
+  "circuit": "bandgap output noise",
+  "models": true,
+  "substitute": {
+   "v(xdut.xx1.casc)": "v(xdut.casc)"
+  },
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".include \"../../dut/bandgap_top.spice\""
+  ],
+  "analyses": [
+   "op",
+   "noise v(vref) vsup dec 20 0.1 100k"
+  ],
+  "note": ".ic names xdut.xx1.casc, a port whose node is xdut.casc (the program stops on it)"
+ },
+ {
+  "id": "2am-ldo-amp-ac",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-ldo",
+  "path": "sim/amp-openloop/testbench/tb_amp_openloop.spice",
+  "circuit": "LDO error amplifier at four bias cases",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".include \"../../../design/netlist/error_amp.spice\""
+  ],
+  "analyses": [
+   "op",
+   "ac dec 40 0.1 1e9"
+  ]
+ },
+ {
+  "id": "2am-ldo-startup",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-ldo",
+  "path": "sim/startup/testbench/tb_startup.spice",
+  "circuit": "LDO enable transient into full, minimum and short loads",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".include \"../../../design/netlist/ldo_core.spice\""
+  ],
+  "analyses": [
+   "tran 1u 100u"
+  ],
+  "note": "tran shortened from 6 ms to 100 us"
+ },
+ {
+  "id": "2am-opamp-step",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-opamp",
+  "path": "sim/step-response/testbench/tb_step.spice",
+  "circuit": "two-stage op-amp step",
+  "models": true,
+  "includes": {
+   "opamp_two_stage.dut.spice": "design/netlist/opamp_two_stage.spice"
+  },
+  "substitute": {
+   "**.subckt": ".subckt",
+   "**.ends": ".ends"
+  },
+  "analyses": [
+   "tran 0.5n 1.2u"
+  ],
+  "note": "DUT netlist is a schematic export with its subckt commented out: uncommented, as its harness does"
+ },
+ {
+  "id": "2am-sd-ota-ac",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-sigma-delta-adc",
+  "path": "sim/ota/testbench/ota_ac.spice",
+  "circuit": "fully differential OTA with common-mode loop",
+  "models": true,
+  "analyses": [
+   "op",
+   "ac dec 20 1 1g"
+  ]
+ },
+ {
+  "id": "2am-sd-ota-settle",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-sigma-delta-adc",
+  "path": "sim/ota/testbench/ota_settle.spice",
+  "circuit": "switched-capacitor OTA settling",
+  "models": true,
+  "analyses": [
+   "tran 0.2n 12140.117n 0 0.5n"
+  ]
+ },
+ {
+  "id": "2am-cp-startup",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-charge-pump",
+  "path": "sim/startup/testbench/netlist.spice",
+  "circuit": "cross-coupled voltage doubler, 10 mA load",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27"
+  ],
+  "analyses": [
+   "tran 1n 121u 0 1n"
+  ]
+ },
+ {
+  "id": "2am-por-ramp",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-temp-por",
+  "path": "sim/por-ramp-rate/testbench/stimulus.spice",
+  "circuit": "temperature sensor and POR on supply ramps from 3.3 us to 3.3 s",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".include \"../../../design/netlist/temp_por_top.spice\""
+  ],
+  "analyses": [
+   "tran 2m 3.7"
+  ]
+ },
+ {
+  "id": "2am-idac-cs",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-current-dac",
+  "path": "sim/smoke/cs_tb.spice",
+  "circuit": "current source cell, compliance sweep",
+  "models": true,
+  "substitute": {
+   ".include $PDK_ROOT/gf180mcuD/libs.tech/ngspice/design.ngspice": ""
+  },
+  "analyses": [
+   "dc Vout 0 3.3 0.05"
+  ]
+ },
+ {
+  "id": "2am-sram-read-snm",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-sram",
+  "path": "sim/read-snm/testbench/tb_read_snm.spice",
+  "circuit": "6T cell half for read static noise margin",
+  "models": true,
+  "substitute": {
+   ".include './corner.inc'": ""
+  },
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".param VDDC=3.3"
+  ],
+  "analyses": [
+   "dc VIN 0 3.3 0.005"
+  ]
+ },
+ {
+  "id": "2am-sar-cmp",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-sar-adc",
+  "path": "sim/comparator-regeneration/testbench/tb_regeneration.spice",
+  "circuit": "SAR ADC comparator, regeneration at several overdrives",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".include \"../../../design/comparator/comparator.spice\""
+  ],
+  "analyses": [
+   "tran 20p 180n"
+  ]
+ },
+ {
+  "id": "2am-cmp-regen",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-comparator",
+  "path": "sim/comparator-regeneration/testbench/tb_regeneration.spice",
+  "circuit": "dynamic latched comparator regeneration ladder",
+  "models": true,
+  "add": [
+   ".param vdd_val=3.3 vdd_nom=3.3 temp_c=27",
+   ".param dut_vos=0 dut_ib=10u dut_vcm=1.65",
+   ".include \"../../../design/comparator.spice\""
+  ],
+  "analyses": [
+   "tran 5p 60n"
+  ]
+ },
+ {
+  "id": "2am-rcosc",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-rcosc",
+  "path": "design/netlist/smoke_test.spice",
+  "circuit": "trimmable RC oscillator",
+  "models": true,
+  "substitute": {
+   ".include pdk_include.spice": ""
+  },
+  "add": [
+   ".lib \"sm141064.ngspice\" cap_mim"
+  ],
+  "note": "section cap_mim added: the published kit keeps the older MIM names there"
+ },
+ {
+  "id": "2am-osc-xtal",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-oscillator",
+  "path": "sim/dut-feasibility/corners/20261220-222159-9e997d8/tran_N_tt_25c_3.30v.spice",
+  "circuit": "Pierce crystal oscillator",
+  "analyses": [
+   "tran 1.04167n 50u 0 1.04167n"
+  ],
+  "note": "tran shortened from 2.52 ms to 50 us; option interp taken out, with which ngspice leaves out the last 20 ns",
+  "substitute": {
+   "trap interp": "trap"
+  }
+ },
+ {
+  "id": "2am-pll-top",
+  "kit": "gf180",
+  "design": "2AMLogic_gf180-pll",
+  "path": "sim/pll-top-smoke/testbench/tb_pll_smoke.sp",
+  "circuit": "whole integer-N ring PLL, closed loop",
+  "models": true,
+  "substitute": {
+   "u m=1\n": "u\n"
+  },
+  "add": [
+   ".param vsup=3.3 fref=9e6 nratio=8 vstart=1.2 tstop=56u tstep=20n tmax=100p ta=50u tb=53u b0_code=1 b1_code=0 b2_code=1 cpb0_code=0 cpb1_code=1 ldt0_code=0 ldt1_code=0 ldt2_code=0 ldt3_code=1 sel0_code=0 sel1_code=0 sel2_code=1 sel3_code=0 sel4_code=0 sel5_code=0 p0_code=0 p1_code=0 p2_code=0 p3_code=0 p4_code=0 p5_code=0",
+   ".include \"../../../design/netlist/pll_top.spice\"",
+   ".options sparse",
+   ".nodeset v(xdut.dn)=3.3 v(xdut.up)=0 v(fb)=0 v(lock)=0"
+  ],
+  "analyses": [
+   "tran 20n 500n 0 100p"
+  ],
+  "note": "m=1 removed from MOS capacitors (ngspice 47 stops on it); tran shortened from 56 us to 500 ns; with its solver KLU ngspice does not come to an end, with SPARSE it takes 15 s; .nodeset gives the latches of the phase detector and of the lock detector the same state in both programs"
  }
 ]

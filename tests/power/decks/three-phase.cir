@@ -1,0 +1,23 @@
+Three-phase rectifier 400 V, 50 Hz with six diodes and a choke; the load floats on 1 megohm
+va a0 0 sin(0 325 50 0 0 0)
+vb b0 0 sin(0 325 50 0 0 -120)
+vc c0 0 sin(0 325 50 0 0 120)
+la a0 a1 300u
+lb b0 b1 300u
+lc c0 c1 300u
+ra a1 a 50m
+rb b1 b 50m
+rc c1 c 50m
+d1 a p dr
+d2 b p dr
+d3 c p dr
+d4 m a dr
+d5 m b dr
+d6 m c dr
+.model dr d(is=1e-9 n=1.6 rs=10m cjo=200p tt=5u)
+lo p x 2m ic=9
+cb x m 470u ic=538
+rl x m 60
+rg m 0 1meg
+.tran 100u 100m uic
+.end

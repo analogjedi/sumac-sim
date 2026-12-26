@@ -11,6 +11,7 @@ from ._control import Progress, run_interruptible
 from ._errors import BY_STATUS, SumacError, InternalError, StateError
 from ._handle import Handle, doubles, encode
 from ._lib import PROGRESS, lib
+from ._outcome import Outcome
 from ._result import Result
 from ._sim import Simulation
 
@@ -76,6 +77,12 @@ class Circuit:
     def option(self, name, value):
         """A solver setting such as reltol, method or threads."""
         self._call(lib.sumac_circuit_set_option, encode(name), value)
+
+    def alter(self, target, value):
+        """A number in the place of the one in the netlist, for all later runs: ``"r1"`` and
+        ``"x1.c2"`` are the value of a device, ``"m1[w]"`` is a parameter of one, ``"rm(tc1)"`` a
+        parameter of a model. The next run refuses a name that does not exist."""
+        self._call(lib.sumac_circuit_alter, encode(target), value)
 
     def external(self, source, initial=None):
         """The program will drive this source, starting at ``initial``."""
@@ -258,6 +265,65 @@ class Circuit:
         pointer = ctypes.c_void_p()
         path = None if raw is None else encode(os.fspath(raw))
 
+        def start():
+            self._call(lib.sumac_circuit_run, path, int(ascii), ctypes.byref(pointer) if keep else None)
+
+        error = self._watched(start, progress, interval, cancel)
+        result = Result(pointer) if pointer.value else None
+        if error is not None:
+            error.result = result
+            raise error
+        return result
+
+    def simulate(self, *, raw=None, ascii=False, progress=None, interval=0.5, cancel=None, write_outside=False):
+        """Everything the netlist asks for, as a :class:`sumac.Outcome`: one step for each
+        value of ``.step`` and of a ``.temp`` list, or a single one. Each step is the run that
+        :meth:`param`, :meth:`temp` and :meth:`alter` give with its values, to the last bit.
+
+        The steps run side by side on as many threads as the option ``threads`` says, or as the
+        machine has; the numbers do not depend on it. All results are kept in memory. ``raw``
+        names a SPICE3 raw file for the plots of all steps, written when they have ended.
+
+        A step that fails does not stop the others. Then the first failure is raised, as
+        :meth:`run` does, and the exception's ``outcome`` has all steps: ``step.error`` says
+        which of them failed. ``outcome`` is None if no step could begin.
+
+        ``progress``, ``interval`` and ``cancel`` are those of :meth:`run`. For a sweep the
+        progress counts steps: ``reached`` is how many have ended, ``end`` how many there are.
+        Ctrl-C and ``cancel`` stop all steps, and the exception carries in ``outcome`` how far
+        they came.
+
+        ``write_outside`` lets the netlist write files outside the current folder."""
+        pointer = ctypes.c_void_p()
+        path = None if raw is None else os.fspath(raw)
+
+        def start():
+            self._call(lib.sumac_circuit_write_outside, int(write_outside))
+            self._call(lib.sumac_circuit_simulate, None, ctypes.byref(pointer))
+
+        error = self._watched(start, progress, interval, cancel)
+        outcome = Outcome(pointer, self.warnings) if pointer.value else None
+        if path is not None and outcome is not None:
+            try:
+                outcome.write_raw(path, ascii)
+            except SumacError as failed:
+                error = error or failed
+        if error is not None:
+            error.outcome = outcome
+            raise error
+        return outcome
+
+    def steps(self):
+        """The values of each step that :meth:`simulate` would run, without running anything:
+        ``[{"rx": 1000.0}, {"rx": 2000.0}]``. A netlist that sweeps nothing gives ``[{}]``."""
+        pointer = ctypes.c_void_p()
+        self._read(lib.sumac_circuit_steps, pointer)
+        return [step.values for step in Outcome(pointer)]
+
+    def _watched(self, start, progress, interval, cancel):
+        """Call ``start`` on another thread, stopped by ``cancel`` or Ctrl-C, while its progress
+        is reported on this one. Returns the exception to raise, if there is one."""
+
         def work(mailbox, stop):
             def report(_, *numbers):
                 mailbox.put(Progress(*numbers))
@@ -267,7 +333,7 @@ class Circuit:
                 self._call(lib.sumac_circuit_set_progress, each, None, interval)
                 self._call(lib.sumac_circuit_set_cancel, stop.pointer)
                 try:
-                    self._call(lib.sumac_circuit_run, path, int(ascii), ctypes.byref(pointer) if keep else None)
+                    start()
                 finally:
                     # The library must not keep a function that is about to go.
                     lib.sumac_circuit_set_progress(self._handle.pointer, PROGRESS(), None, 0.0)
@@ -276,17 +342,12 @@ class Circuit:
         error, interrupt = run_interruptible(self._handle, cancel, work, progress)
         if error is not None and not isinstance(error, SumacError):
             raise error
-        result = Result(pointer) if pointer.value else None
         # After an internal error the circuit answers nothing but that it is broken.
         if not isinstance(error, InternalError):
             self.warnings = self._warnings()
             if error is not None:
                 error._noticed(self.warnings)
-        error = interrupt or error
-        if error is not None:
-            error.result = result
-            raise error
-        return result
+        return interrupt or error
 
     def _warnings(self):
         count = ctypes.c_size_t()

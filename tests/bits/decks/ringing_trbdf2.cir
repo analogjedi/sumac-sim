@@ -1,0 +1,4 @@
+Two resonances behind a step, with TR-BDF2
+.include ringing.inc
+.option method=trbdf2
+.end

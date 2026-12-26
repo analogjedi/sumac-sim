@@ -1,0 +1,22 @@
+BSIM3 transistors in a latch and over their regions
+.model n3 nmos level=49 version=3.2 capmod=3 xpart=0 mobmod=1 tox=4.2n xj=0.11u nch=6e17 ngate=1e20 vth0=0.52 k1=0.53 k2=-0.02 k3=2 dvt0=2.1
++ dvt1=0.5 dvt2=-0.03 nlx=1e-7 u0=0.034 ua=-9e-10 ub=1.8e-18 uc=4e-11 vsat=9e4 a0=1.1 ags=0.3 keta=-0.03 rdsw=140 prwg=0.1 prwb=0.05
++ wr=1 voff=-0.1 nfactor=1.4 eta0=0.05 etab=-0.02 dsub=0.5 pclm=0.8 pdiblc1=0.2 pdiblc2=0.005 pscbe1=6e8 pscbe2=1e-7 delta=0.01
++ alpha0=1e-7 beta0=22 cgso=0.25n cgdo=0.25n cgsl=20p cgdl=20p ckappa=0.6 clc=0.1u cle=0.6 acde=0.7 moin=11 noff=2 voffcv=-0.05 cj=1m
++ mj=0.4 pb=0.8 cjsw=0.1n mjsw=0.2 pbsw=0.7 cjswg=0.2n mjswg=0.5 pbswg=0.8 js=1e-4 jsw=1e-11 nj=1.1 xti=2.6 rsh=6 lint=8n wint=4n
++ kt1=-0.2 kt2=-0.02 ute=-1.3 ua1=9e-10 ub1=-8e-19 uc1=-4e-11 at=3e4 tcj=1m tpb=1m tcjsw=1e-4 tnom=25
+.model p3 pmos level=49 version=3.2 capmod=3 xpart=0 mobmod=1 tox=4.3n nch=5e17 vth0=-0.5 k1=0.5 k2=0.01 u0=0.01 ua=7e-10 ub=8e-19 vsat=1e5 rdsw=300
++ cgso=0.2n cgdo=0.2n cj=1.1m cjsw=0.1n pclm=1.1 eta0=0.06 voff=-0.11 js=1e-4 acde=1.1
+Vdd vdd 0 1.8
+Vd in 0 pulse(0 1.8 0.3n 40p 40p 0.7n 1.5n)
+Vck ck 0 pulse(0 1.8 0.1n 40p 40p 0.35n 0.8n)
+Mpass a ck in 0 n3 w=1.9u l=0.18u
+M1 q a 0 0 n3 w=2.1u l=0.18u as=0.7p ad=0.7p ps=3u pd=3u nrd=0.2 nrs=0.2
+M2 q a vdd vdd p3 w=4.7u l=0.18u
+M3 a q 0 0 n3 w=0.6u l=0.5u
+M4 a q vdd vdd p3 w=0.7u l=0.5u
+C1 q 0 9f
+.dc Vd 0 1.8 0.045 Vck 0 1.8 0.9
+.dc temp -40 125 55
+.tran 10p 3n
+.end

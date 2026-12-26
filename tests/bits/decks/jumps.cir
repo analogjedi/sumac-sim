@@ -1,0 +1,17 @@
+Behavioural sources that jump: a modulator, a latch and a staircase
+Vin in 0 sin(0.5 0.4 0.31meg 0 0)
+Vtri tri 0 pwl(0 0 0.5u 1 1u 0) r=0
+Bpwm pwm 0 v = v(in) > v(tri) ? 3 : 0
+R1 pwm f 1k
+C1 f 0 330p
+Bhyst h 0 v = v(f) > 1.5 + 0.3*tanh(20*(1.5 - v(h2))) ? 3 : 0
+R2 h h2 1k
+C2 h2 0 10p
+Bstair st 0 v = floor(5*v(in))/5 + 0.1*int(3*v(tri)) + 0.05*nint(4*v(f))
+R3 st s2 1k
+C3 s2 0 20p
+Bi 0 o i = 1m*u(v(in) - 0.5) - 0.5m*sgn(v(f) - 1.2)
+R4 o 0 1k
+C4 o 0 15p
+.tran 20n 5u
+.end

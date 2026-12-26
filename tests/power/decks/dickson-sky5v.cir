@@ -1,0 +1,18 @@
+Dickson pump of four stages: 5 V SkyWater transistors connected as diodes, 3.3 V supply, 20 MHz
+.lib "@SKY130@" tt
+vdd vin 0 3.3
+v1 p1 0 pulse(0 3.3 0 0.5n 0.5n 24.5n 50n)
+v2 p2 0 pulse(3.3 0 0 0.5n 0.5n 24.5n 50n)
+xm1 vin vin n1 0 sky130_fd_pr__nfet_g5v0d10v5 w=10 l=0.5
+xm2 n1 n1 n2 0 sky130_fd_pr__nfet_g5v0d10v5 w=10 l=0.5
+xm3 n2 n2 n3 0 sky130_fd_pr__nfet_g5v0d10v5 w=10 l=0.5
+xm4 n3 n3 n4 0 sky130_fd_pr__nfet_g5v0d10v5 w=10 l=0.5
+xm5 n4 n4 out 0 sky130_fd_pr__nfet_g5v0d10v5 w=10 l=0.5
+c1 p1 n1 2p
+c2 p2 n2 2p
+c3 p1 n3 2p
+c4 p2 n4 2p
+co out 0 5p
+rl out 0 1meg
+.tran 0.5n 4u
+.end

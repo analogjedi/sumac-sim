@@ -1,0 +1,28 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 269 (twoswitch), shrunk for R1
+* R1 (refine) is violated: v(n7) tube, reference's row: 282 tolerances at 5.60069e-07 s
+* The limit is 20 tolerances.  Shrunk from seed 269.
+* To see it, compare:
+*   sumac run DECK --raw out.raw --threads 1 --quiet --reltol 0.001
+*   sumac run DECK --raw tight10.raw --threads 1 --quiet --reltol 0.0001
+*   sumac run DECK --raw tight100.raw --threads 1 --quiet --reltol 1e-05
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R1
+*! seed=269
+*! motifs=twoswitch
+*! reltol=0.001
+*! relation=R1
+V1 n1 0 400
+V2 n2 0 pwl(0 0 1e-06 1)
+V3 n3 0 0.56
+V4 n4 0 0.56006875
+S1 n1 n5 n2 n3 SW1
+S2 n5 n6 n4 n2 SW2
+R1 n6 n7 96000
+C1 n7 0 1e-16
+.model SW1 sw(vt=0 vh=0 ron=0.1 roff=1e+12)
+.model SW2 sw(vt=0 vh=0 ron=0.1 roff=1e+12)
+.tran 1e-08 6.4e-07 uic
+.save v(n1) v(n2) v(n3) v(n4) v(n5) v(n6) v(n7) i(v1) i(v2) i(v3) i(v4)
+.end

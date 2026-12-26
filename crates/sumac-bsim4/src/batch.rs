@@ -4,15 +4,15 @@
 //! BSIM Research Group; see `LICENSE-BSIM4` for the copyright notice and terms.
 
 use crate::equations::{
-    self, charges, external_conductance, gate_induced_leakage, junction_charge, junction_current, overlap_charge,
-    poly_depletion, Bias, Charges, Core, Gdb, Real,
+    self, breakdown_current, charges, external_conductance, gate_induced_leakage, junction_charge, junction_current,
+    overlap_charge, poly_depletion, Bias, Charges, Core, Gdb, Real,
 };
 use crate::limiting;
 use crate::report::{self, NoiseParameters};
 use crate::setup::{Channel, Edges};
 use crate::{values_batch, values_stamp};
 use crate::stamp::{self, Pattern, Place, Sums};
-use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Topology, Unknown};
+use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Paths, Rule, Topology, Unknown};
 use sumac_num::{Dual, Lane, MaskOps};
 use std::ops::Range;
 use std::sync::Arc;
@@ -27,6 +27,8 @@ pub(crate) struct Shape {
     pub body_network: bool,
     pub inner_drain: bool,
     pub inner_source: bool,
+    /// Junctions that break down.
+    pub breakdown: bool,
 }
 
 /// Most unknowns one transistor can have.
@@ -131,6 +133,8 @@ pub(crate) struct Batch<L: Real> {
     pub shape: Shape,
     pub nodes: Nodes,
     limited: Vec<usize>,
+    /// See [`DeviceBatch::bend`].
+    bend: Vec<f64>,
     pattern: Pattern,
     /// Unknowns in the order in which lanes are filled, padding included.
     gather: Vec<Unknown>,
@@ -160,6 +164,15 @@ impl<L: Real> Batch<L> {
         let n_local = 4 + own.len();
         let limited = nodes.limited(shape);
         let pattern = Pattern::new(shape, &nodes);
+        // Below the threshold the current of the channel is an exponential of all four
+        // voltages whose exponents add up to those of a junction with an emission
+        // coefficient of 1. Products of such exponentials bend up to 1.4 times as fast at
+        // the points of the reference tables.
+        let bend = |m: &Member| {
+            let edges = &edges[m.edges as usize];
+            let junctions = [&edges.source, &edges.drain].into_iter().filter(|j| j.is > 0.0);
+            junctions.fold(0.5 * channels[m.channel as usize].vtm, |bend, j| bend.min(j.nvt))
+        };
         let mut batch = Batch {
             topology: Topology {
                 devices: members.iter().map(|m| m.device).collect(),
@@ -175,6 +188,7 @@ impl<L: Real> Batch<L> {
             shape,
             nodes,
             limited,
+            bend: members.iter().map(bend).collect(),
             pattern,
             gather: Vec::new(),
             channels: Vec::new(),
@@ -460,7 +474,14 @@ pub(crate) fn evaluate<L: Real>(
     let leakage = L::cond(leaks, || leakage(c, forward, bias, core.vgs_eff), || [Dual::constant(zero); 2]);
 
     let sides = [(&e.drain, between(n.db, n.di)), (&e.source, between(n.sb, n.si))];
-    let junction = sides.map(|(j, v)| junction_current(j, v));
+    let junction = sides.map(|(j, v)| {
+        let i = junction_current(j, v);
+        if shape.breakdown {
+            i + breakdown_current(j, v)
+        } else {
+            i
+        }
+    });
     let none = Dual::constant(zero);
     let (charges, junction_charge, overlap) = if with_charges {
         (
@@ -576,6 +597,10 @@ impl<L: Real> DeviceBatch for Batch<L> {
         true
     }
 
+    fn bend(&self, instance: usize) -> f64 {
+        self.bend[instance]
+    }
+
     fn ties(&self, tie: &mut dyn FnMut(Unknown, Unknown, f64)) {
         let (n, t) = (&self.nodes, &self.topology);
         for (i, unknowns) in t.index.chunks_exact(t.n_local).enumerate() {
@@ -608,5 +633,14 @@ impl<L: Real> DeviceBatch for Batch<L> {
     }
     fn internals(&self, cx: &EvalCx<'_>, instance: usize, out: &mut [f64]) {
         report::internals(self, cx, instance, out);
+    }
+
+    /// Nothing tunnels through the gate: the options for that are not supported.
+    fn paths(&self) -> Paths {
+        let n = &self.nodes;
+        let gate = [(n.g, n.gm), (n.gm, n.gi)];
+        let channel = [n.d, n.s, n.b, n.di, n.si, n.db, n.bi, n.sb].map(|k| (n.d, k));
+        let everything = [(n.g, n.d)].into_iter().chain(gate).chain(channel);
+        Paths::joined(Rule::Contact, self.topology.n_local, gate.into_iter().chain(channel), everything)
     }
 }

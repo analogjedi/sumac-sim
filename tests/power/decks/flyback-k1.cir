@@ -1,0 +1,17 @@
+Isolated flyback 24 V to 5 V with a coupling of exactly 1 and a Schottky diode with junction capacitance
+vin in 0 24
+lp in d 40u ic=0.5
+ls sg s 2.5u
+k1 lp ls 1
+vg g 0 pulse(0 10 0 20n 20n 2.2u 5u)
+s1 d 0 g 0 fet
+.model fet sw(vt=5 vh=1 ron=100m roff=10meg)
+coss d 0 100p
+d2 s out sch
+.model sch d(is=1e-6 n=1.05 rs=20m cjo=300p vj=0.5 m=0.45)
+cout out esr 100u ic=4.9
+resr esr sg 6m
+rload out sg 3.3
+rg sg 0 1meg
+.tran 50n 400u uic
+.end

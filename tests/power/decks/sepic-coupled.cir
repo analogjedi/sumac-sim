@@ -1,0 +1,18 @@
+SEPIC 5 V to 12 V at 500 kHz with coupled coils
+vin in 0 5
+vg g 0 pulse(0 5 0 10n 10n 1390n 2u)
+l1 in d 10u ic=2.2
+l2 0 b 10u ic=0.8
+k1 l1 l2 0.98
+s1 d 0 g 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=30m roff=10meg)
+coss d 0 200p
+cs d cx 10u ic=5
+rcs cx b 10m
+d1 b out sch
+.model sch d(is=1e-6 n=1.05 rs=25m cjo=250p vj=0.5 m=0.45)
+cout out esr 47u ic=11
+resr esr 0 8m
+rload out 0 15
+.tran 20n 300u uic
+.end

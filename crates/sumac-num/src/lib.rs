@@ -21,14 +21,16 @@
 //! 2. Never pull a number out of a lane inside an equation. Only the batch
 //!    drivers, which use [`SimdLane`], may do that.
 //!
-//! The math functions in [`math`] are our own rather than the platform's, so a
-//! result does not depend on the lane width or the operating system's libm.
+//! The functions in [`math`], for lanes of any width, and in [`real`], for a single
+//! number, are our own rather than the platform's, so a result does not depend on
+//! the lane width, the operating system's libm or the compiler.
 
 pub mod complex;
 pub mod dual;
 pub mod lane;
 pub mod math;
 pub mod processor;
+pub mod real;
 
 pub use complex::C64;
 pub use dual::Dual;

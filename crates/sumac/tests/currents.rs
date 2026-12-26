@@ -125,12 +125,14 @@ fn no_step_passes_over_a_source_without_memory() {
         let off = off_the_line(&run(&deck(name)));
         assert!(off < 0.01, "{name}: {off} V");
     }
-    // With all methods, and as far as the tolerance lets it.
+    // With all methods, and as far as the tolerance lets it. The rows of the trapezoidal
+    // method are as far apart as they are right, so the line between two of them is longer.
     let circuit = deck("bend_trbdf2.cir");
     for method in ["trap", "gear", "trbdf2"] {
-        for (reltol, most) in [("1e-2", 0.15), ("1e-3", 0.035), ("1e-4", 0.01)] {
+        for (reltol, most, of_trap) in [("1e-2", 0.15, 0.15), ("1e-3", 0.035, 0.05), ("1e-4", 0.01, 0.015)] {
             let options = format!("method={method} reltol={reltol}");
             let off = off_the_line(&run(&circuit.replace("method=trbdf2 reltol=1e-5", &options)));
+            let most = if method == "trap" { of_trap } else { most };
             assert!(off < most, "{options}: {off} V");
         }
     }
@@ -175,7 +177,7 @@ fn the_current_of_a_source_is_right_to_the_tolerance() {
                 );
                 let run = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
                 assert!(run.error().is_none(), "{wave} {r} ohm: {:?}", run.error());
-                let p = &run.plots[0];
+                let p = run.plots.into_iter().next().unwrap().only_points();
                 for (v, i) in p.signal("v(a)").unwrap().iter().zip(p.signal("i(v1)").unwrap()) {
                     let (mut low, mut high) = (v.min(0.0), v.max(0.0));
                     for _ in 0..100 {
@@ -186,6 +188,62 @@ fn the_current_of_a_source_is_right_to_the_tolerance() {
                     let off = (i + right).abs() / (reltol * right.abs() + 1e-9);
                     assert!(off < 1.25, "{wave} {r} ohm, reltol {reltol}, step {step}: {i} A for -{right} A, {off} tolerances");
                 }
+            }
+        }
+    }
+}
+
+/// The voltage of an expression may be right to a part of the tolerance while its current, the rate of
+/// a charge over a short step, is any number. That of a wave smaller than the tolerance once came out
+/// with the wrong sign, and that of a few millivolts was off by 100 tolerances.
+#[test]
+fn an_expression_carries_the_current_of_its_charge() {
+    for reltol in [1e-3, 1e-4, 1e-5] {
+        let options = format!(".options reltol={reltol}\n");
+        let check = |what: &str, deck: String, right: &dyn Fn(f64) -> f64| {
+            let p = run(&deck).only_points();
+            let peak = points(&p, "i(b1)").fold(0.0f64, |top, (t, _)| top.max(right(t).abs()));
+            // The first row is the state at rest, before anything moves.
+            for (t, i) in points(&p, "i(b1)").skip(1) {
+                let off = (i - right(t)).abs() / (reltol * peak);
+                assert!(off < 5.0, "{what}, reltol {reltol}: {i} A at {t} s, {off} tolerances from {} A", right(t));
+            }
+        };
+        let (size, time) = (19e-9, 730e-9);
+        check(
+            "19 nV into 170 nF on a node at 48 V",
+            format!("wave\nv1 n1 0 48\nc1 n1 n2 170n\nb1 n2 0 v={size}*sin(time/{time})\n{options}.tran {time} 16u\n.end\n"),
+            &|t| -170e-9 * size / time * (t / time).cos(),
+        );
+        for size in [1e-3, 1e-6] {
+            check(
+                &format!("the square of a decay, {size} times"),
+                format!(
+                    "square\nc1 x 0 1n\nr1 x 0 130\nb1 out 0 v={size}*v(x)*v(x)\ncl out 0 1.2p\nrl out 0 1meg\n\
+                     .ic v(x)=2\n{options}.tran 7.8n 390n\n.end\n"
+                ),
+                &|t| -size * 4.0 * (-2.0 * t / 130e-9).exp() * (1.0 / 1e6 - 2.0 * 1.2e-12 / 130e-9),
+            );
+        }
+    }
+}
+
+/// What flows out of a controlled source flows through the supply that its other end is tied to, as at
+/// the output of an amplifier. The last correction of the one has to reach the other. Without it the
+/// two differed by more in every step, now one way and now the other, up to five tolerances.
+#[test]
+fn a_supply_carries_what_a_controlled_source_gives_back_to_it() {
+    for source in ["e1 out ee mid ee 1", "b1 out ee v=v(mid)-v(ee)"] {
+        for reltol in [1e-3, 1e-4, 1e-5] {
+            let p = run(&format!(
+                "amplifier\nvee 0 ee 15\nvin in 0 pulse(0 5 50u 100n)\nc1 in a 10n\nr1 a out 22k\n{source}\nr2 mid ee 1meg\n\
+                 d1 a 0 dd\n.model dd d\n.options reltol={reltol}\n.tran 0.2u 150u\n.end\n"
+            ))
+            .only_points();
+            let given = points(&p, &format!("i({})", &source[..2])).map(|p| p.1);
+            for ((t, i), given) in points(&p, "i(vee)").zip(given) {
+                let off = (i + given).abs();
+                assert!(off < 1e-6 * given.abs() + 1e-12, "{source}, reltol {reltol}: {i} A for -{given} A at {t} s");
             }
         }
     }

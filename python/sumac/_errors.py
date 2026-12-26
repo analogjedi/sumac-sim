@@ -7,6 +7,8 @@
 class SumacError(RuntimeError):
     #: Results obtained before the failure, if any.
     result = None
+    #: The same from :meth:`sumac.Circuit.simulate`: a :class:`sumac.Outcome`, if any.
+    outcome = None
     #: What had been noticed about the netlist until then. The cause is often there.
     warnings = ()
 

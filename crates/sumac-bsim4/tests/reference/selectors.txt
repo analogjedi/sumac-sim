@@ -1,0 +1,580 @@
+# Reference results from ngspice for selectors that the SKY130 cards do not use.
+# Made by generate.py; do not edit by hand.
+card limited_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 bvd 1.1
+  ijthsfwd 0.001 ijthsrev 0.0001 ijthdrev 0.002
+columns 0 v(d) v(g) v(s) v(b) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc limited_n -40 0 16 0 l 1e-06 w 4e-06 nf 1.0
+card limited_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 bvd 1.1
+  ijthsfwd 0.001 ijthsrev 0.0001 ijthdrev 0.002
+dc limited_p -40 0 16 656 l 1e-06 w 4e-06 nf 1.0
+card limited_defaults_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 diomod 2.0 bvs 2.2
+dc limited_defaults_n -40 0 16 1312 l 1e-06 w 4e-06 nf 2.0
+card limited_early_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 0.3 bvd 0.6
+dc limited_early_n -40 0 16 1968 l 1e-06 w 4e-06 nf 1.0
+card limited_resistive_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 rbodymod 1.0
+  rgatemod 3.0 rdsmod 1.0
+columns 1 v(d) v(g) v(s) v(b) v(#drain) v(#source) v(#gate) v(#midgate) v(#dbody) v(#body) v(#sbody) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc limited_resistive_n -40 1 16 2624 l 1e-06 w 4e-06 nf 2.0
+card resistanceless_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 0.0 bvs 4.2 bvd 4.1
+dc resistanceless_n -40 0 16 3392 l 1e-06 w 4e-06 nf 1.0
+card resistanceless_p pmos
+  level 54.0 version 4.5 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 0.0 bvs 4.2 bvd 4.1
+dc resistanceless_p -40 0 16 4048 l 1e-06 w 4e-06 nf 1.0
+card resistanceless_whole_n nmos
+  level 54.0 version 4.5 tnoimod 1.0 diomod 0.0 xjbvs 0.0
+dc resistanceless_whole_n -40 0 16 4704 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 ntnoi 1.4
+dc charge_noise_n -40 0 16 5360 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_p pmos
+  level 54.0 version 4.5 tnoimod 0.0 ntnoi 1.4
+dc charge_noise_p -40 0 16 6016 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_short_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 rsh 12.0 xpart 1.0 k1 0.6
+  keta -0.1 clc 3e-07
+columns 2 v(d) v(g) v(s) v(b) v(#drain) v(#source) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc charge_noise_short_n -40 2 16 6672 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+card charge_noise_short_p pmos
+  level 54.0 version 4.5 tnoimod 0.0 rsh 12.0 xpart 1.0 k1 0.6
+  keta -0.1 clc 3e-07
+dc charge_noise_short_p -40 2 16 7360 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+card charge_noise_no_rds_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 rdsw 0.0
+dc charge_noise_no_rds_n -40 0 16 8048 l 1e-06 w 4e-06 nf 3.0
+card charge_noise_outside_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rsh 8.0
+dc charge_noise_outside_n -40 2 16 8704 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card charge_noise_outside_p pmos
+  level 54.0 version 4.5 tnoimod 0.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rsh 8.0
+dc charge_noise_outside_p -40 2 16 9392 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card charge_noise_everything_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 rdsmod 1.0 rgatemod 3.0 rbodymod 1.0
+dc charge_noise_everything_n -40 1 16 10080 l 1e-06 w 4e-06 nf 2.0
+dc limited_n 27 0 16 10848 l 1e-06 w 4e-06 nf 1.0
+dc limited_p 27 0 16 11504 l 1e-06 w 4e-06 nf 1.0
+dc limited_defaults_n 27 0 16 12160 l 1e-06 w 4e-06 nf 2.0
+dc limited_early_n 27 0 16 12816 l 1e-06 w 4e-06 nf 1.0
+dc limited_resistive_n 27 1 16 13472 l 1e-06 w 4e-06 nf 2.0
+dc resistanceless_n 27 0 16 14240 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_p 27 0 16 14896 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_whole_n 27 0 16 15552 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_n 27 0 16 16208 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_p 27 0 16 16864 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_short_n 27 2 16 17520 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+dc charge_noise_short_p 27 2 16 18208 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+dc charge_noise_no_rds_n 27 0 16 18896 l 1e-06 w 4e-06 nf 3.0
+dc charge_noise_outside_n 27 2 16 19552 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_outside_p 27 2 16 20240 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_everything_n 27 1 16 20928 l 1e-06 w 4e-06 nf 2.0
+dc limited_n 125 0 16 21696 l 1e-06 w 4e-06 nf 1.0
+dc limited_p 125 0 16 22352 l 1e-06 w 4e-06 nf 1.0
+dc limited_defaults_n 125 0 16 23008 l 1e-06 w 4e-06 nf 2.0
+dc limited_early_n 125 0 16 23664 l 1e-06 w 4e-06 nf 1.0
+dc limited_resistive_n 125 1 16 24320 l 1e-06 w 4e-06 nf 2.0
+dc resistanceless_n 125 0 16 25088 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_p 125 0 16 25744 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_whole_n 125 0 16 26400 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_n 125 0 16 27056 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_p 125 0 16 27712 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_short_n 125 2 16 28368 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+dc charge_noise_short_p 125 2 16 29056 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+dc charge_noise_no_rds_n 125 0 16 29744 l 1e-06 w 4e-06 nf 3.0
+dc charge_noise_outside_n 125 2 16 30400 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_outside_p 125 2 16 31088 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_everything_n 125 1 16 31776 l 1e-06 w 4e-06 nf 2.0
+card ends_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 1.1e-07
+  dmcgt 2e-08 dwj 1e-08 rsh 30.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+dc ends_n 27 2 6 32544 l 1e-06 w 4e-06 nf 1.0 geomod 0.0 rgeomod 1.0
+dc ends_n 27 2 6 32802 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 33060 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 33318 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 33576 l 1e-06 w 4e-06 nf 3.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 33834 l 1e-06 w 4e-06 nf 4.0 geomod 1.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 34092 l 1e-06 w 4e-06 nf 1.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 34350 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 34608 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 34866 l 1e-06 w 4e-06 nf 3.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 35124 l 1e-06 w 4e-06 nf 4.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 35382 l 1e-06 w 4e-06 nf 1.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n 27 2 6 35640 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n 27 2 6 35898 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+dc ends_n 27 2 6 36156 l 1e-06 w 4e-06 nf 3.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n 27 2 6 36414 l 1e-06 w 4e-06 nf 4.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+dc ends_n 27 2 6 36672 l 1e-06 w 4e-06 nf 1.0 geomod 4.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 36930 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 0.0
+dc ends_n 27 0 6 37176 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 1.0
+dc ends_n 27 2 6 37422 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 37680 l 1e-06 w 4e-06 nf 4.0 geomod 4.0 rgeomod 0.0 min 0.0
+dc ends_n 27 2 6 37926 l 1e-06 w 4e-06 nf 1.0 geomod 5.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 38184 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 0.0 min 0.0
+dc ends_n 27 2 6 38430 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 38688 l 1e-06 w 4e-06 nf 3.0 geomod 5.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 38946 l 1e-06 w 4e-06 nf 4.0 geomod 5.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 39204 l 1e-06 w 4e-06 nf 1.0 geomod 6.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 39462 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 0.0
+dc ends_n 27 0 6 39708 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 1.0
+dc ends_n 27 2 6 39954 l 1e-06 w 4e-06 nf 3.0 geomod 6.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 40212 l 1e-06 w 4e-06 nf 4.0 geomod 6.0 rgeomod 0.0 min 0.0
+dc ends_n 27 2 6 40458 l 1e-06 w 4e-06 nf 1.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 40716 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 40974 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 0.0 min 1.0
+dc ends_n 27 2 6 41220 l 1e-06 w 4e-06 nf 3.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 41478 l 1e-06 w 4e-06 nf 4.0 geomod 7.0 rgeomod 0.0 min 1.0
+dc ends_n 27 2 6 41724 l 1e-06 w 4e-06 nf 1.0 geomod 8.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 41982 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 0.0
+dc ends_n 27 0 6 42228 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 1.0
+dc ends_n 27 2 6 42474 l 1e-06 w 4e-06 nf 3.0 geomod 8.0 rgeomod 1.0 min 0.0
+dc ends_n 27 0 6 42732 l 1e-06 w 4e-06 nf 4.0 geomod 8.0 rgeomod 0.0 min 0.0
+dc ends_n 27 0 6 42978 l 1e-06 w 4e-06 nf 1.0 geomod 9.0 rgeomod 0.0 min 0.0
+dc ends_n 27 2 6 43224 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 43482 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 43740 l 1e-06 w 4e-06 nf 3.0 geomod 9.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 43998 l 1e-06 w 4e-06 nf 4.0 geomod 9.0 rgeomod 1.0 min 1.0
+dc ends_n 27 0 6 44256 l 1e-06 w 4e-06 nf 1.0 geomod 10.0 rgeomod 0.0 min 0.0
+dc ends_n 27 2 6 44502 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 44760 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 1.0
+dc ends_n 27 2 6 45018 l 1e-06 w 4e-06 nf 3.0 geomod 10.0 rgeomod 1.0 min 0.0
+dc ends_n 27 2 6 45276 l 1e-06 w 4e-06 nf 4.0 geomod 10.0 rgeomod 1.0 min 0.0
+card ends_on_card_p pmos
+  level 54.0 version 4.5 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 1.1e-07
+  dmcgt 2e-08 dwj 1e-08 rsh 30.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+  geomod 1.0 rgeomod 1.0
+dc ends_on_card_p 27 2 6 45534 l 1e-06 w 4e-06 nf 2.0
+card contacts_on_line_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 rgatemod 3.0 rshg 5.0
+columns 3 v(d) v(g) v(s) v(b) v(#gate) v(#midgate) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff cgg cgd cgb cdg cdd cdb cbg cbd cbb capbd capbs qg qb qd qs cgdo cgso gcrg
+dc contacts_on_line_n 27 3 6 45792 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+card ends_without_dmdg_n nmos
+  level 54.0 version 4.5 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 0.0
+  dmcgt 2e-08 dwj 1e-08 rsh 3000.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+dc ends_without_dmdg_n 27 2 6 46050 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0
+columns 4 v(d) v(g) v(s) v(b) rey(dd) imy(dd) rey(gd) imy(gd) rey(sd) imy(sd) rey(bd) imy(bd) rey(dg) imy(dg) rey(gg) imy(gg) rey(sg) imy(sg) rey(bg) imy(bg) rey(db) imy(db) rey(gb) imy(gb) rey(sb) imy(sb) rey(bb) imy(bb)
+ac limited_n 27 4 6 46308 l 1e-06 w 4e-06 nf 1.0
+ac limited_p 27 4 6 46476 l 1e-06 w 4e-06 nf 1.0
+ac limited_defaults_n 27 4 6 46644 l 1e-06 w 4e-06 nf 2.0
+ac limited_early_n 27 4 6 46812 l 1e-06 w 4e-06 nf 1.0
+ac limited_resistive_n 27 4 6 46980 l 1e-06 w 4e-06 nf 2.0
+ac resistanceless_n 27 4 6 47148 l 1e-06 w 4e-06 nf 1.0
+ac resistanceless_p 27 4 6 47316 l 1e-06 w 4e-06 nf 1.0
+ac resistanceless_whole_n 27 4 6 47484 l 1e-06 w 4e-06 nf 1.0
+ac ends_n 27 4 6 47652 l 1e-06 w 4e-06 nf 1.0 geomod 0.0 rgeomod 1.0
+ac ends_n 27 4 6 47820 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 47988 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 48156 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 48324 l 1e-06 w 4e-06 nf 3.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 48492 l 1e-06 w 4e-06 nf 4.0 geomod 1.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 48660 l 1e-06 w 4e-06 nf 1.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 48828 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 48996 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 49164 l 1e-06 w 4e-06 nf 3.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 49332 l 1e-06 w 4e-06 nf 4.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 49500 l 1e-06 w 4e-06 nf 1.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n 27 4 6 49668 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n 27 4 6 49836 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+ac ends_n 27 4 6 50004 l 1e-06 w 4e-06 nf 3.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n 27 4 6 50172 l 1e-06 w 4e-06 nf 4.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+ac ends_n 27 4 6 50340 l 1e-06 w 4e-06 nf 1.0 geomod 4.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 50508 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 50676 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 1.0
+ac ends_n 27 4 6 50844 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 51012 l 1e-06 w 4e-06 nf 4.0 geomod 4.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 51180 l 1e-06 w 4e-06 nf 1.0 geomod 5.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 51348 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 51516 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 51684 l 1e-06 w 4e-06 nf 3.0 geomod 5.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 51852 l 1e-06 w 4e-06 nf 4.0 geomod 5.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 52020 l 1e-06 w 4e-06 nf 1.0 geomod 6.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 52188 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 52356 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 1.0
+ac ends_n 27 4 6 52524 l 1e-06 w 4e-06 nf 3.0 geomod 6.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 52692 l 1e-06 w 4e-06 nf 4.0 geomod 6.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 52860 l 1e-06 w 4e-06 nf 1.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 53028 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 53196 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 0.0 min 1.0
+ac ends_n 27 4 6 53364 l 1e-06 w 4e-06 nf 3.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 53532 l 1e-06 w 4e-06 nf 4.0 geomod 7.0 rgeomod 0.0 min 1.0
+ac ends_n 27 4 6 53700 l 1e-06 w 4e-06 nf 1.0 geomod 8.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 53868 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 54036 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 1.0
+ac ends_n 27 4 6 54204 l 1e-06 w 4e-06 nf 3.0 geomod 8.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 54372 l 1e-06 w 4e-06 nf 4.0 geomod 8.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 54540 l 1e-06 w 4e-06 nf 1.0 geomod 9.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 54708 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 54876 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 55044 l 1e-06 w 4e-06 nf 3.0 geomod 9.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 55212 l 1e-06 w 4e-06 nf 4.0 geomod 9.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 55380 l 1e-06 w 4e-06 nf 1.0 geomod 10.0 rgeomod 0.0 min 0.0
+ac ends_n 27 4 6 55548 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 55716 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 1.0
+ac ends_n 27 4 6 55884 l 1e-06 w 4e-06 nf 3.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_n 27 4 6 56052 l 1e-06 w 4e-06 nf 4.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_on_card_p 27 4 6 56220 l 1e-06 w 4e-06 nf 2.0
+ac contacts_on_line_n 27 4 6 56388 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+ac ends_without_dmdg_n 27 4 6 56556 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0
+columns 5 v(supply) v(g) v(s) v(b) frequency load rd rs rg rbps rbpd rbpb rbsb rbdb id 1overf
+noise limited_n -40 5 8 56724 l 1e-06 w 4e-06 nf 1.0
+noise limited_n 27 5 8 56852 l 1e-06 w 4e-06 nf 1.0
+noise limited_n 125 5 8 56980 l 1e-06 w 4e-06 nf 1.0
+noise limited_p -40 5 8 57108 l 1e-06 w 4e-06 nf 1.0
+noise limited_p 27 5 8 57236 l 1e-06 w 4e-06 nf 1.0
+noise limited_p 125 5 8 57364 l 1e-06 w 4e-06 nf 1.0
+noise limited_defaults_n -40 5 8 57492 l 1e-06 w 4e-06 nf 2.0
+noise limited_defaults_n 27 5 8 57620 l 1e-06 w 4e-06 nf 2.0
+noise limited_defaults_n 125 5 8 57748 l 1e-06 w 4e-06 nf 2.0
+noise limited_early_n -40 5 8 57876 l 1e-06 w 4e-06 nf 1.0
+noise limited_early_n 27 5 8 58004 l 1e-06 w 4e-06 nf 1.0
+noise limited_early_n 125 5 8 58132 l 1e-06 w 4e-06 nf 1.0
+noise limited_resistive_n -40 5 8 58260 l 1e-06 w 4e-06 nf 2.0
+noise limited_resistive_n 27 5 8 58388 l 1e-06 w 4e-06 nf 2.0
+noise limited_resistive_n 125 5 8 58516 l 1e-06 w 4e-06 nf 2.0
+noise resistanceless_n -40 5 8 58644 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_n 27 5 8 58772 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_n 125 5 8 58900 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p -40 5 8 59028 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p 27 5 8 59156 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p 125 5 8 59284 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n -40 5 8 59412 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n 27 5 8 59540 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n 125 5 8 59668 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n -40 5 8 59796 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n 27 5 8 59924 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n 125 5 8 60052 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p -40 5 8 60180 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p 27 5 8 60308 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p 125 5 8 60436 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_short_n -40 5 8 60564 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_n 27 5 8 60692 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_n 125 5 8 60820 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p -40 5 8 60948 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p 27 5 8 61076 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p 125 5 8 61204 l 3e-07 w 4e-06 nf 1.0 nrd 2.0 nrs 1.0
+noise charge_noise_no_rds_n -40 5 8 61332 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_no_rds_n 27 5 8 61460 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_no_rds_n 125 5 8 61588 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_outside_n -40 5 8 61716 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_n 27 5 8 61844 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_n 125 5 8 61972 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p -40 5 8 62100 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p 27 5 8 62228 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p 125 5 8 62356 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_everything_n -40 5 8 62484 l 1e-06 w 4e-06 nf 2.0
+noise charge_noise_everything_n 27 5 8 62612 l 1e-06 w 4e-06 nf 2.0
+noise charge_noise_everything_n 125 5 8 62740 l 1e-06 w 4e-06 nf 2.0
+noise ends_n -40 5 8 62868 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n 27 5 8 62996 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n 125 5 8 63124 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n -40 5 8 63252 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n 27 5 8 63380 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n 125 5 8 63508 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n -40 5 8 63636 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_n 27 5 8 63764 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_n 125 5 8 63892 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_on_card_p -40 5 8 64020 l 1e-06 w 4e-06 nf 2.0
+noise ends_on_card_p 27 5 8 64148 l 1e-06 w 4e-06 nf 2.0
+noise ends_on_card_p 125 5 8 64276 l 1e-06 w 4e-06 nf 2.0
+noise contacts_on_line_n -40 5 8 64404 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+noise contacts_on_line_n 27 5 8 64532 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+noise contacts_on_line_n 125 5 8 64660 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+card limited_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 bvd 1.1
+  ijthsfwd 0.001 ijthsrev 0.0001 ijthdrev 0.002
+columns 6 v(d) v(g) v(s) v(b) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff gcrg
+dc limited_n_46 -40 6 16 64788 l 1e-06 w 4e-06 nf 1.0
+card limited_p_46 pmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 bvd 1.1
+  ijthsfwd 0.001 ijthsrev 0.0001 ijthdrev 0.002
+dc limited_p_46 -40 6 16 65172 l 1e-06 w 4e-06 nf 1.0
+card limited_defaults_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 diomod 2.0 bvs 2.2
+dc limited_defaults_n_46 -40 6 16 65556 l 1e-06 w 4e-06 nf 2.0
+card limited_early_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 0.3 bvd 0.6
+dc limited_early_n_46 -40 6 16 65940 l 1e-06 w 4e-06 nf 1.0
+card limited_resistive_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 2.0 bvs 1.4 rbodymod 1.0
+  rgatemod 3.0 rdsmod 1.0
+columns 7 v(d) v(g) v(s) v(b) v(#drain) v(#source) v(#gate) v(#midgate) v(#dbody) v(#body) v(#sbody) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff gcrg
+dc limited_resistive_n_46 -40 7 16 66324 l 1e-06 w 4e-06 nf 2.0
+card resistanceless_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 0.0 bvs 4.2 bvd 4.1
+dc resistanceless_n_46 -40 6 16 66820 l 1e-06 w 4e-06 nf 1.0
+card resistanceless_p_46 pmos
+  level 54.0 version 4.62 tnoimod 1.0 jss 1e-05 jsws 1e-11 njs 1.05
+  njd 1.1 xjbvs 0.7 xjbvd 3.0 diomod 0.0 bvs 4.2 bvd 4.1
+dc resistanceless_p_46 -40 6 16 67204 l 1e-06 w 4e-06 nf 1.0
+card resistanceless_whole_n_46 nmos
+  level 54.0 version 4.62 tnoimod 1.0 diomod 0.0 xjbvs 0.0
+dc resistanceless_whole_n_46 -40 6 16 67588 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 ntnoi 1.4
+dc charge_noise_n_46 -40 6 16 67972 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_p_46 pmos
+  level 54.0 version 4.62 tnoimod 0.0 ntnoi 1.4
+dc charge_noise_p_46 -40 6 16 68356 l 1e-06 w 4e-06 nf 1.0
+card charge_noise_short_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 rsh 12.0 xpart 1.0 k1 0.6
+  keta -0.1 clc 3e-07
+columns 8 v(d) v(g) v(s) v(b) v(#drain) v(#source) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff gcrg
+dc charge_noise_short_n_46 -40 8 16 68740 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+card charge_noise_short_p_46 pmos
+  level 54.0 version 4.62 tnoimod 0.0 rsh 12.0 xpart 1.0 k1 0.6
+  keta -0.1 clc 3e-07
+dc charge_noise_short_p_46 -40 8 16 69156 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+card charge_noise_no_rds_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 rdsw 0.0
+dc charge_noise_no_rds_n_46 -40 6 16 69572 l 1e-06 w 4e-06 nf 3.0
+card charge_noise_outside_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rsh 8.0
+dc charge_noise_outside_n_46 -40 8 16 69956 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card charge_noise_outside_p_46 pmos
+  level 54.0 version 4.62 tnoimod 0.0 rdsmod 1.0 rdw 150.0 rsw 90.0
+  rsh 8.0
+dc charge_noise_outside_p_46 -40 8 16 70372 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+card charge_noise_everything_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 rdsmod 1.0 rgatemod 3.0 rbodymod 1.0
+dc charge_noise_everything_n_46 -40 7 16 70788 l 1e-06 w 4e-06 nf 2.0
+dc limited_n_46 27 6 16 71284 l 1e-06 w 4e-06 nf 1.0
+dc limited_p_46 27 6 16 71668 l 1e-06 w 4e-06 nf 1.0
+dc limited_defaults_n_46 27 6 16 72052 l 1e-06 w 4e-06 nf 2.0
+dc limited_early_n_46 27 6 16 72436 l 1e-06 w 4e-06 nf 1.0
+dc limited_resistive_n_46 27 7 16 72820 l 1e-06 w 4e-06 nf 2.0
+dc resistanceless_n_46 27 6 16 73316 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_p_46 27 6 16 73700 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_whole_n_46 27 6 16 74084 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_n_46 27 6 16 74468 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_p_46 27 6 16 74852 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_short_n_46 27 8 16 75236 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+dc charge_noise_short_p_46 27 8 16 75652 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+dc charge_noise_no_rds_n_46 27 6 16 76068 l 1e-06 w 4e-06 nf 3.0
+dc charge_noise_outside_n_46 27 8 16 76452 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_outside_p_46 27 8 16 76868 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_everything_n_46 27 7 16 77284 l 1e-06 w 4e-06 nf 2.0
+dc limited_n_46 125 6 16 77780 l 1e-06 w 4e-06 nf 1.0
+dc limited_p_46 125 6 16 78164 l 1e-06 w 4e-06 nf 1.0
+dc limited_defaults_n_46 125 6 16 78548 l 1e-06 w 4e-06 nf 2.0
+dc limited_early_n_46 125 6 16 78932 l 1e-06 w 4e-06 nf 1.0
+dc limited_resistive_n_46 125 7 16 79316 l 1e-06 w 4e-06 nf 2.0
+dc resistanceless_n_46 125 6 16 79812 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_p_46 125 6 16 80196 l 1e-06 w 4e-06 nf 1.0
+dc resistanceless_whole_n_46 125 6 16 80580 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_n_46 125 6 16 80964 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_p_46 125 6 16 81348 l 1e-06 w 4e-06 nf 1.0
+dc charge_noise_short_n_46 125 8 16 81732 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+dc charge_noise_short_p_46 125 8 16 82148 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+dc charge_noise_no_rds_n_46 125 6 16 82564 l 1e-06 w 4e-06 nf 3.0
+dc charge_noise_outside_n_46 125 8 16 82948 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_outside_p_46 125 8 16 83364 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+dc charge_noise_everything_n_46 125 7 16 83780 l 1e-06 w 4e-06 nf 2.0
+card ends_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 1.1e-07
+  dmcgt 2e-08 dwj 1e-08 rsh 30.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+dc ends_n_46 27 8 6 84276 l 1e-06 w 4e-06 nf 1.0 geomod 0.0 rgeomod 1.0
+dc ends_n_46 27 8 6 84432 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 84588 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 84744 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 84900 l 1e-06 w 4e-06 nf 3.0 geomod 1.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 85056 l 1e-06 w 4e-06 nf 4.0 geomod 1.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 85212 l 1e-06 w 4e-06 nf 1.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 85368 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 85524 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 85680 l 1e-06 w 4e-06 nf 3.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 85836 l 1e-06 w 4e-06 nf 4.0 geomod 2.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 85992 l 1e-06 w 4e-06 nf 1.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n_46 27 8 6 86148 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n_46 27 8 6 86304 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+dc ends_n_46 27 8 6 86460 l 1e-06 w 4e-06 nf 3.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+dc ends_n_46 27 8 6 86616 l 1e-06 w 4e-06 nf 4.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+dc ends_n_46 27 8 6 86772 l 1e-06 w 4e-06 nf 1.0 geomod 4.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 86928 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 6 6 87072 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 1.0
+dc ends_n_46 27 8 6 87216 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 87372 l 1e-06 w 4e-06 nf 4.0 geomod 4.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 8 6 87516 l 1e-06 w 4e-06 nf 1.0 geomod 5.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 87672 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 8 6 87816 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 87972 l 1e-06 w 4e-06 nf 3.0 geomod 5.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 88128 l 1e-06 w 4e-06 nf 4.0 geomod 5.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 88284 l 1e-06 w 4e-06 nf 1.0 geomod 6.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 88440 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 6 6 88584 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 1.0
+dc ends_n_46 27 8 6 88728 l 1e-06 w 4e-06 nf 3.0 geomod 6.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 88884 l 1e-06 w 4e-06 nf 4.0 geomod 6.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 8 6 89028 l 1e-06 w 4e-06 nf 1.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 89184 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 89340 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 0.0 min 1.0
+dc ends_n_46 27 8 6 89484 l 1e-06 w 4e-06 nf 3.0 geomod 7.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 89640 l 1e-06 w 4e-06 nf 4.0 geomod 7.0 rgeomod 0.0 min 1.0
+dc ends_n_46 27 8 6 89784 l 1e-06 w 4e-06 nf 1.0 geomod 8.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 89940 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 6 6 90084 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 1.0
+dc ends_n_46 27 8 6 90228 l 1e-06 w 4e-06 nf 3.0 geomod 8.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 6 6 90384 l 1e-06 w 4e-06 nf 4.0 geomod 8.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 6 6 90528 l 1e-06 w 4e-06 nf 1.0 geomod 9.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 8 6 90672 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 90828 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 90984 l 1e-06 w 4e-06 nf 3.0 geomod 9.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 91140 l 1e-06 w 4e-06 nf 4.0 geomod 9.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 6 6 91296 l 1e-06 w 4e-06 nf 1.0 geomod 10.0 rgeomod 0.0 min 0.0
+dc ends_n_46 27 8 6 91440 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 91596 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 1.0
+dc ends_n_46 27 8 6 91752 l 1e-06 w 4e-06 nf 3.0 geomod 10.0 rgeomod 1.0 min 0.0
+dc ends_n_46 27 8 6 91908 l 1e-06 w 4e-06 nf 4.0 geomod 10.0 rgeomod 1.0 min 0.0
+card ends_on_card_p_46 pmos
+  level 54.0 version 4.62 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 1.1e-07
+  dmcgt 2e-08 dwj 1e-08 rsh 30.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+  geomod 1.0 rgeomod 1.0
+dc ends_on_card_p_46 27 8 6 92064 l 1e-06 w 4e-06 nf 2.0
+card contacts_on_line_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 rgatemod 3.0 rshg 5.0
+columns 9 v(d) v(g) v(s) v(b) v(#gate) v(#midgate) i(d) i(g) i(s) i(b) id gm gds gmbs ibd ibs gbd gbs isub igidl igisl vth vdsat vdseff vgsteff gcrg
+dc contacts_on_line_n_46 27 9 6 92220 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+card ends_without_dmdg_n_46 nmos
+  level 54.0 version 4.62 tnoimod 0.0 dmcg 2e-07 dmci 1.5e-07 dmdg 0.0
+  dmcgt 2e-08 dwj 1e-08 rsh 3000.0 jsws 1e-11 cjswgs 1e-10 rdsw 0.0
+dc ends_without_dmdg_n_46 27 8 6 92376 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0
+ac limited_n_46 27 4 6 92532 l 1e-06 w 4e-06 nf 1.0
+ac limited_p_46 27 4 6 92700 l 1e-06 w 4e-06 nf 1.0
+ac limited_defaults_n_46 27 4 6 92868 l 1e-06 w 4e-06 nf 2.0
+ac limited_early_n_46 27 4 6 93036 l 1e-06 w 4e-06 nf 1.0
+ac limited_resistive_n_46 27 4 6 93204 l 1e-06 w 4e-06 nf 2.0
+ac resistanceless_n_46 27 4 6 93372 l 1e-06 w 4e-06 nf 1.0
+ac resistanceless_p_46 27 4 6 93540 l 1e-06 w 4e-06 nf 1.0
+ac resistanceless_whole_n_46 27 4 6 93708 l 1e-06 w 4e-06 nf 1.0
+ac ends_n_46 27 4 6 93876 l 1e-06 w 4e-06 nf 1.0 geomod 0.0 rgeomod 1.0
+ac ends_n_46 27 4 6 94044 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 94212 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 94380 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 94548 l 1e-06 w 4e-06 nf 3.0 geomod 1.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 94716 l 1e-06 w 4e-06 nf 4.0 geomod 1.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 94884 l 1e-06 w 4e-06 nf 1.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 95052 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 95220 l 1e-06 w 4e-06 nf 2.0 geomod 2.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 95388 l 1e-06 w 4e-06 nf 3.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 95556 l 1e-06 w 4e-06 nf 4.0 geomod 2.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 95724 l 1e-06 w 4e-06 nf 1.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n_46 27 4 6 95892 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n_46 27 4 6 96060 l 1e-06 w 4e-06 nf 2.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+ac ends_n_46 27 4 6 96228 l 1e-06 w 4e-06 nf 3.0 geomod 3.0 rgeomod 1.0 min 0.0 nrs 0.5
+ac ends_n_46 27 4 6 96396 l 1e-06 w 4e-06 nf 4.0 geomod 3.0 rgeomod 1.0 min 1.0 nrs 0.5
+ac ends_n_46 27 4 6 96564 l 1e-06 w 4e-06 nf 1.0 geomod 4.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 96732 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 96900 l 1e-06 w 4e-06 nf 2.0 geomod 4.0 rgeomod 0.0 min 1.0
+ac ends_n_46 27 4 6 97068 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 97236 l 1e-06 w 4e-06 nf 4.0 geomod 4.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 97404 l 1e-06 w 4e-06 nf 1.0 geomod 5.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 97572 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 97740 l 1e-06 w 4e-06 nf 2.0 geomod 5.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 97908 l 1e-06 w 4e-06 nf 3.0 geomod 5.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 98076 l 1e-06 w 4e-06 nf 4.0 geomod 5.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 98244 l 1e-06 w 4e-06 nf 1.0 geomod 6.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 98412 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 98580 l 1e-06 w 4e-06 nf 2.0 geomod 6.0 rgeomod 0.0 min 1.0
+ac ends_n_46 27 4 6 98748 l 1e-06 w 4e-06 nf 3.0 geomod 6.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 98916 l 1e-06 w 4e-06 nf 4.0 geomod 6.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 99084 l 1e-06 w 4e-06 nf 1.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 99252 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 99420 l 1e-06 w 4e-06 nf 2.0 geomod 7.0 rgeomod 0.0 min 1.0
+ac ends_n_46 27 4 6 99588 l 1e-06 w 4e-06 nf 3.0 geomod 7.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 99756 l 1e-06 w 4e-06 nf 4.0 geomod 7.0 rgeomod 0.0 min 1.0
+ac ends_n_46 27 4 6 99924 l 1e-06 w 4e-06 nf 1.0 geomod 8.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 100092 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 100260 l 1e-06 w 4e-06 nf 2.0 geomod 8.0 rgeomod 0.0 min 1.0
+ac ends_n_46 27 4 6 100428 l 1e-06 w 4e-06 nf 3.0 geomod 8.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 100596 l 1e-06 w 4e-06 nf 4.0 geomod 8.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 100764 l 1e-06 w 4e-06 nf 1.0 geomod 9.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 100932 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 101100 l 1e-06 w 4e-06 nf 2.0 geomod 9.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 101268 l 1e-06 w 4e-06 nf 3.0 geomod 9.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 101436 l 1e-06 w 4e-06 nf 4.0 geomod 9.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 101604 l 1e-06 w 4e-06 nf 1.0 geomod 10.0 rgeomod 0.0 min 0.0
+ac ends_n_46 27 4 6 101772 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 101940 l 1e-06 w 4e-06 nf 2.0 geomod 10.0 rgeomod 1.0 min 1.0
+ac ends_n_46 27 4 6 102108 l 1e-06 w 4e-06 nf 3.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_n_46 27 4 6 102276 l 1e-06 w 4e-06 nf 4.0 geomod 10.0 rgeomod 1.0 min 0.0
+ac ends_on_card_p_46 27 4 6 102444 l 1e-06 w 4e-06 nf 2.0
+ac contacts_on_line_n_46 27 4 6 102612 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+ac ends_without_dmdg_n_46 27 4 6 102780 l 1e-06 w 4e-06 nf 3.0 geomod 4.0 rgeomod 1.0
+noise limited_n_46 -40 5 8 102948 l 1e-06 w 4e-06 nf 1.0
+noise limited_n_46 27 5 8 103076 l 1e-06 w 4e-06 nf 1.0
+noise limited_n_46 125 5 8 103204 l 1e-06 w 4e-06 nf 1.0
+noise limited_p_46 -40 5 8 103332 l 1e-06 w 4e-06 nf 1.0
+noise limited_p_46 27 5 8 103460 l 1e-06 w 4e-06 nf 1.0
+noise limited_p_46 125 5 8 103588 l 1e-06 w 4e-06 nf 1.0
+noise limited_defaults_n_46 -40 5 8 103716 l 1e-06 w 4e-06 nf 2.0
+noise limited_defaults_n_46 27 5 8 103844 l 1e-06 w 4e-06 nf 2.0
+noise limited_defaults_n_46 125 5 8 103972 l 1e-06 w 4e-06 nf 2.0
+noise limited_early_n_46 -40 5 8 104100 l 1e-06 w 4e-06 nf 1.0
+noise limited_early_n_46 27 5 8 104228 l 1e-06 w 4e-06 nf 1.0
+noise limited_early_n_46 125 5 8 104356 l 1e-06 w 4e-06 nf 1.0
+noise limited_resistive_n_46 -40 5 8 104484 l 1e-06 w 4e-06 nf 2.0
+noise limited_resistive_n_46 27 5 8 104612 l 1e-06 w 4e-06 nf 2.0
+noise limited_resistive_n_46 125 5 8 104740 l 1e-06 w 4e-06 nf 2.0
+noise resistanceless_n_46 -40 5 8 104868 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_n_46 27 5 8 104996 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_n_46 125 5 8 105124 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p_46 -40 5 8 105252 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p_46 27 5 8 105380 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_p_46 125 5 8 105508 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n_46 -40 5 8 105636 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n_46 27 5 8 105764 l 1e-06 w 4e-06 nf 1.0
+noise resistanceless_whole_n_46 125 5 8 105892 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n_46 -40 5 8 106020 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n_46 27 5 8 106148 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_n_46 125 5 8 106276 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p_46 -40 5 8 106404 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p_46 27 5 8 106532 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_p_46 125 5 8 106660 l 1e-06 w 4e-06 nf 1.0
+noise charge_noise_short_n_46 -40 5 8 106788 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_n_46 27 5 8 106916 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_n_46 125 5 8 107044 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p_46 -40 5 8 107172 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p_46 27 5 8 107300 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_short_p_46 125 5 8 107428 l 3e-07 w 4e-06 nf 2.0 nrd 2.0 nrs 1.0
+noise charge_noise_no_rds_n_46 -40 5 8 107556 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_no_rds_n_46 27 5 8 107684 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_no_rds_n_46 125 5 8 107812 l 1e-06 w 4e-06 nf 3.0
+noise charge_noise_outside_n_46 -40 5 8 107940 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_n_46 27 5 8 108068 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_n_46 125 5 8 108196 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p_46 -40 5 8 108324 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p_46 27 5 8 108452 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_outside_p_46 125 5 8 108580 l 1e-06 w 4e-06 nf 2.0 nrd 1.5 nrs 2.0
+noise charge_noise_everything_n_46 -40 5 8 108708 l 1e-06 w 4e-06 nf 2.0
+noise charge_noise_everything_n_46 27 5 8 108836 l 1e-06 w 4e-06 nf 2.0
+noise charge_noise_everything_n_46 125 5 8 108964 l 1e-06 w 4e-06 nf 2.0
+noise ends_n_46 -40 5 8 109092 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 27 5 8 109220 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 125 5 8 109348 l 1e-06 w 4e-06 nf 1.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 -40 5 8 109476 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 27 5 8 109604 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 125 5 8 109732 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 0.0
+noise ends_n_46 -40 5 8 109860 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_n_46 27 5 8 109988 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_n_46 125 5 8 110116 l 1e-06 w 4e-06 nf 2.0 geomod 1.0 rgeomod 1.0 min 1.0
+noise ends_on_card_p_46 -40 5 8 110244 l 1e-06 w 4e-06 nf 2.0
+noise ends_on_card_p_46 27 5 8 110372 l 1e-06 w 4e-06 nf 2.0
+noise ends_on_card_p_46 125 5 8 110500 l 1e-06 w 4e-06 nf 2.0
+noise contacts_on_line_n_46 -40 5 8 110628 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+noise contacts_on_line_n_46 27 5 8 110756 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0
+noise contacts_on_line_n_46 125 5 8 110884 l 1e-06 w 4e-06 nf 1.0 xgw 2e-07 ngcon 2.0

@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use sumac_num::{math, real, Lane};
 use std::f64::consts::PI;
 
 /// An independent source: a DC value, a small-signal value and a waveform.
@@ -97,6 +98,9 @@ pub enum Wave {
 fn radians(degrees: f64) -> f64 {
     degrees * PI / 180.0
 }
+fn sin_cos(angle: f64) -> (f64, f64) {
+    (real::sin(angle), real::cos(angle))
+}
 
 /// How far apart two times may be and still mean the same one. A corner is
 /// computed in a few operations, and whoever steps through time may have
@@ -135,11 +139,11 @@ impl Wave {
                 }
             }
             Wave::Sin { offset, amplitude, freq, delay, damping, phase } => {
-                let s = (t - delay).max(0.0);
-                offset + amplitude * (freq * s * 2.0 * PI + radians(phase)).sin() * (-s * damping).exp()
+                let s = math::max(t - delay, 0.0);
+                offset + amplitude * real::sin(freq * s * 2.0 * PI + radians(phase)) * real::exp(-s * damping)
             }
             Wave::Exp { v1, v2, rise_delay, rise_tau, fall_delay, fall_tau } => {
-                let approach = |since: f64, tau: f64| 1.0 - (-(t - since) / tau).exp();
+                let approach = |since: f64, tau: f64| 1.0 - real::exp(-(t - since) / tau);
                 let mut v = v1;
                 if t > rise_delay + rounding(t, 0.0) {
                     v += (v2 - v1) * approach(rise_delay, rise_tau);
@@ -172,17 +176,17 @@ impl Wave {
                 if s <= rounding(t, delay) {
                     return 0.0;
                 }
-                let index = index.min(carrier / signal).max(0.0);
-                let swing = index * (2.0 * PI * signal * s + radians(phase_s)).sin();
-                offset + amplitude * (2.0 * PI * carrier * s + radians(phase_c) + swing).sin()
+                let index = math::max(index.min(carrier / signal), 0.0);
+                let swing = index * real::sin(2.0 * PI * signal * s + radians(phase_s));
+                offset + amplitude * real::sin(2.0 * PI * carrier * s + radians(phase_c) + swing)
             }
             Wave::Am { offset, modulation_offset, amplitude, modulating, carrier, delay, phase_m, phase_c } => {
                 let s = t - delay;
                 if s <= rounding(t, delay) {
                     return 0.0;
                 }
-                let envelope = modulation_offset + amplitude * (2.0 * PI * modulating * s + radians(phase_m)).sin();
-                offset + envelope * (2.0 * PI * carrier * s + radians(phase_c)).sin()
+                let envelope = modulation_offset + amplitude * real::sin(2.0 * PI * modulating * s + radians(phase_m));
+                offset + envelope * real::sin(2.0 * PI * carrier * s + radians(phase_c))
             }
             Wave::External { initial } => initial,
         }
@@ -234,6 +238,142 @@ impl Wave {
             }
             Wave::Sin { delay, .. } | Wave::Sffm { delay, .. } | Wave::Am { delay, .. } => after(t, delay, 0.0),
             Wave::External { .. } => f64::INFINITY,
+        }
+    }
+
+    /// How sharply the wave can turn between `t` and its next corner: a bound on its second
+    /// derivative, as a part of its size. Over a time `h` it leaves the straight line
+    /// between its values at both ends by at most `h^2 / 8` times that part of its size.
+    ///
+    /// The size is the amplitude, for AM the sum of the two that make the envelope, for an
+    /// exponential the difference of its two values, and for a sine that grows what it has
+    /// grown to. Waves of straight lines do not turn, nor do those of no size, those that
+    /// have died away, and those that have not begun. Times that differ only by rounding
+    /// count as the same: at or next to its beginning a wave has begun.
+    pub fn curvature(&self, t: f64) -> f64 {
+        let since = |delay: f64| (after(t, delay, 0.0) == f64::INFINITY).then(|| math::max(t - delay, 0.0));
+        let turns = |freq: f64| 2.0 * PI * freq.abs();
+        match *self {
+            Wave::Sin { amplitude, freq, delay, damping, .. } if amplitude != 0.0 => {
+                let dies = |s: f64| real::exp(-s * math::max(damping, 0.0));
+                since(delay).map_or(0.0, |s| (turns(freq).sq() + damping * damping) * dies(s))
+            }
+            Wave::Exp { v1, v2, rise_delay, rise_tau, fall_delay, fall_tau } if v1 != v2 => {
+                let part = |delay: f64, tau: f64| since(delay).map_or(0.0, |s| real::exp(-s / tau) / (tau * tau));
+                // The fall has no effect before the rise has begun.
+                if since(rise_delay).is_some() { part(rise_delay, rise_tau) + part(fall_delay, fall_tau) } else { 0.0 }
+            }
+            Wave::Sffm { amplitude, carrier, index, signal, delay, .. } if amplitude != 0.0 => {
+                let index = math::max(index.min(carrier / signal), 0.0);
+                let fastest = turns(carrier) + index * turns(signal);
+                since(delay).map_or(0.0, |_| fastest.sq() + index * turns(signal).sq())
+            }
+            Wave::Am { modulation_offset, amplitude, modulating, carrier, delay, .. }
+                if amplitude != 0.0 || modulation_offset != 0.0 =>
+            {
+                since(delay).map_or(0.0, |_| (turns(carrier) + turns(modulating)).sq())
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// How far apart two values of the wave can be where it turns, or infinity for a sine that
+    /// grows.
+    pub fn swing(&self) -> f64 {
+        match *self {
+            Wave::Sin { damping, .. } if damping < 0.0 => f64::INFINITY,
+            Wave::Sin { amplitude, .. } | Wave::Sffm { amplitude, .. } => 2.0 * amplitude.abs(),
+            Wave::Am { modulation_offset, amplitude, .. } => 2.0 * (modulation_offset.abs() + amplitude.abs()),
+            Wave::Exp { v1, v2, .. } => (v2 - v1).abs(),
+            _ => 0.0,
+        }
+    }
+
+    /// How large the numbers are that add up to a value which may be much smaller: 1 V less 1 V is
+    /// known to the last digit of 1 V, and so is the sine of 180 degrees. 0 for waves that begin as
+    /// good as they are small.
+    pub fn terms(&self) -> f64 {
+        match *self {
+            Wave::Sin { offset, phase: 0.0, .. } => offset.abs(),
+            Wave::Sin { offset, amplitude, .. } | Wave::Sffm { offset, amplitude, .. } => offset.abs() + amplitude.abs(),
+            Wave::Am { offset, modulation_offset, amplitude, .. } => offset.abs() + modulation_offset.abs() + amplitude.abs(),
+            _ => 0.0,
+        }
+    }
+
+    /// How fast the value changes at time `t`: just after it, or just before it. The two
+    /// differ at a corner. One that is closer to `t` than `gap` is at `t`. A jump has no
+    /// slope; it lies between the two sides.
+    pub fn slope(&self, t: f64, gap: f64, after: bool) -> f64 {
+        let side = if after { t + gap } else { t - gap };
+        let turns = |freq: f64| 2.0 * PI * freq;
+        match *self {
+            Wave::Pulse { v1, v2, delay, rise, fall, width, period, cycles } => {
+                let mut s = side - delay;
+                if s <= 0.0 || (cycles > 0.0 && s > cycles * period) {
+                    return 0.0;
+                }
+                if s > period {
+                    s -= period * (s / period).floor();
+                }
+                let top = rise + width;
+                if s < rise {
+                    (v2 - v1) / rise
+                } else if s >= top && s < top + fall {
+                    (v1 - v2) / fall
+                } else {
+                    0.0
+                }
+            }
+            Wave::Pwl { ref points, delay, repeat_from } => {
+                let (first, last) = (points[0], points[points.len() - 1]);
+                let mut s = side - delay;
+                if s > last.0 {
+                    match repeat_from {
+                        Some(from) => s -= (last.0 - from) * ((s - from) / (last.0 - from)).floor(),
+                        None => return 0.0,
+                    }
+                }
+                if s <= first.0 {
+                    return 0.0;
+                }
+                let k = points.partition_point(|p| p.0 <= s).clamp(1, points.len() - 1);
+                let ((t0, v0), (t1, v1)) = (points[k - 1], points[k]);
+                (v1 - v0) / (t1 - t0)
+            }
+            Wave::Sin { amplitude, freq, delay, damping, phase, .. } => {
+                if side <= delay {
+                    return 0.0;
+                }
+                let s = math::max(t - delay, 0.0);
+                let (sin, cos) = sin_cos(turns(freq) * s + radians(phase));
+                amplitude * real::exp(-s * damping) * (turns(freq) * cos - damping * sin)
+            }
+            Wave::Exp { v1, v2, rise_delay, rise_tau, fall_delay, fall_tau } => {
+                let part = |delay: f64, tau: f64| if side > delay { real::exp(-math::max(t - delay, 0.0) / tau) / tau } else { 0.0 };
+                // The fall has no effect before the rise has begun.
+                if side > rise_delay { (v2 - v1) * (part(rise_delay, rise_tau) - part(fall_delay, fall_tau)) } else { 0.0 }
+            }
+            Wave::Sffm { amplitude, carrier, index, signal, delay, phase_c, phase_s, .. } => {
+                if side <= delay {
+                    return 0.0;
+                }
+                let (s, index) = (math::max(t - delay, 0.0), math::max(index.min(carrier / signal), 0.0));
+                let (sin, cos) = sin_cos(turns(signal) * s + radians(phase_s));
+                let angle = turns(carrier) * s + radians(phase_c) + index * sin;
+                amplitude * real::cos(angle) * (turns(carrier) + index * turns(signal) * cos)
+            }
+            Wave::Am { modulation_offset, amplitude, modulating, carrier, delay, phase_m, phase_c, .. } => {
+                if side <= delay {
+                    return 0.0;
+                }
+                let s = math::max(t - delay, 0.0);
+                let (sin_m, cos_m) = sin_cos(turns(modulating) * s + radians(phase_m));
+                let (sin_c, cos_c) = sin_cos(turns(carrier) * s + radians(phase_c));
+                let envelope = modulation_offset + amplitude * sin_m;
+                amplitude * turns(modulating) * cos_m * sin_c + envelope * turns(carrier) * cos_c
+            }
+            Wave::External { .. } => 0.0,
         }
     }
 
@@ -336,7 +476,7 @@ fn after(t: f64, delay: f64, s: f64) -> f64 {
 /// Start times of the period that contains time `s` and of the next two. The
 /// last is needed when `s` is just before a boundary, within rounding of it.
 fn periods(s: f64, period: f64) -> [f64; 3] {
-    let k = (s / period).floor().max(0.0);
+    let k = math::max((s / period).floor(), 0.0);
     // The first period starts at 0 even if it is infinitely long.
     [k, k + 1.0, k + 2.0].map(|k| if k > 0.0 { k * period } else { 0.0 })
 }

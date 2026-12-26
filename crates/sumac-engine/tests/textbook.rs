@@ -49,8 +49,8 @@ fn impossible_circuits_are_explained() {
     c.add(Device::new("v1", Kind::VSource, &[a, GROUND]).with_source(Source::dc(1.0))).unwrap();
     c.add(Device::new("v2", Kind::VSource, &[a, GROUND]).with_source(Source::dc(2.0))).unwrap();
     let Err(e) = sim(c).op().map(|_| ()) else { panic!("two sources in parallel were accepted") };
-    assert!(matches!(e, Error::Singular { .. }), "{e}");
-    assert!(e.to_string().contains("v1") || e.to_string().contains("v2") || e.to_string().contains("v(a)"), "{e}");
+    assert!(matches!(e, Error::Undetermined(_)), "{e}");
+    assert!(e.to_string().contains("v1 and v2 are in parallel"), "{e}");
 }
 
 #[test]
@@ -142,12 +142,14 @@ fn coupled_inductors_transform_voltage() {
     let l2 = c.add(Device::new("l2", Kind::Inductor, &[b, GROUND]).with("l", 4e-3)).unwrap();
     c.add(Device::new("k1", Kind::Mutual, &[]).with("k", 0.9).with_controls(&[l1, l2])).unwrap();
     c.add(Device::new("r1", Kind::Resistor, &[b, GROUND]).with("r", 1e9)).unwrap();
-    // A series resistance would be needed at DC; at AC the loop is fine.
     let mut s = Simulator::new(c, &sumac_models::builders()).unwrap();
-    let r = s.ac(SweepScale::Linear, 1, 1e3, 1e3, |_, x| {
+    let mut seen = 0;
+    s.ac(SweepScale::Linear, 1, 1e3, 1e3, |_, x| {
         assert!((x[b as usize].re - 1.8).abs() < 1e-6, "{:?}", x[b as usize]);
-    });
-    assert!(matches!(r, Err(Error::Singular { .. })), "a source across an inductor has no DC solution");
+        seen += 1;
+    })
+    .unwrap();
+    assert_eq!(seen, 1);
 }
 
 #[test]

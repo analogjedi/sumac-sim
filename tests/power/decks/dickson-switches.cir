@@ -1,0 +1,18 @@
+Dickson pump of four stages with ideal switches: 3.3 V to 15 V at 2 MHz, two phases that do not overlap
+vin in 0 3.3
+v1 p1 0 pulse(0 3.3 10n 2n 2n 226n 500n)
+v2 p2 0 pulse(0 3.3 260n 2n 2n 226n 500n)
+s1 in n1 p2 0 fet
+s2 n1 n2 p1 0 fet
+s3 n2 n3 p2 0 fet
+s4 n3 n4 p1 0 fet
+s5 n4 out p2 0 fet
+.model fet sw(vt=1.65 vh=0.3 ron=20 roff=1g)
+c1 p1 n1 1n
+c2 p2 n2 1n
+c3 p1 n3 1n
+c4 p2 n4 1n
+cout out 0 4.7n
+rload out 0 30k
+.tran 5n 60u uic
+.end

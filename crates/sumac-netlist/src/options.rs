@@ -199,30 +199,33 @@ impl<'d> Elaborator<'d> {
         })
     }
 
-    /// The temperature that `.temp` sets, if there is such a card.
+    /// The temperature that `.temp` sets, if there is such a card: the first one where it has
+    /// several.
     pub(crate) fn temperature_card(&self, cards: &[(usize, &'d str, &'d str)]) -> Res<'d, Option<f64>> {
-        let mut chosen: Option<(f64, &'d str)> = None;
+        let mut chosen: Option<(Vec<f64>, &'d str)> = None;
+        let text = |list: &[f64]| list.iter().map(|t| show(*t)).collect::<Vec<_>>().join(" ");
         for &(_, _, rest) in cards.iter().filter(|c| c.1 == ".temp") {
             let words = Card::new(rest)?.words;
-            let value = match words[..] {
-                [value] => value,
-                [] => return fault(rest, "expected a temperature after '.temp'"),
-                [_, second, ..] => return fault(second, "only one temperature is supported: sweep it with '.dc temp' instead"),
-            };
-            let t = self.number(value)?;
-            if t <= -273.15 {
-                return fault(value, format!("the circuit temperature cannot be {} Celsius", show(t)));
+            let Some(first) = words.first() else { return fault(rest, "expected a temperature after '.temp'") };
+            let mut list = Vec::with_capacity(words.len());
+            for word in &words {
+                let t = self.number(word)?;
+                if t <= -273.15 {
+                    return fault(word, format!("the circuit temperature cannot be {} Celsius", show(t)));
+                }
+                list.push(t);
             }
-            if let Some((before, at)) = chosen.replace((t, value)).filter(|b| b.0 != t) {
-                let (new, old, place) = (show(t), show(before), self.scope.index.place(at));
-                self.scope.warn(value, format!("this '.temp' with {new} Celsius replaces the one with {old} at {place}, as in ngspice"));
+            let new = text(&list);
+            if let Some((before, at)) = chosen.replace((list, first)).filter(|b| text(&b.0) != new) {
+                let (old, place) = (text(&before), self.scope.index.place(at));
+                self.scope.warn(first, format!("this '.temp' with {new} Celsius replaces the one with {old} at {place}, as in ngspice"));
             }
         }
-        let Some((t, at)) = chosen else { return Ok(None) };
-        let before = self.circuit.options.temp;
+        let Some((list, at)) = chosen else { return Ok(None) };
+        let (t, before) = (list[0], self.circuit.options.temp);
         let option = self.settings(cards)?.into_iter().rfind(|s| s.name == "temp");
-        if let Some(s) = option.filter(|_| before != t) {
-            let (new, old, place) = (show(t), show(before), self.scope.index.place(at));
+        if let Some(s) = option.filter(|_| list != [before]) {
+            let (new, old, place) = (text(&list), show(before), self.scope.index.place(at));
             let message = format!("option 'temp' = {old} has no effect: '.temp' sets {new} at {place} and counts more, as in ngspice");
             self.scope.warn(s.name, message);
         }

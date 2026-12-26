@@ -12,10 +12,11 @@ use crate::linear::{resistor_noise, ResistorNoise, RESISTOR};
 use crate::{branch_current, error, only};
 use sumac_circuit::{Circuit, DeviceId, Kind, Quantity};
 use sumac_device::{
-    first_change, BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, Jumps, Limiting, NoiseSource,
-    System, Topology, Unknown, Unnoticed, GROUND_UNKNOWN,
+    first_change, BuildError, DeviceBatch, DeviceBuilder, EvalCx, EvalFlags, EvalOut, Jumps, Limiting, NoiseSource, Paths,
+    Rule, System, Topology, Unknown, Unnoticed, GROUND_UNKNOWN,
 };
-use sumac_expr::Program;
+use sumac_expr::{BinOp, Expr, Program};
+use sumac_num::real;
 use std::collections::BTreeMap;
 use std::ops::Range;
 
@@ -30,6 +31,8 @@ enum Gives {
     Charge,
 }
 
+/// Matrix entries of a source that fixes a voltage and of its current, the third unknown.
+const WIRING: [(u8, u8); 4] = [(0, 2), (1, 2), (2, 0), (2, 1)];
 /// Local unknowns are numbered with a byte.
 const MAX_INPUTS: usize = 250;
 const FEW_INPUTS: usize = 8;
@@ -94,17 +97,16 @@ impl DeviceBuilder for Behavioral {
                 group.topology.n_memory = group.topology.n_memory.max(1 + behavior.program.n_states());
             }
             group.programs.push(behavior.program.clone());
+            group.resistances.push(behavior.resistance.clone());
             let m = multiplier(d)?;
             group.multipliers.push(m);
             // A resistor whose value is an expression has the noise of any other.
             let copies = m * d.params.get_or("copies", 1.0);
-            let resistance = behavior.resistance.as_ref().filter(|_| gives == Gives::Current && copies > 0.0);
-            group.noise.push(match resistance {
-                Some(r) => {
-                    let card = d.model.map(|_| cards.of(d)).transpose()?;
-                    resistor_noise(circuit, d, card, copies)?.map(|noise| (r.clone(), noise))
-                }
-                None => None,
+            group.noise.push(if resistor && copies > 0.0 {
+                let card = d.model.map(|_| cards.of(d)).transpose()?;
+                resistor_noise(circuit, d, card, copies)?
+            } else {
+                None
             });
         }
         sys.batches.extend(groups.into_values().map(|g| Box::new(g) as Box<dyn DeviceBatch>));
@@ -131,11 +133,16 @@ struct Expressions {
     count: usize,
     topology: Topology,
     programs: Vec<Program>,
+    /// Of resistors: the expression for the resistance.
+    resistances: Vec<Option<Program>>,
+    /// Of those whose resistance is held: the expression for the current that belongs into
+    /// `programs`.
+    own: BTreeMap<usize, Program>,
     /// `count` for each source.
     inputs: Vec<Input>,
     multipliers: Vec<f64>,
-    /// Of resistors that make noise: the expression for the resistance, and the rest.
-    noise: Vec<Option<(Program, ResistorNoise)>>,
+    /// Of resistors that make noise.
+    noise: Vec<Option<ResistorNoise>>,
 }
 
 impl Expressions {
@@ -143,7 +150,7 @@ impl Expressions {
         let first = if gives == Gives::Voltage { 3 } else { 2 };
         let inputs = (0..count).map(|k| (first + k) as u8);
         let jacobian = if gives == Gives::Voltage {
-            [(0, 2), (1, 2), (2, 0), (2, 1)].into_iter().chain(inputs.map(|k| (2, k))).collect()
+            WIRING.into_iter().chain(inputs.map(|k| (2, k))).collect()
         } else {
             inputs.clone().map(|k| (0, k)).chain(inputs.map(|k| (1, k))).collect()
         };
@@ -163,6 +170,8 @@ impl Expressions {
             count,
             topology,
             programs: Vec::new(),
+            resistances: Vec::new(),
+            own: BTreeMap::new(),
             inputs: Vec::new(),
             multipliers: Vec::new(),
             noise: Vec::new(),
@@ -190,13 +199,6 @@ impl Expressions {
             };
         }
         values
-    }
-
-    /// The resistance in ohms of source `i`, if it is a resistor that makes noise.
-    fn resistance(&self, cx: &EvalCx<'_>, i: usize) -> Option<f64> {
-        let (program, _) = self.noise[i].as_ref()?;
-        let mut values = vec![0.0; self.count];
-        Some(program.value(self.gather(cx, i, &mut values)) / self.multipliers[i])
     }
 
     /// What the expression of source `i` gives, and its derivatives if asked for, in
@@ -255,7 +257,7 @@ impl Expressions {
             let j = &mut out.j[slot * n_entries..][..n_entries];
             if self.gives == Gives::Voltage {
                 let local = |k: usize| cx.x[self.topology.index[i * n_local + k] as usize];
-                let (fixed, slopes) = j.split_at_mut(4);
+                let (fixed, slopes) = j.split_at_mut(WIRING.len());
                 let v = self.result(i, self.gather(cx, i, values), Some(slopes), memory, new_memory);
                 fixed.copy_from_slice(&[1.0, -1.0, 1.0, -1.0]);
                 slopes.iter_mut().for_each(|s| *s = -*s);
@@ -294,7 +296,9 @@ impl Expressions {
     }
 }
 
-/// Whether a resistance is none that thermal noise could come from.
+/// Whether a resistance is none that thermal noise could come from. The operating point asks
+/// something else of the same number: with less than 0 ohms, and not with 0, a resistor delivers
+/// power.
 fn is_none(resistance: f64) -> bool {
     resistance <= 0.0
 }
@@ -403,6 +407,10 @@ impl DeviceBatch for Expressions {
         self.eval_in(cx, blocks, out, false)
     }
 
+    fn wiring(&self) -> usize {
+        if self.gives == Gives::Voltage { WIRING.len() } else { 0 }
+    }
+
     fn jumps(&self) -> Jumps {
         if self.topology.n_memory > 0 {
             Jumps::Perhaps
@@ -478,6 +486,10 @@ impl DeviceBatch for Expressions {
         !self.depends_on_x_only()
     }
 
+    fn moves_charge_by_itself(&self) -> bool {
+        self.gives == Gives::Charge && self.acts_by_itself()
+    }
+
     /// Everything else stays as it is while time goes on.
     fn look_ahead(&self, x: &[f64], time: f64, dt: f64, part: f64, seen: &mut [[f64; 2]]) -> f64 {
         let mut limit = dt;
@@ -497,6 +509,31 @@ impl DeviceBatch for Expressions {
         limit
     }
 
+    fn resistance(&self, cx: &EvalCx<'_>, instance: usize) -> Option<f64> {
+        let program = self.resistances[instance].as_ref()?;
+        let (mut few, mut many) = ([0.0; FEW_INPUTS], Vec::new());
+        let values = self.room(&mut few, &mut many);
+        Some(program.value(self.gather(cx, instance, values)) / self.multipliers[instance])
+    }
+
+    fn hold_resistance(&mut self, instance: usize, ohms: f64, part: f64) {
+        if let Some(own) = self.own.remove(&instance) {
+            self.programs[instance] = own;
+        }
+        // See `Behavior::resistance`.
+        let Expr::Bin(BinOp::Div, across, r) = self.programs[instance].expr() else { return };
+        if part == 1.0 {
+            return;
+        }
+        let mut held = Expr::Num((1.0 - part) * ohms * self.multipliers[instance]);
+        // Where all is held, the expression need not give a number.
+        if part > 0.0 {
+            held = Expr::bin(BinOp::Add, held, Expr::bin(BinOp::Mul, Expr::Num(part), (**r).clone()));
+        }
+        let current = Program::new(Expr::bin(BinOp::Div, (**across).clone(), held), self.count);
+        self.own.insert(instance, std::mem::replace(&mut self.programs[instance], current));
+    }
+
     /// The value of the expression.
     fn internal_names(&self) -> &[&'static str] {
         match self.gives {
@@ -509,7 +546,7 @@ impl DeviceBatch for Expressions {
     /// The noise of a resistor whose value is an expression. Its resistance is that value,
     /// not the slope that small signals see.
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
-        let Some((_, noise)) = &self.noise[instance] else { return };
+        let Some(noise) = &self.noise[instance] else { return };
         let source = |white, flicker, label| NoiseSource { from: 0, to: 1, white, flicker, exponent: noise.exponent, label };
         // A value that is not a number is left for the engine to refuse.
         if let Some(r) = self.resistance(cx, instance).filter(|r| !is_none(*r)) {
@@ -518,11 +555,12 @@ impl DeviceBatch for Expressions {
         if noise.flicker != 0.0 {
             let mut values = vec![0.0; self.count];
             let i = self.multipliers[instance] * self.programs[instance].value(self.gather(cx, instance, &mut values));
-            out.push(source(0.0, noise.flicker * i.abs().powf(noise.current_exponent), "flicker"));
+            out.push(source(0.0, noise.flicker * real::pow(i.abs(), noise.current_exponent), "flicker"));
         }
     }
 
     fn no_noise(&self, cx: &EvalCx<'_>, instance: usize) -> Option<&'static str> {
+        self.noise[instance].as_ref()?;
         let r = self.resistance(cx, instance)?;
         is_none(r).then_some(sumac_device::NO_THERMAL_NOISE)
     }
@@ -531,5 +569,14 @@ impl DeviceBatch for Expressions {
         let mut values = [0.0; MAX_INPUTS];
         let value = self.programs[instance].value(self.gather(cx, instance, &mut values));
         out[0] = value * self.multipliers[instance];
+    }
+
+    fn paths(&self) -> Paths {
+        let n = self.topology.n_local;
+        match self.gives {
+            Gives::Voltage => Paths::joined(Rule::Voltage, n, [(0, 1)], []).with_own(2),
+            Gives::Current => Paths::joined(Rule::Current, n, [(0, 1)], []),
+            Gives::Charge => Paths::joined(Rule::Charge, n, [], [(0, 1)]),
+        }
     }
 }

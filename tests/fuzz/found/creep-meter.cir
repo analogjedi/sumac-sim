@@ -1,0 +1,25 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 23083 (microstep), by hand from the run with the ammeter of R5
+* R0 (run) is violated: no end: within 512 MB of record at reltol 0.0001 and print step 1e-07
+* or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
+* The program is the experiment with the rules for the record (branch define/record), also with the amendment B4' of the attack
+* on it; the engine of commit 4da1fd6 passes.
+* A supply of 610 V, an ammeter, 35 uF, and behind them a source that goes up by 100 uV.  Right, by formula: i(v1) = 3.5e-5 F *
+* 100 V/s = 3.5 mA from 1 us to 2 us, and 0 before and after.  The program comes to 291.6 ns, where nothing happens, and goes on
+* from there in steps of 1e-18 s.  The last digit of 610 V is 1.1e-13 V, which on 35 uF is 4e-18 C, and the area test takes that
+* for a charge that moved.  What rounding may do to a current is allowed for by the charge at the nodes of its source, and at
+* n1 there is none: the capacitor is behind the ammeter.  Without the ammeter the program ends after 107 rows, and with 0 V in
+* place of 610 V.  With other voltages it takes up to twice as many rows: it is a matter of the last digits.
+*! seed=1
+*! reltol=0.0001
+*! relation=R0
+V1 n1 0 610
+V2 n1 n2 0
+C1 n2 n3 3.5e-05
+V3 n3 0 pwl(0 0 1e-06 0 2e-06 0.0001 1e-05 0.0001)
+.options method=gear
+.tran 1e-07 1e-05
+.save v(n1) v(n2) v(n3) i(v1) i(v2) i(v3)
+.end

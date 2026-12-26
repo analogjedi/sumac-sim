@@ -1,0 +1,60 @@
+A net of supply wires in which 64 inverters switch: large enough for several threads
+.include bsim4.inc
+.subckt node w e n s size=1
+R1 w c {0.31*size}
+R2 c e 0.29
+R3 n c 0.37
+R4 c s {0.33*size}
+C1 c 0 41f
+.ends
+.subckt four w1 w2 e1 e2 n1 n2 s1 s2
+X1 w1 a n1 c node
+X2 a e1 n2 d node size=1.1
+X3 w2 b c s1 node size=0.9
+X4 b e2 d s2 node
+.ends
+.subckt sixteen w1 w2 w3 w4 e1 e2 e3 e4 n1 n2 n3 n4 s1 s2 s3 s4
+X1 w1 w2 a1 a2 n1 n2 c1 c2 four
+X2 a1 a2 e1 e2 n3 n4 d1 d2 four
+X3 w3 w4 b1 b2 c1 c2 s1 s2 four
+X4 b1 b2 e3 e4 d1 d2 s3 s4 four
+.ends
+.subckt inv a y vdd
+Mn y a 0 0 nmos_a w=1.7u l=0.18u
+Mp y a vdd vdd pmos_a w=4.1u l=0.18u
+C1 y 0 3f
+.ends
+.subckt chain a y vdd
+X1 a b vdd inv
+X2 b c vdd inv m=2
+X3 c d vdd inv m=3
+X4 d y vdd inv m=4
+.ends
+X1 w1 w2 w3 w4 a1 a2 a3 a4 n1 n2 n3 n4 c1 c2 c3 c4 sixteen
+X2 a1 a2 a3 a4 e1 e2 e3 e4 n5 n6 n7 n8 d1 d2 d3 d4 sixteen
+X3 w5 w6 w7 w8 b1 b2 b3 b4 c1 c2 c3 c4 s1 s2 s3 s4 sixteen
+X4 b1 b2 b3 b4 e5 e6 e7 e8 d1 d2 d3 d4 s5 s6 s7 s8 sixteen
+V1 p 0 1.8
+V2 q 0 1.79
+L1 p w1 0.1n
+R1 q s8 0.2
+Vin in 0 pulse(0 1.8 50p 30p 30p 0.4n 0.9n)
+Xa in o1 a1 chain
+Xb in o2 b2 chain
+Xc o1 o3 c3 chain
+Xd o2 o4 d4 chain
+Xe o3 o5 e6 chain
+Xf o4 o6 s3 chain
+Xg o5 o7 n5 chain
+Xh o6 o8 w6 chain
+Xi o1 p1 a2 chain
+Xj o2 p2 b3 chain
+Xk o3 p3 c1 chain
+Xl o4 p4 d2 chain
+Xm p1 p5 e3 chain
+Xn p2 p6 s5 chain
+Xo p3 p7 n3 chain
+Xp p4 p8 w3 chain
+.save v(w1) v(s8) v(a1) v(c3) v(e6) v(n5) v(o1) v(o4) v(o7) v(o8) v(p5) v(p8) i(v1) i(v2)
+.tran 10p 1.6n
+.end

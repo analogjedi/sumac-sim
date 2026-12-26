@@ -8,7 +8,7 @@ import os
 import sys
 from ctypes import CFUNCTYPE, POINTER, c_char_p, c_double, c_int, c_size_t, c_uint32, c_uint64, c_void_p
 
-API_VERSION = 3  # major * 1000 + minor of the header this file follows
+API_VERSION = 4  # major * 1000 + minor of the header this file follows
 
 _NAME = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
 
@@ -85,6 +85,7 @@ _STATUS = {
     "circuit_set_seed": [_H, c_uint64],
     "circuit_set_param": [_H, _STR, _D],
     "circuit_set_option": [_H, _STR, _D],
+    "circuit_alter": [_H, _STR, _D],
     "circuit_source_external": [_H, _STR, _D],
     "circuit_set_title": [_H, _STR],
     "circuit_node": [_H, _STR, _PU32],
@@ -112,6 +113,15 @@ _STATUS = {
     "circuit_warning_count": [_H, _PSIZE],
     "circuit_warning": [_H, c_size_t, _PSTR],
     "circuit_run": [_H, _STR, c_int, _PP],
+    "circuit_simulate": [_H, _H, _PP],
+    "circuit_steps": [_H, _PP],
+    "circuit_write_outside": [_H, c_int],
+    "outcome_value": [_H, c_size_t, c_size_t, _PSTR, _PD],
+    "outcome_write_raw": [_H, _STR, c_int],
+    "outcome_measure": [_H, c_size_t, c_size_t, c_void_p],
+    "outcome_measure_find": [_H, c_size_t, _STR, c_void_p],
+    "outcome_table_shape": [_H, c_size_t, c_size_t, _PSIZE, _PSIZE],
+    "outcome_quit": [_H, c_size_t, _PINT],
     "cancel_create": [_PP],
     "circuit_set_cancel": [_H, _H],
     "circuit_set_progress": [_H, PROGRESS, c_void_p, _D],
@@ -149,6 +159,8 @@ _STATUS = {
     "sim_tran": [_H, c_size_t, _PD, _PD, _PD, _PD, _PINT],
     "sim_warning_count": [_H, _PSIZE],
     "sim_warning": [_H, c_size_t, _PSTR],
+    "sim_stability": [_H, _PINT, _PSIZE],
+    "sim_growing": [_H, c_size_t, _PD, _PD, _PSTR],
     "sim_counts": [_H, _PU64, _PU64, _PU64, _PU64],
 }
 
@@ -159,6 +171,24 @@ _OTHER = {
     "cancel_requested": ([_H], c_int),
     "circuit_free": ([_H], None),
     "circuit_error": ([_H], _STR),
+    "outcome_free": ([_H], None),
+    "outcome_message": ([_H], _STR),
+    "outcome_step_count": ([_H], c_size_t),
+    "outcome_value_count": ([_H, c_size_t], c_size_t),
+    "outcome_result": ([_H, c_size_t], c_void_p),
+    "outcome_plot_name": ([_H, c_size_t, c_size_t], _STR),
+    "outcome_error": ([_H, c_size_t], _STR),
+    "outcome_measure_count": ([_H, c_size_t], c_size_t),
+    "outcome_table_count": ([_H, c_size_t], c_size_t),
+    "outcome_table_analysis": ([_H, c_size_t, c_size_t], _STR),
+    "outcome_table_column": ([_H] + [c_size_t] * 3, _STR),
+    "outcome_table_unit": ([_H] + [c_size_t] * 3, _STR),
+    "outcome_table_complex": ([_H] + [c_size_t] * 3, c_int),
+    "outcome_table_data": ([_H] + [c_size_t] * 3, _PD),
+    "outcome_output_count": ([_H, c_size_t], c_size_t),
+    "outcome_output": ([_H, c_size_t, c_size_t, _PINT], _STR),
+    "outcome_json": ([_H], _STR),
+    "outcome_text": ([_H], _STR),
     "result_free": ([_H], None),
     "result_error": ([_H], _STR),
     "sim_free": ([_H], None),

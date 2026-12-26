@@ -71,7 +71,8 @@ NGSPICE_FROM = ["https://downloads.sourceforge.net/project/ngspice/ng-spice-rewo
 NGSPICE_FILE = {"ngspice-47.tar.gz": "894e649651f1838a14095e5a5439e7d3aa63e87ede14d283173fda4fcdef675f"}
 
 # Small circuits three times, the large one once: enough to see a trend, over in minutes.
-RACES = [("strongarm,dickson,sc_integrator,ring31", "1e-3,1e-4", 3), ("adder_1000", "1e-3", 1)]
+# Both programs get the same three settings, for which of them is the fastest within NEAR differs between them.
+RACES = [("strongarm,dickson,sc_integrator,ring31", "1e-2,1e-3,1e-4", 3), ("adder_1000", "1e-2,1e-3,1e-4", 1)]
 # The race asks who gets within 2 % of the truth first. Not 1 %: two of ngspice's runs of the ring oscillator
 # are 0.99 % and 1.02 % off, and the last digit would decide who wins. Up to 10 % apart is a tie: one program
 # differs by that much from run to run. Sumac was never more than 1 % off in these runs, so one that is, is
@@ -503,9 +504,8 @@ def took(seconds):
 
 
 def best(runs):
-    """The shortest time of the runs that got NEAR, and the smallest error of all."""
-    done = [r for r in runs if "failed" not in r]
-    return min((r["time_s"] for r in done if r["error"] <= NEAR), default=None), min((r["error"] for r in done), default=None)
+    """The fastest run of those that got NEAR, or None."""
+    return min((r for r in runs if "failed" not in r and r["error"] <= NEAR), key=lambda r: r["time_s"], default=None)
 
 
 def faster(times):
@@ -542,8 +542,10 @@ def race_tables(cases, titles, loads):
                 elif name == "Sumac" and run["error"] > EVER:
                     wrong.append(f"{here}: off by {percent(run['error'])}, where at most {percent(EVER)} was ever seen")
         found = {name: best(runs.get(key, [])) for name, key in who.items()}
-        times = {name: shortest for name, (shortest, _) in found.items()}
-        short.append([title, *map(took, times.values()), faster(times), *(percent(error) for _, error in found.values())])
+        times = {name: run and run["time_s"] for name, run in found.items()}
+        entered = [cell for run in found.values()
+                   for cell in (took(run and run["time_s"]), percent(run and run["error"]), f"{run['reltol']:g}" if run else "none")]
+        short.append([title, *entered, faster(times)])
         for reltol, both in settings.items():
             cells = [title, f"{reltol:g}"]
             for name in who:
@@ -559,11 +561,12 @@ def race_tables(cases, titles, loads):
         lines += [f"**This machine was busy with other work (load average up to {max(loads):.0f}, with {os.cpu_count()} "
                   "threads): do not trust these times.**", ""]
     if len(who) > 1:
-        lines += ["How long each one computes until its result is within 2 % of the truth, which of them is faster, and the "
-                  "smallest error that each reached in this race:", "",
-                  *table(["Circuit", "Sumac", "ngspice", "Faster", "Smallest error, Sumac", "Smallest error, ngspice"], *short), "",
-                  "The time is that of the fastest run below whose error is at most 2 %. Up to 10 % apart is called even. "
-                  "With other settings either of them may get closer to the truth.", "", "Every run:", ""]
+        lines += ["How long each one computes until its result is within 2 % of the truth, how far off that very result is, "
+                  "the `reltol` that it was made with, and which of them is faster:", "",
+                  *table(["Circuit", *(f"{name}{what}" for name in who for what in ("", ": its error", ": reltol")), "Faster"], *short), "",
+                  "Both ran with the same three settings. Each enters with the fastest run below whose error is at most 2 %. "
+                  "Up to 10 % apart is called even. With a smaller `reltol` either of them may get closer to the truth.",
+                  "", "Every run:", ""]
     lines += [*table(["Circuit", "reltol", *(f"{name}: {what}" for name in who for what in ("error", "computing", "whole run"))], *long),
               "", "Error: the largest deviation from the truth, of a waveform or of a number taken from it. The truth is a run of "
               "ngspice with tolerances so tight that tightening them once more moved nothing by more than 0.1 %, and Xyce agrees "
@@ -664,14 +667,12 @@ def untested(options, parts):
     target = "$PWD/target" if TARGET == (REPO / "target").resolve() else "$CARGO_TARGET_DIR"
     root = f'SUMAC_REFEREE_ROOT="{target}/first-run/root"'
     jobs = f" --jobs {options.jobs}" if options.jobs else ""
-    linux = (". On Linux it calls one of them, `sky: coil n=0.01 0.01`, worse than expected and ends with exit status 1: "
-             "\"Circuit families\" in docs/manual.md says why") if sys.platform == "linux" else ""
     return ["Not tested on this machine:", "", *lines,
             "- every device of the kit against ngspice, and the rest of the check with it: "
             f"{first}`{root} tools/check --kit{jobs}`, 10 to 45 minutes",
             f"- the circuits that were built to make Sumac lie: {first}`{root} python3 -B tests/families/families.py --check "
             f"\"{target}/release/sumac\"`, a few minutes. Some of them are known to come out wrong with exit code 0: \"The record\" "
-            f"in README.md says how many, and what that means for a circuit of yours{linux}", ""]
+            "in README.md says how many, and what that means for a circuit of yours", ""]
 
 
 def report(command, options, facts, parts):

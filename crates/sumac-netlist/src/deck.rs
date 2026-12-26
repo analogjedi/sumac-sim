@@ -7,6 +7,7 @@
 //! Nothing is evaluated here, and model cards are not even looked into beyond
 //! their names. A process kit defines thousands of them; a circuit uses a few.
 
+use crate::block::BlockLine;
 use crate::number::{self, Place};
 use crate::expr::{self, Fault, Res};
 use crate::suggest::did_you_mean;
@@ -15,6 +16,10 @@ use crate::warnings::Warnings;
 use crate::{Dialect, Error};
 use std::collections::{hash_map::Entry, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+/// `.lib` with one name begins a section. Whoever leaves the section out of a line that reads a
+/// library writes the same.
+const OPEN_SECTION: &str = "'.lib' section without '.endl'; to read a library, name the file and a section of it";
 
 /// What one scope defines: the whole deck, a subcircuit, or a branch of `.if`.
 #[derive(Debug, Default)]
@@ -94,6 +99,10 @@ pub(crate) struct Index {
     /// `.option` and `.temp` cards found inside subcircuits, with the outermost
     /// one around each. They have no scope.
     pub inner_options: Vec<(OptionCard, u32)>,
+    /// What stands between `.control` and `.endc`.
+    pub block: Vec<BlockLine>,
+    /// Whether there is a `.step` card or a `.temp` card with several values.
+    pub may_sweep: bool,
     pub warnings: Warnings,
 }
 
@@ -151,16 +160,18 @@ impl Index {
 }
 
 /// Dot-cards that are evaluated once the circuit is known.
-const LATER: &[&str] =
-    &[".option", ".options", ".opt", ".temp", ".ic", ".nodeset", ".op", ".dc", ".ac", ".tran", ".noise", ".save", ".print", ".plot", ".probe"];
+const LATER: &[&str] = &[
+    ".option", ".options", ".opt", ".temp", ".ic", ".nodeset", ".op", ".dc", ".ac", ".tran", ".noise", ".save", ".print", ".plot", ".probe",
+    ".measure", ".meas", ".four", ".fourier", ".csparam", ".step",
+];
 /// Valid SPICE that asks for output or for analyses we do not have. Leaving
 /// them out does not change the circuit.
 const IGNORED: &[&str] = &[
-    ".measure", ".meas", ".four", ".fourier", ".sens", ".tf", ".pz", ".disto", ".sp", ".hb", ".pss", ".width", ".csparam", ".graph",
-    ".backanno", ".biaschk", ".savebias", ".protect", ".prot", ".unprotect", ".unprot", ".lprint", ".lplot", ".view", ".stim", ".end_model",
+    ".sens", ".tf", ".pz", ".disto", ".sp", ".hb", ".pss", ".width", ".graph", ".backanno", ".biaschk", ".savebias", ".protect",
+    ".prot", ".unprotect", ".unprot", ".lprint", ".lplot", ".view", ".stim", ".end_model",
 ];
 /// Valid in some SPICE, and the circuit would be a different one without them.
-const REFUSED: &[&str] = &[".alter", ".connect", ".data", ".enddata", ".del", ".hdl", ".malias", ".step", ".loadbias", ".vec", ".aliases"];
+const REFUSED: &[&str] = &[".alter", ".connect", ".data", ".enddata", ".del", ".hdl", ".malias", ".loadbias", ".vec", ".aliases"];
 const KNOWN: &[&str] = &[
     ".param", ".params", ".parameter", ".func", ".subckt", ".macro", ".ends", ".eom", ".model", ".include", ".inc", ".incl", ".lib",
     ".endl", ".if", ".elseif", ".else", ".endif", ".end", ".title", ".global", ".control", ".endc",
@@ -226,6 +237,8 @@ pub(crate) struct Reader<'a> {
     ended: Option<Span>,
     /// Number of cards with options read so far.
     option_cards: usize,
+    /// Names of parameters on `.step` cards that no `.param` card has defined before.
+    by_step: HashSet<Span>,
 }
 
 impl<'a> Reader<'a> {
@@ -243,6 +256,7 @@ impl<'a> Reader<'a> {
             top: Block::default(),
             ended: None,
             option_cards: 0,
+            by_step: HashSet::new(),
         };
         let first = text.iter().position(|&b| b == b'\n').unwrap_or(text.len());
         let line = String::from_utf8_lossy(&text[..first]).into_owned();
@@ -365,7 +379,7 @@ impl<'a> Reader<'a> {
             }
             if keyword == ".control" {
                 control = Some(s);
-                self.warn(s, "'.control' blocks are not supported: skipped");
+                self.block_lines(file, k);
                 continue;
             }
             if keyword == ".lib" && self.file_and_section(s)?.1.is_none() {
@@ -387,11 +401,19 @@ impl<'a> Reader<'a> {
             return Err(self.error(s, "'.control' without '.endc'"));
         }
         if let Some(s) = section {
-            return Err(self.error(s, "'.lib' section without '.endl'"));
+            return Err(self.error(s, OPEN_SECTION));
         }
         self.floor = outer;
         self.active.pop();
         Ok(())
+    }
+
+    /// Adds the lines that were set aside at statement `k` of a file.
+    fn block_lines(&mut self, file: u32, k: usize) {
+        let f = &self.index.files[file as usize];
+        let Some(aside) = f.blocks.iter().find(|a| a.statement == k) else { return };
+        let lines = aside.lines.iter().map(|(at, text)| BlockLine { file: f.path.clone(), line: f.line_at(*at as usize), text: text.clone() });
+        self.index.block.extend(lines.collect::<Vec<_>>());
     }
 
     fn warn(&mut self, at: Span, message: impl Into<String>) {
@@ -493,11 +515,42 @@ impl<'a> Reader<'a> {
 
     fn later(&mut self, s: Span, keyword: &str) -> Result<(), Error> {
         if matches!(keyword, ".option" | ".options" | ".opt" | ".temp") {
+            let words = self.text(s).split(|c: char| c == ',' || c.is_ascii() && expr::is_blank(c as u8)).filter(|w| !w.is_empty());
+            self.index.may_sweep |= keyword == ".temp" && words.count() > 2;
             self.option_card(s, keyword);
         } else if !self.in_subckt() || matches!(keyword, ".ic" | ".nodeset") {
+            if keyword == ".step" {
+                self.index.may_sweep = true;
+                self.stepped(s)?;
+            }
             self.block().cards.push(s);
+        } else if keyword == ".step" {
+            return Err(self.error(s, "'.step' inside a subcircuit is not supported: put the card outside"));
         } else {
             self.warn(s, format!("'{keyword}' inside a subcircuit is not supported: ignored"));
+        }
+        Ok(())
+    }
+
+    /// As in LTspice, `.step param x ...` makes `x` a parameter if no `.param` does.
+    fn stepped(&mut self, s: Span) -> Result<(), Error> {
+        let words = self.checked(crate::analysis::items(&self.text(s)[".step".len()..]))?;
+        let Some(at) = words.iter().take(2).position(|w| *w == "param") else { return Ok(()) };
+        let Some(name) = words.get(at + 1) else { return Ok(()) };
+        if !valid_name(name) {
+            return Err(self.error(self.span(s, name), format!("'{name}' cannot be the name of a parameter")));
+        }
+        let first = words[at + 2..].iter().find(|w| **w != "list");
+        let (key, param): (Box<str>, _) = (
+            (*name).into(),
+            Param { name: self.span(s, name), value: self.span(s, first.unwrap_or(name)) },
+        );
+        let known = self.open.iter().map(|(_, block)| block).chain([&self.top]).any(|b| b.param_index.contains_key(&key));
+        if !known {
+            self.by_step.insert(param.name);
+            let block = self.block();
+            block.param_index.insert(key, block.params.len() as u32);
+            block.params.push(param);
         }
         Ok(())
     }
@@ -575,14 +628,14 @@ impl<'a> Reader<'a> {
             } else if is(b".lib") {
                 if let (name, None) = self.file_and_section(s)? {
                     if let Some((open, _)) = current {
-                        return Err(self.error(open, "'.lib' section without '.endl'"));
+                        return Err(self.error(open, OPEN_SECTION));
                     }
                     current = Some((name, k + 1));
                 }
             }
         }
         match current {
-            Some((open, _)) => Err(self.error(open, "'.lib' section without '.endl'")),
+            Some((open, _)) => Err(self.error(open, OPEN_SECTION)),
             None => Ok(found),
         }
     }
@@ -695,7 +748,7 @@ impl<'a> Reader<'a> {
         let block = self.block();
         let Some(&k) = block.param_index.get(key) else { return };
         let Param { name, value } = block.params[k as usize];
-        if name.file != new.name.file {
+        if name.file != new.name.file || self.by_step.contains(&name) {
             return;
         }
         let (old, value) = (self.text(value), self.text(new.value));
@@ -841,11 +894,20 @@ impl<'a> Reader<'a> {
         match self.close(s)? {
             Some((Open::Subckt { id, .. }, block)) => {
                 let opened = self.index.subckts[id as usize].name;
-                if let Some(name) = name {
-                    if self.text(name) != self.text(opened) {
-                        let (name, opened) = (self.text(name), self.text(opened));
-                        return Err(self.error(s, format!("'.ends {name}' closes subcircuit '{opened}'")));
+                if let Some(name) = name.filter(|n| self.text(*n) != self.text(opened)) {
+                    let inner = format!("'{}' ({})", self.text(opened), self.index.place(self.text(opened)));
+                    let is_named = |o: &Open| match o {
+                        Open::Subckt { id, .. } => self.text(self.index.subckts[*id as usize].name) == self.text(name),
+                        Open::If { .. } => false,
+                    };
+                    // The name of a subcircuit around this one: the `.ends` between them was
+                    // forgotten, and what follows would land in the wrong subcircuit.
+                    if self.open.iter().any(|(o, _)| is_named(o)) {
+                        let message = format!("'.ends {}' stands inside subcircuit {inner}, whose own '.ends' is missing", self.text(name));
+                        return Err(self.error(s, message));
                     }
+                    // Any other name is a slip that kits have, and the end is where it says.
+                    self.warn(s, format!("'.ends {}' closes subcircuit {inner}, as in ngspice", self.text(name)));
                 }
                 self.index.subckts[id as usize].body = block;
                 Ok(())

@@ -46,6 +46,40 @@ DC curves:
   `crates/sumac-bsim4/tests/reference/exact-slopes.patch` lists those of
   BSIM4.5. With the patch, `nfet_01v8` agrees to 5e-9 and `pfet_01v8_lvt` to
   3e-9 at 27 C.
+* `nfet_g5v0d16v0__base` without `pd` and `ps`, 3e-5: the side wall of a junction
+  whose perimeter is shorter than the gate edge has no length in Sumac and a
+  negative one in ngspice (section 10.6 of `docs/spec/ngspice-numerics.md`).
+
+## Noise
+
+*noise* compares the noise of the terminal currents of bipolars, diodes and resistors from
+1 Hz to 1 GHz, at all three temperatures. The limit is 1e-6, for bipolars 0.03, because the
+noise of the base passes through the slope that is missing in ngspice, see above; they are
+not compared in saturation, where it counts most. ngspice gives a resistor with an equation,
+like all precision resistors of the kit, noise only if its start file says `set
+enable_noisy_r`, as here, and forgets a multiplier in it, so it gets two resistors instead
+of `m=2`. ngspice also takes what flows through `gmin`, which is there for the solver, for shot
+noise of a diode. Sumac does not, so `kit.py` adds it to Sumac's side here.
+
+*thermal* needs no ngspice. A device without current is in equilibrium, and the power of its
+noise is 4kT times the real part of the admittance that Sumac's own AC analysis gives. That
+is asked of every resistor at 0 V and of every transistor that is switched on and has no
+voltage across it. For resistors the limit is 1e-6. Transistors make between 0.86 and 1.00
+of that power: the manual has `Ids/Vdseff` where the rule has the slope of the current, and at
+0 V the two differ by the factor `Vdsat/(Vdsat + delta)`. With `delta` = 0.01 V, as in most cards,
+this is 1 to 3 %, but the cards of the `rf_` transistors have up to 0.097 V.
+
+ngspice cannot judge the noise of the transistors. With `tnoimod=1`, as in all BSIM4 cards of the kit,
+the manual takes a part of the noise out of the channel and puts it as a voltage in series with
+the source. In the code of version 4.5, which all of these cards but that of `pfet_20v0` ask for,
+this voltage is all but lost, and nothing limits the part that is taken out. In ngspice an
+`nfet_01v8` of 1/0.15 um at vgs = 1.8 V makes 0.83 of 4kT times its conductance, an
+`nfet_g5v0d10v5` of 1/0.5 um at 1.8 V 0.58 of it, and at 3.3 V and 5 V the result is not a number.
+The code of version 4.6 has both right, and Sumac takes the whole noise with all cards, as the
+manual has it.
+
+The transistors with BSIM3 cards (`special_nfet_pass`, `special_nfet_latch`, `special_pfet_pass`,
+`special_pfet_latch`, `special_nfet_pass_flash`) have another formula and are left out of *thermal*.
 
 ## The model check of ngspice
 
@@ -92,220 +126,220 @@ current. On all four corners of every bin, reached the same way,
 
 ## MOSFETs
 
-| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | DC ff | DC fs | DC sf | DC ss | AC |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| cap_vpp_11p3x11p8_l1m1m2m3m4_shieldm5_nhv__base | yes | yes | 1e-02 | < 1e-9 | 2e-08 | 3e-09 | 3e-09 | < 1e-9 | 2e-09 | < 1e-9 | 5e-06 |
-| esd_nfet_01v8 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 1e-09 | 1e-08 | < 1e-9 | 2e-09 | 1e-09 | 6e-04 |
-| esd_nfet_g5v0d10v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 9e-09 | < 1e-9 | < 1e-9 | 1e-08 | < 1e-9 | 3e-08 |
-| esd_pfet_g5v0d10v5 | yes | yes | 3e-02 | 6e-09 | 1e-09 | 1e-08 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-08 | 5e-06 |
-| nfet_01v8 | yes | yes | 2e-02 | 5e-09 | 2e-09 | 9e-09 | 3e-09 | 1e-09 | 3e-09 | 7e-09 | 2e-04 |
-| nfet_01v8_lvt | yes | yes | 2e-02 | 1e-08 | < 1e-9 | 6e-09 | 3e-09 | 3e-09 | 1e-09 | < 1e-9 | 3e-04 |
-| nfet_03v3_nvt | yes | yes | 6e-03 | 1e-08 | 4e-09 | < 1e-9 |  |  |  |  | 3e-08 |
-| nfet_05v0_nvt | yes | yes | 7e-03 | 4e-09 | 2e-09 | 1e-08 | 1e-08 | 6e-09 | 1e-08 | 1e-08 | 2e-07 |
-| nfet_20v0 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 7e-08 |
-| nfet_20v0_iso | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 2e-09 |  |  |  |  | 8e-08 |
-| nfet_20v0_nvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 2e-05 |
-| nfet_20v0_reverse_iso | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 4e-06 |
-| nfet_20v0_zvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 2e-04 |
-| nfet_g5v0d10v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 2e-08 | 2e-08 | 6e-09 | 9e-09 | 4e-09 | 2e-04 |
-| nfet_g5v0d16v0 | yes | yes | 4e-02 | 8e-08 | 1e-07 | 5e-08 |  |  |  |  | 5e-07 |
-| nfet_g5v0d16v0__base | yes | yes | 2e-01 | 5e-08 | 4e-08 | 9e-08 |  |  |  |  | 5e-07 |
-| pfet_01v8 | yes | yes | 6e-03 | 5e-09 | 2e-09 | 7e-09 | 5e-09 | 3e-09 | 1e-08 | 2e-09 | 2e-03 |
-| pfet_01v8_hvt | yes | yes | 4e-03 | 1e-08 | 3e-09 | 3e-09 | 1e-09 | 2e-09 | 8e-09 | 7e-09 | 2e-03 |
-| pfet_01v8_lvt | yes | yes | 5e-03 | 2e-09 | 3e-09 | 2e-09 | 2e-09 | 3e-09 | 4e-09 | 2e-09 | 5e-03 |
-| pfet_01v8_mvt | yes | yes | 1e-03 | 2e-09 | 5e-09 | 8e-09 | 6e-09 | 7e-09 | 9e-09 | 4e-09 | 1e-04 |
-| pfet_20v0 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | < 1e-9 |
-| pfet_g5v0d10v5 | yes | yes | 2e-02 | 6e-09 | 5e-09 | < 1e-9 | 2e-09 | < 1e-9 | 1e-09 | 4e-09 | 8e-05 |
-| pfet_g5v0d16v0 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 3e-04 |
-| pfet_g5v0d16v0__base | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 3e-04 |
-| rf_nfet_01v8_bm02 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_bm02w1p65l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm02w1p65l0p18 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-04 |
-| rf_nfet_01v8_bm02w1p65l0p25 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_nfet_01v8_bm02w3p00 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm02w3p00l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | 1e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 |
-| rf_nfet_01v8_bm02w3p00l0p18 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | 9e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_bm02w3p00l0p25 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | 3e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_nfet_01v8_bm02w5p00 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm02w5p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 4e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 |
-| rf_nfet_01v8_bm02w5p00l0p18 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_bm02w5p00l0p25 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 2e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-05 |
-| rf_nfet_01v8_bm04 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm04w1p65l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 |
-| rf_nfet_01v8_bm04w1p65l0p18 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_bm04w1p65l0p25 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_nfet_01v8_bm04w3p00 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm04w3p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 |
-| rf_nfet_01v8_bm04w3p00l0p18 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_bm04w3p00l0p25 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 7e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-05 |
-| rf_nfet_01v8_bm04w5p00 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_nfet_01v8_bm04w5p00l0p15 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 8e-08 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | 8e-04 |
-| rf_nfet_01v8_bm04w5p00l0p18 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 3e-08 | < 1e-9 | < 1e-9 | 2e-07 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_bm04w5p00l0p25 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 2e-08 | 1e-07 | < 1e-9 | 5e-08 | < 1e-9 | 9e-05 |
-| rf_nfet_01v8_lvt_af02w0p42l0p15 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_nfet_01v8_lvt_af02w0p84l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_nfet_01v8_lvt_af02w3p00l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_lvt_af04w0p84l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_nfet_01v8_lvt_af04w3p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_lvt_af08w0p84l0p15 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_nfet_01v8_lvt_af08w3p00l0p15 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 |
-| rf_nfet_01v8_lvt_bm02 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm02w3p00 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm02w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm02w5p00l0p18 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-04 |
-| rf_nfet_01v8_lvt_bm02w5p00l0p25 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_nfet_01v8_lvt_bm04 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm04w3p00 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm04w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_nfet_01v8_lvt_bm04w5p00l0p18 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-04 |
-| rf_nfet_01v8_lvt_bm04w5p00l0p25 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-04 |
-| rf_nfet_g5v0d10v5_bm02 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 |
-| rf_nfet_g5v0d10v5_bm02w3p00l0p50 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 |
-| rf_nfet_g5v0d10v5_bm02w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 |
-| rf_nfet_g5v0d10v5_bm02w5p00l0p50 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-08 |
-| rf_nfet_g5v0d10v5_bm04 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 |
-| rf_nfet_g5v0d10v5_bm04w3p00l0p50 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 |
-| rf_nfet_g5v0d10v5_bm04w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 |
-| rf_nfet_g5v0d10v5_bm04w5p00l0p50 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 |
-| rf_nfet_g5v0d10v5_bm04w7p00 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 |
-| rf_nfet_g5v0d10v5_bm04w7p00l0p50 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 |
-| rf_nfet_g5v0d10v5_bm10 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 |
-| rf_nfet_g5v0d10v5_bm10w3p00l0p50 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 |
-| rf_nfet_g5v0d10v5_bm10w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 |
-| rf_nfet_g5v0d10v5_bm10w5p00l0p50 | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 |
-| rf_nfet_g5v0d10v5_bm10w7p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 |
-| rf_nfet_g5v0d10v5_bm10w7p00l0p50 | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 |
-| rf_pfet_01v8_af02w0p84l0p15 | yes | yes | 9e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_af02w1p68l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_af02w3p00l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_af02w5p00l0p15 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_af04w1p68l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_bm02 | yes | yes | 9e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-02 |
-| rf_pfet_01v8_bm02w1p65l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | 2e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w1p65l0p18 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w1p65l0p25 | yes | yes | 8e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w3p00 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-03 |
-| rf_pfet_01v8_bm02w3p00l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | 8e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w3p00l0p18 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w3p00l0p25 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w5p00 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_pfet_01v8_bm02w5p00l0p15 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | 2e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w5p00l0p18 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | 5e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm02w5p00l0p25 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04 | yes | yes | 8e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_pfet_01v8_bm04w1p65l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w1p65l0p18 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w1p65l0p25 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w3p00 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 |
-| rf_pfet_01v8_bm04w3p00l0p15 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | 1e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_bm04w3p00l0p18 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | 7e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w3p00l0p25 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w5p00 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| rf_pfet_01v8_bm04w5p00l0p15 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w5p00l0p18 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | 1e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_bm04w5p00l0p25 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_mvt_af02w0p84l0p15 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 |
-| rf_pfet_01v8_mvt_af02w1p68l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| rf_pfet_01v8_mvt_af04w1p68l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 |
-| special_nfet_01v8 | yes | yes | 2e-02 | 5e-09 | 2e-09 | 9e-09 | 3e-09 | 1e-09 | 3e-09 | 7e-09 | 2e-04 |
-| special_nfet_latch | yes | yes | 4e-04 | 4e-09 | < 1e-9 | 5e-09 | 7e-09 | 4e-09 | 8e-09 | 3e-09 | 8e-08 |
-| special_nfet_pass | yes | yes | 4e-04 | < 1e-9 | 3e-09 | 1e-08 | 1e-09 | 1e-09 | 2e-09 | 3e-09 | 2e-07 |
-| special_nfet_pass_flash | yes | yes | 1e-02 | 2e-09 | 2e-08 | 2e-09 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-08 |
-| special_nfet_pass_lvt | yes | yes | 7e-04 | 2e-09 | 1e-09 | 4e-09 | 4e-09 | 3e-09 | 4e-09 | 3e-09 | 1e-05 |
-| special_pfet_01v8_hvt | yes | yes | 4e-03 | 1e-08 | 3e-09 | 3e-09 | 1e-09 | 2e-09 | 8e-09 | 7e-09 | 2e-03 |
-| special_pfet_latch | yes | yes | 2e-04 | < 1e-9 | 2e-09 | 4e-09 | 4e-09 | 3e-09 | 2e-09 | 2e-09 | 1e-07 |
-| special_pfet_pass | no | yes |  |  |  |  |  |  |  |  |  |
+| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | DC ff | DC fs | DC sf | DC ss | AC | thermal |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| cap_vpp_11p3x11p8_l1m1m2m3m4_shieldm5_nhv__base | yes | yes | 1e-02 | < 1e-9 | 2e-08 | 3e-09 | 3e-09 | < 1e-9 | 2e-09 | < 1e-9 | 5e-06 | 2e-03 |
+| esd_nfet_01v8 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 1e-09 | 1e-08 | < 1e-9 | 2e-09 | 1e-09 | 6e-04 | 4e-02 |
+| esd_nfet_g5v0d10v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 9e-09 | < 1e-9 | < 1e-9 | 1e-08 | < 1e-9 | 3e-08 | 3e-02 |
+| esd_pfet_g5v0d10v5 | yes | yes | 3e-02 | 6e-09 | 1e-09 | 1e-08 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-08 | 5e-06 | 4e-03 |
+| nfet_01v8 | yes | yes | 2e-02 | 5e-09 | 2e-09 | 9e-09 | 3e-09 | 1e-09 | 3e-09 | 7e-09 | 2e-04 | 3e-02 |
+| nfet_01v8_lvt | yes | yes | 2e-02 | 1e-08 | < 1e-9 | 6e-09 | 3e-09 | 3e-09 | 1e-09 | < 1e-9 | 3e-04 | 3e-02 |
+| nfet_03v3_nvt | yes | yes | 6e-03 | 1e-08 | 4e-09 | < 1e-9 |  |  |  |  | 3e-08 | 1e-02 |
+| nfet_05v0_nvt | yes | yes | 7e-03 | 4e-09 | 2e-09 | 1e-08 | 1e-08 | 6e-09 | 1e-08 | 1e-08 | 2e-07 | 3e-03 |
+| nfet_20v0 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 7e-08 | 3e-03 |
+| nfet_20v0_iso | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 2e-09 |  |  |  |  | 8e-08 | 1e-02 |
+| nfet_20v0_nvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 2e-05 | 1e-02 |
+| nfet_20v0_reverse_iso | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 4e-06 | 2e-02 |
+| nfet_20v0_zvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 2e-04 | 3e-02 |
+| nfet_g5v0d10v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | 2e-08 | 2e-08 | 6e-09 | 9e-09 | 4e-09 | 2e-04 | 2e-02 |
+| nfet_g5v0d16v0 | yes | yes | 4e-02 | 8e-08 | 1e-07 | 5e-08 |  |  |  |  | 5e-07 | 9e-04 |
+| nfet_g5v0d16v0__base | yes | yes | 2e-01 | 5e-08 | 4e-08 | 9e-08 |  |  |  |  | 3e-05 | 3e-03 |
+| pfet_01v8 | yes | yes | 6e-03 | 5e-09 | 2e-09 | 7e-09 | 5e-09 | 3e-09 | 1e-08 | 2e-09 | 2e-03 | 2e-02 |
+| pfet_01v8_hvt | yes | yes | 4e-03 | 1e-08 | 3e-09 | 3e-09 | 1e-09 | 2e-09 | 8e-09 | 7e-09 | 2e-03 | 2e-02 |
+| pfet_01v8_lvt | yes | yes | 5e-03 | 2e-09 | 3e-09 | 2e-09 | 2e-09 | 3e-09 | 4e-09 | 2e-09 | 5e-03 | 5e-02 |
+| pfet_01v8_mvt | yes | yes | 1e-03 | 2e-09 | 5e-09 | 8e-09 | 6e-09 | 7e-09 | 9e-09 | 4e-09 | 1e-04 | 1e-02 |
+| pfet_20v0 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | < 1e-9 | 2e-03 |
+| pfet_g5v0d10v5 | yes | yes | 2e-02 | 6e-09 | 5e-09 | < 1e-9 | 2e-09 | < 1e-9 | 1e-09 | 4e-09 | 8e-05 | 6e-03 |
+| pfet_g5v0d16v0 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 3e-04 | 2e-03 |
+| pfet_g5v0d16v0__base | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 |  |  |  |  | 3e-04 | 5e-03 |
+| rf_nfet_01v8_bm02 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 1e-01 |
+| rf_nfet_01v8_bm02w1p65l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 7e-02 |
+| rf_nfet_01v8_bm02w1p65l0p18 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-04 | 5e-02 |
+| rf_nfet_01v8_bm02w1p65l0p25 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 4e-02 |
+| rf_nfet_01v8_bm02w3p00 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 1e-01 |
+| rf_nfet_01v8_bm02w3p00l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | 1e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 | 7e-02 |
+| rf_nfet_01v8_bm02w3p00l0p18 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | 9e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 7e-02 |
+| rf_nfet_01v8_bm02w3p00l0p25 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | 3e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 6e-02 |
+| rf_nfet_01v8_bm02w5p00 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 1e-01 |
+| rf_nfet_01v8_bm02w5p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 4e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 | 7e-02 |
+| rf_nfet_01v8_bm02w5p00l0p18 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 7e-02 |
+| rf_nfet_01v8_bm02w5p00l0p25 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 2e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-05 | 6e-02 |
+| rf_nfet_01v8_bm04 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 9e-02 |
+| rf_nfet_01v8_bm04w1p65l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 | 7e-02 |
+| rf_nfet_01v8_bm04w1p65l0p18 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 7e-02 |
+| rf_nfet_01v8_bm04w1p65l0p25 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 6e-02 |
+| rf_nfet_01v8_bm04w3p00 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 9e-02 |
+| rf_nfet_01v8_bm04w3p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 | 7e-02 |
+| rf_nfet_01v8_bm04w3p00l0p18 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 6e-02 |
+| rf_nfet_01v8_bm04w3p00l0p25 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | 7e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-05 | 5e-02 |
+| rf_nfet_01v8_bm04w5p00 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 9e-02 |
+| rf_nfet_01v8_bm04w5p00l0p15 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 8e-08 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | 8e-04 | 7e-02 |
+| rf_nfet_01v8_bm04w5p00l0p18 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 3e-08 | < 1e-9 | < 1e-9 | 2e-07 | < 1e-9 | 3e-04 | 6e-02 |
+| rf_nfet_01v8_bm04w5p00l0p25 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | 2e-08 | 1e-07 | < 1e-9 | 5e-08 | < 1e-9 | 9e-05 | 5e-02 |
+| rf_nfet_01v8_lvt_af02w0p42l0p15 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af02w0p84l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af02w3p00l0p15 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af04w0p84l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af04w3p00l0p15 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af08w0p84l0p15 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_af08w3p00l0p15 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-04 | 2e-02 |
+| rf_nfet_01v8_lvt_bm02 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 1e-01 |
+| rf_nfet_01v8_lvt_bm02w3p00 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 1e-01 |
+| rf_nfet_01v8_lvt_bm02w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 7e-02 |
+| rf_nfet_01v8_lvt_bm02w5p00l0p18 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-04 | 8e-02 |
+| rf_nfet_01v8_lvt_bm02w5p00l0p25 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 7e-02 |
+| rf_nfet_01v8_lvt_bm04 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 1e-01 |
+| rf_nfet_01v8_lvt_bm04w3p00 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 8e-02 |
+| rf_nfet_01v8_lvt_bm04w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 8e-02 |
+| rf_nfet_01v8_lvt_bm04w5p00l0p18 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-04 | 7e-02 |
+| rf_nfet_01v8_lvt_bm04w5p00l0p25 | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-04 | 6e-02 |
+| rf_nfet_g5v0d10v5_bm02 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm02w3p00l0p50 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm02w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 8e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm02w5p00l0p50 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04w3p00l0p50 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04w5p00l0p50 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04w7p00 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm04w7p00l0p50 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10w3p00l0p50 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10w5p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10w5p00l0p50 | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10w7p00 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-04 | 2e-02 |
+| rf_nfet_g5v0d10v5_bm10w7p00l0p50 | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 5e-08 | 2e-02 |
+| rf_pfet_01v8_af02w0p84l0p15 | yes | yes | 9e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-02 |
+| rf_pfet_01v8_af02w1p68l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-02 |
+| rf_pfet_01v8_af02w3p00l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-02 |
+| rf_pfet_01v8_af02w5p00l0p15 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 1e-02 |
+| rf_pfet_01v8_af04w1p68l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-02 |
+| rf_pfet_01v8_bm02 | yes | yes | 9e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-02 | 7e-02 |
+| rf_pfet_01v8_bm02w1p65l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | 2e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm02w1p65l0p18 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm02w1p65l0p25 | yes | yes | 8e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm02w3p00 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-03 | 1e-01 |
+| rf_pfet_01v8_bm02w3p00l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | 8e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 1e-01 |
+| rf_pfet_01v8_bm02w3p00l0p18 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 1e-01 |
+| rf_pfet_01v8_bm02w3p00l0p25 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 5e-02 |
+| rf_pfet_01v8_bm02w5p00 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 1e-01 |
+| rf_pfet_01v8_bm02w5p00l0p15 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | 2e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 8e-02 |
+| rf_pfet_01v8_bm02w5p00l0p18 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | 5e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm02w5p00l0p25 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm04 | yes | yes | 8e-04 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 7e-02 |
+| rf_pfet_01v8_bm04w1p65l0p15 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm04w1p65l0p18 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 5e-02 |
+| rf_pfet_01v8_bm04w1p65l0p25 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm04w3p00 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 9e-04 | 1e-01 |
+| rf_pfet_01v8_bm04w3p00l0p15 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | 1e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-01 |
+| rf_pfet_01v8_bm04w3p00l0p18 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | 7e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 1e-01 |
+| rf_pfet_01v8_bm04w3p00l0p25 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 4e-02 |
+| rf_pfet_01v8_bm04w5p00 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 1e-01 |
+| rf_pfet_01v8_bm04w5p00l0p15 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 6e-08 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 8e-02 |
+| rf_pfet_01v8_bm04w5p00l0p18 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | 1e-07 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_bm04w5p00l0p25 | yes | yes | 5e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 6e-02 |
+| rf_pfet_01v8_mvt_af02w0p84l0p15 | yes | yes | 1e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-04 | 1e-02 |
+| rf_pfet_01v8_mvt_af02w1p68l0p15 | yes | yes | 2e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 9e-03 |
+| rf_pfet_01v8_mvt_af04w1p68l0p15 | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-04 | 9e-03 |
+| special_nfet_01v8 | yes | yes | 2e-02 | 5e-09 | 2e-09 | 9e-09 | 3e-09 | 1e-09 | 3e-09 | 7e-09 | 2e-04 | 3e-02 |
+| special_nfet_latch | yes | yes | 4e-04 | 4e-09 | < 1e-9 | 5e-09 | 7e-09 | 4e-09 | 8e-09 | 3e-09 | 8e-08 |  |
+| special_nfet_pass | yes | yes | 4e-04 | < 1e-9 | 3e-09 | 1e-08 | 1e-09 | 1e-09 | 2e-09 | 3e-09 | 2e-07 |  |
+| special_nfet_pass_flash | yes | yes | 1e-02 | 2e-09 | 2e-08 | 2e-09 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-08 |  |
+| special_nfet_pass_lvt | yes | yes | 7e-04 | 2e-09 | 1e-09 | 4e-09 | 4e-09 | 3e-09 | 4e-09 | 3e-09 | 1e-05 | 4e-02 |
+| special_pfet_01v8_hvt | yes | yes | 4e-03 | 1e-08 | 3e-09 | 3e-09 | 1e-09 | 2e-09 | 8e-09 | 7e-09 | 2e-03 | 2e-02 |
+| special_pfet_latch | yes | yes | 2e-04 | < 1e-9 | 2e-09 | 4e-09 | 4e-09 | 3e-09 | 2e-09 | 2e-09 | 1e-07 |  |
+| special_pfet_pass | no | yes |  |  |  |  |  |  |  |  |  |  |
 
 ## Bipolars
 
-| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| npn_05v5_w1p00l1p00 | yes | yes | 2e-03 | 1e-09 | 9e-09 | 4e-08 | 1e-04 |
-| npn_05v5_w1p00l2p00 | yes | yes | 4e-03 | < 1e-9 | 1e-08 | < 1e-9 | 1e-01 |
-| npn_11v0_w1p00l1p00 | yes | yes | 7e-03 | 2e-09 | 2e-09 | 4e-09 | 8e-03 |
-| pnp_05v5_w0p68l0p68 | yes | yes | 7e-04 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 |
-| pnp_05v5_w3p40l3p40 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 3e-09 | 6e-02 |
+| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC | noise |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| npn_05v5_w1p00l1p00 | yes | yes | 2e-03 | 1e-09 | 9e-09 | 4e-08 | 1e-04 | 4e-03 |
+| npn_05v5_w1p00l2p00 | yes | yes | 4e-03 | < 1e-9 | 1e-08 | < 1e-9 | 1e-01 | 4e-03 |
+| npn_11v0_w1p00l1p00 | yes | yes | 7e-03 | 2e-09 | 2e-09 | 4e-09 | 8e-03 | 2e-02 |
+| pnp_05v5_w0p68l0p68 | yes | yes | 7e-04 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-03 | 4e-03 |
+| pnp_05v5_w3p40l3p40 | yes | yes | 9e-03 | < 1e-9 | < 1e-9 | 3e-09 | 6e-02 | 2e-03 |
 
 ## Diodes
 
-| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| model diode_pd2nw_05v5 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pd2nw_05v5_hvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pd2nw_05v5_lvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pd2nw_11v0 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pw2nd_05v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pw2nd_05v5__extended_drain | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pw2nd_05v5_lvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pw2nd_05v5_nvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model diode_pw2nd_11v0 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model model__parasitic__diode_ps2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model model__parasitic__diode_ps2dn__extended_drain | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model model__parasitic__diode_ps2nw | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model model__parasitic__diode_pw2dn | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-09 |
-| model model__parasitic__diode_pw2dn__extended_drain | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-09 |
-| model nfet_20v0_nvt__parasitic__diode_ps2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model nfet_20v0_zvt__parasitic__diode_ps2dn__extended_drain | yes | yes | 5e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model pfet_20v0__parasitic__diode_pw2dn | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model pfet_g5v0d16v0__parasitic__diode_pw2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pd2nw_05v5 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pd2nw_05v5_hvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pd2nw_05v5_lvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pd2nw_11v0 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pw2nd | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pw2nd_05v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pw2nd_05v5_lvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pw2nd_05v5_nvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| diode_pw2nd_11v0 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
+| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC | noise |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| model diode_pd2nw_05v5 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| model diode_pd2nw_05v5_hvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| model diode_pd2nw_05v5_lvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| model diode_pd2nw_11v0 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| model diode_pw2nd_05v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model diode_pw2nd_05v5__extended_drain | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model diode_pw2nd_05v5_lvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model diode_pw2nd_05v5_nvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| model diode_pw2nd_11v0 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model model__parasitic__diode_ps2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model model__parasitic__diode_ps2dn__extended_drain | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model model__parasitic__diode_ps2nw | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model model__parasitic__diode_pw2dn | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-09 | 2e-07 |
+| model model__parasitic__diode_pw2dn__extended_drain | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-09 | 2e-07 |
+| model nfet_20v0_nvt__parasitic__diode_ps2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model nfet_20v0_zvt__parasitic__diode_ps2dn__extended_drain | yes | yes | 5e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model pfet_20v0__parasitic__diode_pw2dn | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| model pfet_g5v0d16v0__parasitic__diode_pw2dn | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| diode_pd2nw_05v5 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| diode_pd2nw_05v5_hvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| diode_pd2nw_05v5_lvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| diode_pd2nw_11v0 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| diode_pw2nd | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| diode_pw2nd_05v5 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| diode_pw2nd_05v5_lvt | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
+| diode_pw2nd_05v5_nvt | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-07 |
+| diode_pw2nd_11v0 | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 2e-07 |
 
 ## Resistors
 
-| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| model mrcl1 | yes | yes | 6e-01 | 0 | 0 | 0 | < 1e-9 |
-| model mrcn | yes | yes | 3e-02 | 0 | 0 | 0 | < 1e-9 |
-| model mrcp | yes | yes | 8e-03 | 0 | 0 | 0 | < 1e-9 |
-| model mrcp1 | yes | yes | 4e-02 | 0 | 0 | 0 | < 1e-9 |
-| model mrcrdlcon | yes | yes | 1e+03 | 0 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model mrcvia | yes | yes | 1e+00 | 0 | 0 | 0 | < 1e-9 |
-| model mrcvia2 | yes | yes | 2e+00 | 0 | 0 | 0 | < 1e-9 |
-| model mrcvia3 | yes | yes | 2e+00 | 0 | 0 | 0 | < 1e-9 |
-| model mrcvia4 | yes | yes | 2e+01 | 0 | < 1e-9 | 0 | < 1e-9 |
-| model short | yes | yes | 5e+02 | 0 | 0 | 0 | 0 |
-| model res_generic_l1 | yes | yes | 1e+00 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_m1 | yes | yes | 1e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_m2 | yes | yes | 1e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_m3 | yes | yes | 3e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_m4 | yes | yes | 3e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_m5 | yes | yes | 6e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_nd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_nd__hv | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_nw | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_pd | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_pd__hv | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_po | yes | yes | 3e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| model res_generic_r1 | yes | yes | 3e+03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| short | yes | yes | 1e+03 | 0 | 0 | 0 | 0 |
-| model__parasitic__res_po | yes | yes | 0e+00 | 0 | 0 | 0 | < 1e-9 |
-| res_generic_nd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_generic_nd__hv | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_generic_pd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_generic_pd__hv | yes | yes | 2e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_generic_po | yes | yes | 3e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_high_po | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_high_po_0p35 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-02 |
-| res_high_po_0p69 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-02 |
-| res_high_po_1p41 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-02 |
-| res_high_po_2p85 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-01 |
-| res_high_po_5p73 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_iso_pw | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po_0p35 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po_0p69 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po_1p41 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po_2p85 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po_5p73 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
-| res_xhigh_po__base | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 |
+| device | ngspice | Sumac | current | DC -40 C | DC 27 C | DC 125 C | AC | noise | thermal |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| model mrcl1 | yes | yes | 6e-01 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcn | yes | yes | 3e-02 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcp | yes | yes | 8e-03 | 0 | 0 | 0 | < 1e-9 | < 1e-9 | 3e-07 |
+| model mrcp1 | yes | yes | 4e-02 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcrdlcon | yes | yes | 1e+03 | 0 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model mrcvia | yes | yes | 1e+00 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcvia2 | yes | yes | 2e+00 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcvia3 | yes | yes | 2e+00 | 0 | 0 | 0 | < 1e-9 | 0 | 3e-07 |
+| model mrcvia4 | yes | yes | 2e+01 | 0 | < 1e-9 | 0 | < 1e-9 | < 1e-9 | 3e-07 |
+| model short | yes | yes | 5e+02 | 0 | 0 | 0 | 0 | 0 | 3e-07 |
+| model res_generic_l1 | yes | yes | 1e+00 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_m1 | yes | yes | 1e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_m2 | yes | yes | 1e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_m3 | yes | yes | 3e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_m4 | yes | yes | 3e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_m5 | yes | yes | 6e+02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_nd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_nd__hv | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_nw | yes | yes | 8e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 0 | 3e-07 |
+| model res_generic_pd | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_pd__hv | yes | yes | 7e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_po | yes | yes | 3e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| model res_generic_r1 | yes | yes | 3e+03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| short | yes | yes | 1e+03 | 0 | 0 | 0 | 0 | < 1e-9 | 3e-07 |
+| model__parasitic__res_po | yes | yes | 0e+00 | 0 | 0 | 0 | < 1e-9 |  | 0 |
+| res_generic_nd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-09 | 3e-07 |
+| res_generic_nd__hv | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-09 | 3e-07 |
+| res_generic_pd | yes | yes | 1e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_generic_pd__hv | yes | yes | 2e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-08 | 4e-07 |
+| res_generic_po | yes | yes | 3e-01 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_high_po | yes | yes | 3e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_high_po_0p35 | yes | yes | 3e-03 | < 1e-9 | < 1e-9 | < 1e-9 | 6e-02 | < 1e-9 | 3e-07 |
+| res_high_po_0p69 | yes | yes | 6e-03 | < 1e-9 | < 1e-9 | < 1e-9 | 7e-02 | < 1e-9 | 3e-07 |
+| res_high_po_1p41 | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 4e-02 | < 1e-9 | 3e-07 |
+| res_high_po_2p85 | yes | yes | 2e-02 | < 1e-9 | < 1e-9 | < 1e-9 | 1e-01 | < 1e-9 | 3e-07 |
+| res_high_po_5p73 | yes | yes | 4e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_iso_pw | yes | yes | 4e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po | yes | yes | 1e-02 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po_0p35 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po_0p69 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po_1p41 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po_2p85 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po_5p73 | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
+| res_xhigh_po__base | yes | yes | 7e-03 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | < 1e-9 | 3e-07 |
 
 ## Capacitors
 

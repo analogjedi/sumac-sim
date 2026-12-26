@@ -6,6 +6,7 @@ __pycache__/
 # Simulator output. Reference waveforms that tests compare against are kept.
 *.raw
 !/crates/*/tests/**/*.raw
+/tests/foundry/_work/
 /tests/kit/_work/
 /tests/referee/_work/
 # Digital models that the commands of cosim/README.md build here.

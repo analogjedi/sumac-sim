@@ -1,0 +1,22 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 67 (microstep), shrunk for R1
+* R1 (refine) is violated: i(b1) tube: 40.7 tolerances at 1.00087e-06 s
+* The limit is 20 tolerances.  Shrunk from seed 67.
+* To see it, compare:
+*   sumac run DECK --raw out.raw --threads 1 --quiet --reltol 0.001
+*   sumac run DECK --raw tight10.raw --threads 1 --quiet --reltol 0.0001
+*   sumac run DECK --raw tight100.raw --threads 1 --quiet --reltol 1e-05
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R1
+* The right answer: i(v1) = -i(b1) = 0.02 / cosh((time - 1e-06)/2e-08)^2.  A row is 44.6 reltol of the peak away from it.
+*! seed=67
+*! motifs=microstep
+*! reltol=0.001
+*! relation=R1
+V1 n1 0 7
+C1 n1 n2 8e-05
+B1 n2 0 V = 1e-05*(1 + 0.5*tanh((time - 1e-06)/2e-08))
+.tran 3e-08 1.2e-06
+.save v(n1) v(n2) i(v1) i(b1)
+.end

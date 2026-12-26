@@ -5,7 +5,7 @@
 //! SPICE3 raw files, binary and ascii, as ngspice reads and writes them.
 
 use crate::data::{Plot, PlotInfo, Signal, Sink, Unit};
-use crate::{Error, ErrorKind, Run};
+use crate::{Error, ErrorKind, Mark, Run};
 use std::fs::{File, OpenOptions};
 use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -136,7 +136,7 @@ impl RawWriter {
         writeln!(out, "{}", if self.format == Format::Binary { "Binary:" } else { "Values:" })
     }
 
-    fn row(&mut self, row: &[f64]) -> std::io::Result<()> {
+    fn numbers(&mut self, row: &[f64]) -> std::io::Result<()> {
         let out = &mut self.pending;
         match self.format {
             Format::Binary => out.extend(row.iter().flat_map(|v| v.to_le_bytes())),
@@ -225,7 +225,7 @@ impl Sink for RawWriter {
     }
     fn point(&mut self, row: &[f64]) -> Result<(), Error> {
         debug_assert_eq!(row.len(), self.signals * self.width);
-        self.row(row).map_err(|e| self.fail(e))?;
+        self.numbers(row).map_err(|e| self.fail(e))?;
         self.points += 1;
         // Looking at the clock at every point would show in fast runs.
         let due = self.pending.len() >= BLOCK_BYTES
@@ -383,7 +383,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<(Plot, bool)>, String> {
                         for (v, &b) in row.iter_mut().zip(record.as_chunks::<8>().0) {
                             *v = f64::from_le_bytes(b);
                         }
-                        plot.push(&row);
+                        plot.push(&row, Mark::Point);
                     }
                     text.at += need;
                 } else {
@@ -405,7 +405,7 @@ fn parse(bytes: &[u8]) -> Result<Vec<(Plot, bool)>, String> {
                                 return Err(format!("plot '{name}', point {k}: bad value '{word}'"));
                             }
                         }
-                        plot.push(&row);
+                        plot.push(&row, Mark::Point);
                     }
                 }
                 plots.push((plot, incomplete));

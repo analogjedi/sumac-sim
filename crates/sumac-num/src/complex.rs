@@ -4,6 +4,7 @@
 
 //! Complex numbers for small-signal analysis.
 
+use crate::real;
 use core::ops::{Add, AddAssign, Div, Mul, MulAssign, Neg, Sub, SubAssign};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -22,7 +23,7 @@ impl C64 {
     }
     /// From magnitude and angle in radians.
     pub fn polar(mag: f64, angle: f64) -> Self {
-        C64 { re: mag * angle.cos(), im: mag * angle.sin() }
+        C64 { re: mag * real::cos(angle), im: mag * real::sin(angle) }
     }
     #[inline(always)]
     pub fn conj(self) -> Self {
@@ -30,11 +31,11 @@ impl C64 {
     }
     /// Magnitude, safe against overflow.
     pub fn abs(self) -> f64 {
-        self.re.hypot(self.im)
+        real::hypot(self.re, self.im)
     }
     /// Angle in radians.
     pub fn arg(self) -> f64 {
-        self.im.atan2(self.re)
+        real::atan2(self.im, self.re)
     }
     #[inline(always)]
     pub fn norm_sq(self) -> f64 {

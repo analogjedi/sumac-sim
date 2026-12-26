@@ -15,7 +15,7 @@ use crate::solver::describe;
 use crate::{Core, Error, Stats};
 use sumac_circuit::DeviceId;
 use sumac_device::{EvalCx, Limiting, Unknown};
-use sumac_num::C64;
+use sumac_num::{real, C64};
 
 /// Where a contribution comes from: a device and one of its mechanisms.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -81,7 +81,7 @@ impl Generators {
         for n in &sys.noise {
             silent.extend(n.no_noise().map(|why| (n.device, why)));
             let i = n.conductance * (x[n.from as usize] - x[n.to as usize]);
-            let flicker = if n.flicker == 0.0 { 0.0 } else { n.flicker * i.abs().powf(n.current_exponent) };
+            let flicker = if n.flicker == 0.0 { 0.0 } else { n.flicker * real::pow(i.abs(), n.current_exponent) };
             let one = Generator { origin: 0, from: n.from, to: n.to, white: n.white, flicker, exponent: n.exponent };
             g.push(n.device, ["thermal", "flicker"], one);
         }
@@ -148,12 +148,15 @@ impl Generators {
     }
 
     /// Density at the output due to each origin. `y` is the solution of the
-    /// transposed equations.
-    pub fn parts(&self, y: &[C64], f: f64, parts: &mut [f64]) {
+    /// transposed equations; `common`, if there is any, comes on top of it.
+    pub fn parts(&self, y: &[C64], common: &[C64], f: f64, parts: &mut [f64]) {
         parts.fill(0.0);
         for g in &self.all {
-            let density = if g.flicker == 0.0 { g.white } else { g.white + g.flicker / f.powf(g.exponent) };
-            let path = y[g.from as usize] - y[g.to as usize];
+            let density = if g.flicker == 0.0 { g.white } else { g.white + g.flicker / real::pow(f, g.exponent) };
+            let mut path = y[g.from as usize] - y[g.to as usize];
+            if !common.is_empty() {
+                path = path + (common[g.from as usize] - common[g.to as usize]);
+            }
             parts[g.origin] += density * path.norm_sq();
         }
     }
@@ -166,9 +169,9 @@ fn area(f0: f64, s0: f64, f1: f64, s1: f64) -> f64 {
         return 0.5 * (s0 + s1) * (f1 - f0);
     }
     // With u = ln f the integrand is s0 f0 exp(k (u - u0)).
-    let width = (f1 / f0).ln();
-    let k = (s1 / s0).ln() + width;
-    let mean = if k.abs() < 1e-4 { 1.0 + k * (0.5 + k / 6.0) } else { k.exp_m1() / k };
+    let width = real::ln(f1 / f0);
+    let k = real::ln(s1 / s0) + width;
+    let mean = if k.abs() < 1e-4 { 1.0 + k * (0.5 + k / 6.0) } else { real::exp_m1(k) / k };
     s0 * f0 * width * mean
 }
 
@@ -250,15 +253,27 @@ impl Sum<'_> {
     }
 }
 
-impl SmallSignal {
-    /// Influence of a current into each node on `x[out.0] - x[out.1]`.
+impl SmallSignal<'_> {
+    /// Influence of a current into each node on `x[out.0] - x[out.1]`, without
+    /// [`SmallSignal::common`].
     pub fn influence(&mut self, eq: &Equations, out: (Unknown, Unknown), y: &mut [C64], stats: &mut Stats) -> Result<(), Error> {
         y.fill(C64::ZERO);
         y[out.0 as usize] += C64::from(1.0);
         y[out.1 as usize] -= C64::from(1.0);
         y[0] = C64::ZERO;
         self.solve_transposed(&mut y[1..], stats);
+        self.share(y);
         all_finite(eq, y)
+    }
+
+    /// Magnitude of the response of the output to a source that adds to these equations.
+    pub fn gain(&self, rows: &[(Unknown, f64)], y: &[C64]) -> f64 {
+        let along = |y: &[C64]| rows.iter().fold(C64::ZERO, |h, &(row, weight)| h + y[row as usize] * weight);
+        if self.common().is_empty() {
+            along(y).abs()
+        } else {
+            (along(y) + along(self.common())).abs()
+        }
     }
 }
 

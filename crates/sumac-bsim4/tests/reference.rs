@@ -115,6 +115,31 @@ fn allowed(column: &str, t: &Table, row: &[f64]) -> (f64, f64) {
     }
 }
 
+/// Three of the cards of version 4.5 are used with a perimeter that is shorter than the edge
+/// along the gate. That leaves no side wall here, on purpose, and one of negative length in
+/// ngspice, which counts in forward bias only. This is its capacitance.
+fn negative_side_wall(t: &Table, column: &str, row: &[f64]) -> f64 {
+    let (perimeter, inner, body) = match column {
+        "capbd" => ("pd", "v(#drain)", "v(#dbody)"),
+        "capbs" => ("ps", "v(#source)", "v(#sbody)"),
+        _ => return 0.0,
+    };
+    let given = |n: &str| t.instance.iter().find(|(name, _)| name == n).map(|x| x.1);
+    let card = |n: &str| t.card.params.get_or(n, 0.0);
+    // The junctions of these cards are as wide as the gate is drawn.
+    let left = given(perimeter).map_or(0.0, |p| p - given("w").unwrap());
+    if left >= 0.0 || card("version") >= 4.6 {
+        return 0.0;
+    }
+    let v = row[t.column(body).unwrap()] - row[t.column(inner).unwrap()];
+    if v < 0.0 {
+        return 0.0;
+    }
+    let warmer = t.temp - card("tnom");
+    let bend = card("mjsws") * v / (card("pbsws") - card("tpbsw") * warmer);
+    given("m").unwrap_or(1.0) * left * card("cjsws") * (1.0 + card("tcjsw") * warmer) * (1.0 + bend)
+}
+
 #[test]
 fn currents_charges_and_slopes() {
     let mut report = Report::default();
@@ -153,7 +178,8 @@ fn compare_dc(t: &Table, report: &mut Report, allowed: impl Fn(&str, &Table, &[f
             let Some(column) = t.column(name) else { continue };
             let (relative, absolute) = allowed(name, t, values);
             let at = || format!("{} at {:?}", t.title(), &values[..4]);
-            report.check(name, got, values[column], relative, absolute, at);
+            let want = values[column] - negative_side_wall(t, name, values);
+            report.check(name, got, want, relative, absolute, at);
         }
     }
 }
@@ -347,6 +373,21 @@ fn compare_noise(t: &Table, report: &mut Report, allowed: f64) {
 fn version_46() {
     let mut report = Report::default();
     for t in &read("version46") {
+        match t.kind.as_str() {
+            "dc" => compare_dc(t, &mut report, allowed),
+            "ac" => compare_ac(t, &mut report, |column| if column.ends_with("b)") { 2e-2 } else { 2e-3 }),
+            _ => compare_noise(t, &mut report, 5e-3),
+        }
+    }
+    report.finish();
+}
+
+/// Selectors that no SKY130 card uses, in both versions: `diomod` 0 and 2, `geomod`,
+/// `rgeomod`, `min` and `tnoimod = 0`.
+#[test]
+fn selectors() {
+    let mut report = Report::default();
+    for t in &read("selectors") {
         match t.kind.as_str() {
             "dc" => compare_dc(t, &mut report, allowed),
             "ac" => compare_ac(t, &mut report, |column| if column.ends_with("b)") { 2e-2 } else { 2e-3 }),

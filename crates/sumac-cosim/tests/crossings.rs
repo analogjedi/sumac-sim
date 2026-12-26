@@ -9,6 +9,7 @@ use common::*;
 use sumac_circuit::{Circuit, NodeId, Source, Wave, GROUND};
 use sumac_cosim::{seconds, tick_at, A2d, Counters, D2a, Logic, Model, Native, Pins, Port, Rails, Settings, Setup, Tick};
 use sumac_engine::TranSpec;
+use sumac_expr::{BinOp, Expr, Func, Program};
 use std::cell::RefCell;
 use std::f64::consts::TAU;
 use std::rc::Rc;
@@ -246,28 +247,31 @@ impl Model for Once {
     }
 }
 
-/// Now and then a step has to be solved again because an engine has changed an
-/// output within it, and only the shorter step shows a crossing: the engine has
-/// already run past it. Here the first step after the start of a wave is exactly
-/// ten periods long, and the wave is zero as well at the only point in between at
-/// which the solver looks. The input must not be lost, nor go unnoticed.
-#[test]
-fn a_crossing_that_only_a_repeated_step_shows_is_late_but_not_lost() {
-    for kind in 0..3 {
-        let mut c = exact("");
-        let (n, m, q) = (c.node("n"), c.node("m"), c.node("q"));
+/// Two sine waves in one, of 1 GHz and 2 GHz and beginning at 20 ns. After ten periods the
+/// sum is zero, and it is at the only point in between at which the solver looks if it
+/// takes them in one step.
+struct Blind {
+    second: f64,
+    /// When it passes 0.5 V on its way up and 0.3 V on its way down, in ns after 20 ns.
+    rises: f64,
+    falls: f64,
+}
+
+impl Blind {
+    fn new() -> Blind {
         let harmonic = |k: f64, t: f64| (k * TAU * t).sin();
         let blind_spot = 10.0 * (1.0 - 0.5f64.sqrt());
         let second = -harmonic(1.0, blind_spot) / harmonic(2.0, blind_spot);
-        let wave = |amplitude, freq| {
-            Source::wave(Wave::Sin { offset: 0.0, amplitude, freq, delay: 20e-9, damping: 0.0, phase: 0.0 })
-        };
-        voltage(&mut c, "v1", m, wave(1.0, 1e9));
-        c.add(sumac_circuit::Device::new("v2", sumac_circuit::Kind::VSource, &[n, m]).with_source(wave(second, 2e9))).unwrap();
         let value = |t: f64| harmonic(1.0, t) + second * harmonic(2.0, t);
-        // The wave passes 0.5 V on its way up, and 0.3 V on its way down.
         let rises = zero_of(|t| value(t) - 0.5, 0.05, 0.3);
         let falls = zero_of(|t| 0.3 - value(t), 0.4, 0.6);
+        Blind { second, rises, falls }
+    }
+
+    /// Run a circuit that has this wave at `n` with an engine that watches it and changes its
+    /// output 0.4 ns after the beginning.
+    fn watch(&self, mut c: Circuit, n: NodeId, kind: usize) -> (Notes, Counters, Vec<String>) {
+        let q = c.node("q");
         let mut s = Setup::new(c);
         let log = Notes::default();
         let engine = Native::new(Once { at: 20_400_000, log: log.clone() });
@@ -282,17 +286,64 @@ fn a_crossing_that_only_a_repeated_step_shows_is_late_but_not_lost() {
         s.output(e, "q", D2a::volts(q, 0.0, 1.0)).unwrap();
         let mut sim = build(s).unwrap();
         sim.run(&spec(10e-9, 1e-6), |_, _| {}).unwrap();
-        let late = 400_000 - (1e6 * rises) as Tick;
-        let counters = sim.counters();
+        (log, sim.counters(), sim.warnings().to_vec())
+    }
+}
+
+/// No step is so long that the wave of a source passes a threshold in it unseen.
+#[test]
+fn a_wave_of_a_source_is_seen_when_it_crosses() {
+    for kind in 0..3 {
+        let mut c = exact("");
+        let (n, m) = (c.node("n"), c.node("m"));
+        let blind = Blind::new();
+        let wave = |amplitude, freq| {
+            Source::wave(Wave::Sin { offset: 0.0, amplitude, freq, delay: 20e-9, damping: 0.0, phase: 0.0 })
+        };
+        voltage(&mut c, "v1", m, wave(1.0, 1e9));
+        let second = sumac_circuit::Device::new("v2", sumac_circuit::Kind::VSource, &[n, m]);
+        c.add(second.with_source(wave(blind.second, 2e9))).unwrap();
+        let (log, counters, warnings) = blind.watch(c, n, kind);
+        assert_eq!((counters.late_events, warnings.len()), (0, 0), "{counters:?}, {warnings:?}");
+        let log = log.borrow();
+        let at = |t: f64| 20_000_000 + tick_at(t / 1e9);
+        let mut seen = log.iter().filter(|l| l.1 == "a");
+        for (t, to) in [(blind.rises, Logic::L1), (blind.falls, Logic::L0)] {
+            let seen = seen.next().unwrap();
+            assert!((at(t)..at(t) + 11).contains(&seen.0) && seen.2 == to, "{seen:?}, not {}", at(t));
+        }
+    }
+}
+
+/// Now and then a step has to be solved again because an engine has changed an
+/// output within it, and only the shorter step shows a crossing: the engine has
+/// already run past it. Here a behavioural source makes the wave out of a ramp, so
+/// no one knows that it is one: the first step takes ten periods, and is exact where
+/// the solver looks. The input must not be lost, nor go unnoticed.
+#[test]
+fn a_crossing_that_only_a_repeated_step_shows_is_late_but_not_lost() {
+    for kind in 0..3 {
+        let mut c = exact("");
+        let (n, r) = (c.node("n"), c.node("r"));
+        let blind = Blind::new();
+        // One volt per nanosecond.
+        voltage(&mut c, "vr", r, points(&[(0.0, 0.0), (20e-9, 0.0), (1e-6, 980.0)]));
+        let harmonic = |k: f64| Expr::call1(Func::Sin, Expr::bin(BinOp::Mul, Expr::Num(k * TAU), Expr::Var(0)));
+        let sum = Expr::bin(BinOp::Add, harmonic(1.0), Expr::bin(BinOp::Mul, Expr::Num(blind.second), harmonic(2.0)));
+        let mut wave = sumac_circuit::Device::new("b1", sumac_circuit::Kind::BehavioralV, &[n, GROUND]);
+        let inputs = vec![sumac_circuit::Quantity::Voltage(r)];
+        wave.behavior = Some(sumac_circuit::Behavior { program: Program::new(sum, 1), inputs, resistance: None });
+        c.add(wave).unwrap();
+        let (log, counters, warnings) = blind.watch(c, n, kind);
+        let late = 400_000 - (1e6 * blind.rises) as Tick;
         assert_eq!(counters.late_events, 1);
         assert!((late - 10..=late).contains(&counters.max_lateness), "{counters:?}, not {late}");
         let log = log.borrow();
         assert_eq!(log[..2], [(20_400_000, "q", Logic::L1), (20_400_000, "a", Logic::L1)]);
-        let falls = 20_000_000 + tick_at(falls / 1e9);
+        let falls = 20_000_000 + tick_at(blind.falls / 1e9);
         assert!((falls..falls + 11).contains(&log[2].0) && log[2].2 == Logic::L0, "{:?}, not {falls}", log[2]);
-        assert_eq!(sim.warnings().len(), 1);
-        let why = format!("dut.a changed at {:.3}", 20.0 + rises);
-        assert!(sim.warnings()[0].starts_with(&why) && sim.warnings()[0].contains("only at 20.4 ns"), "{:?}", sim.warnings());
+        let why = format!("dut.a changed at {:.3}", 20.0 + blind.rises);
+        assert!(warnings.len() == 1 && warnings[0].starts_with(&why) && warnings[0].contains("only at 20.4 ns"), "{warnings:?}");
     }
 }
 

@@ -3,9 +3,11 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 //! Checks every device batch must pass. Call [`check_batch`] from the tests of
-//! any new model, at many bias points.
+//! any new model, at many bias points, and [`check_bend`] if it declares how fast it
+//! bends.
 
 use crate::batch::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, Topology};
+use std::ops::Range;
 
 /// Results of evaluating a whole batch.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,8 +27,23 @@ pub fn eval_all(b: &dyn DeviceBatch, cx: &EvalCx<'_>, limit: &[f64], step: usize
     eval_with_memory(b, cx, limit, &vec![0.0; t.memory_layout().len(t.n_blocks())], step)
 }
 
+/// Evaluate every instance in the state that `memory` names.
+fn eval_held(b: &dyn DeviceBatch, cx: &EvalCx<'_>, limit: &[f64], memory: &[f64]) -> Evaluated {
+    evaluate(b, limit, memory, usize::MAX, |blocks, out| b.eval_held(cx, blocks, out))
+}
+
 /// Evaluate every instance, `step` blocks per call.
 pub fn eval_with_memory(b: &dyn DeviceBatch, cx: &EvalCx<'_>, limit: &[f64], memory: &[f64], step: usize) -> Evaluated {
+    evaluate(b, limit, memory, step, |blocks, out| b.eval(cx, blocks, out))
+}
+
+fn evaluate(
+    b: &dyn DeviceBatch,
+    limit: &[f64],
+    memory: &[f64],
+    step: usize,
+    eval: impl Fn(Range<usize>, EvalOut<'_>) -> EvalFlags,
+) -> Evaluated {
     let t = b.topology();
     let (n, rl, jl, ll) = (t.n_blocks(), t.residual_layout(), t.jacobian_layout(), t.limit_layout());
     let ml = t.memory_layout();
@@ -51,7 +68,7 @@ pub fn eval_with_memory(b: &dyn DeviceBatch, cx: &EvalCx<'_>, limit: &[f64], mem
             memory: &memory[ml.len(lo)..ml.len(hi)],
             new_memory: &mut r.memory[ml.len(lo)..ml.len(hi)],
         };
-        r.flags = r.flags.merge(b.eval(cx, lo..hi, out));
+        r.flags = r.flags.merge(eval(lo..hi, out));
         lo = hi;
     }
     r
@@ -204,6 +221,59 @@ pub fn check_batch(b: &dyn DeviceBatch, x: &[f64], gmin: f64, c: &Checks) -> Res
                         return Err(format!(
                             "instance {i}: {what} at row {row}, column {col} is {exact:e}, finite difference {central:e} (slack {slack:e})"
                         ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Verify what every instance declares with [`DeviceBatch::bend`] around the point `x`: an
+/// eighth of the length away in several directions, or 1 V if it is infinite. The caller
+/// should stay as far from any place where two formulas of the model meet with different
+/// slopes.
+pub fn check_bend(b: &dyn DeviceBatch, x: &[f64], gmin: f64) -> Result<(), String> {
+    let t = b.topology();
+    let local = |i: usize| &t.index[i * t.n_local..][..t.n_local];
+    let mut length = vec![1.0f64; x.len()];
+    for i in 0..t.n_inst() {
+        let bend = b.bend(i);
+        if bend.is_nan() || bend < 0.0 {
+            return Err(format!("instance {i}: a bend length of {bend} V"));
+        }
+        for &u in local(i) {
+            length[u as usize] = length[u as usize].min(0.125 * bend);
+        }
+    }
+    let (jl, state) = (t.jacobian_layout(), vec![0.0; t.limit_layout().len(t.n_blocks())]);
+    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    let here = eval_all(b, &cx, &state, usize::MAX);
+    // Each unknown goes up in half of the trials and down in the others, any two of them
+    // apart in some and together in others.
+    for trial in 0..16 {
+        let up = |u: u64| (u.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (63 - trial / 2)) & 1 == trial & 1;
+        let mut xp = x.to_vec();
+        for &u in t.index.iter().filter(|&&u| u != 0) {
+            xp[u as usize] = x[u as usize] + if up(u as u64) { 1.0 } else { -1.0 } * length[u as usize];
+        }
+        let there = eval_held(b, &EvalCx { x: &xp, ..cx }, &state, &here.memory);
+        for i in (0..t.n_inst()).filter(|&i| b.bend(i) > 0.0) {
+            // The larger of two numbers that differ by a factor of e^(2 s) loses this part of
+            // itself.
+            let (bend, moved) = (b.bend(i), local(i).iter().map(|&u| length[u as usize]).fold(0.0, f64::max));
+            let most = -sumac_num::real::exp_m1(-2.0 * moved / bend);
+            for (what, a, b) in [("dF/dx", &here.j, &there.j), ("dQ/dx", &here.jc, &there.jc)] {
+                for row in 0..t.n_local as u8 {
+                    let entries = || t.jacobian.iter().enumerate().filter(move |(_, entry)| entry.0 == row).map(|(e, _)| jl.at(i, e));
+                    let largest = entries().map(|k| a[k].abs().max(b[k].abs())).fold(0.0, f64::max);
+                    for k in entries() {
+                        if (a[k] - b[k]).abs() > (most + 1e-9) * largest {
+                            return Err(format!(
+                                "instance {i}: {what} in row {row} changes from {:e} to {:e}, by {:.3} of the largest there, within {moved:e} V: more than the bend length {bend:e} V allows",
+                                a[k], b[k], (a[k] - b[k]).abs() / largest
+                            ));
+                        }
                     }
                 }
             }

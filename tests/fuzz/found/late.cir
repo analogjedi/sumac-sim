@@ -1,0 +1,19 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 10110 (caploop), shrunk for R10
+* R10 (device laws) is violated: voltage of b1 row: 25 tolerances at 0.000145937 s
+* The limit is 20 tolerances.
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R10
+* One behavioural source and nothing else.  It says 0.1 V from 100 us on and 0 V from 145 us on.  The step that ends at
+* 145.94 us begins before that jump and records 0.1 V at its end, 25 tolerances of the source's 4 V after the fact.
+* The next row, 2 ps later, has 0 V.  A judge that allows 20 reltol of the time, 2.9 us here, calls this right; the
+* engine's contract does not: a row is a point where every element was evaluated, and a jump may be late only as long
+* as no unknown moves by more than its tolerance.
+*! seed=10110
+*! reltol=0.001
+*! relation=R10
+B1 n1 0 V = (time > 0.000145 ? 0 : (time > 0.0001 ? 0.1 : (time > 5e-05 ? 4 : 0)))
+.tran 2e-06 0.00016
+.save v(n1) i(b1)
+.end

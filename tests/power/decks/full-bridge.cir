@@ -1,0 +1,33 @@
+Full bridge 48 V to 12 V at 150 kHz with body diodes and a rectifier of four diodes, from zero
+vin in 0 48
+vga ga 0 pulse(0 10 0 20n 20n 2.6u 6.6667u)
+vgb gb 0 pulse(0 10 3.33335u 20n 20n 2.6u 6.6667u)
+s1 in a ga 0 fet
+s2 a 0 gb 0 fet
+s3 in b gb 0 fet
+s4 b 0 ga 0 fet
+.model fet sw(vt=5 vh=1 ron=30m roff=10meg)
+d1 a in body
+d2 0 a body
+d3 b in body
+d4 0 b body
+.model body d(is=1e-11 n=1.2 rs=10m cjo=400p vj=0.7 m=0.4 tt=40n)
+rsn a sn 22
+csn sn b 470p
+lp a b 200u
+ls s1 s2 25u
+k1 lp ls 0.997
+r1 s1 sg 1k
+r2 s2 sg 1k
+d5 s1 x sch
+d6 s2 x sch
+d7 sg s1 sch
+d8 sg s2 sch
+.model sch d(is=2e-6 n=1.05 rs=10m cjo=500p vj=0.5 m=0.45)
+lo x out 10u
+cout out esr 220u
+resr esr sg 15m
+rload out sg 2.4
+rg sg 0 1meg
+.tran 66.667n 1m uic
+.end

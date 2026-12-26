@@ -1,0 +1,12 @@
+A converter whose value a program sets step by step: bits.py drives the source
+Vdac dac 0 external
+R1 dac a 1k
+C1 a 0 3p
+D1 a b dm
+R2 b 0 10k
+C2 b 0 1p
+B1 c 0 v = tanh(3*(v(a) - 0.4)) + 0.1*sin(5*v(b))
+R3 c d 2k
+C3 d 0 2p
+.model dm d(is=1e-9 n=1.1 cjo=0.5p tt=0.2n)
+.end

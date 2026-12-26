@@ -1,0 +1,18 @@
+Mains transformer 230 V to 12 V with a bridge and 47 uF whose output is 1 megohm from ground
+vac l n sin(0 325 50)
+rn n 0 1
+rp l a 40
+lp a n 25
+ls s1 s2 78m
+k1 lp ls 0.998
+rs s1 s 0.6
+d1 s p dr
+d2 s2 p dr
+d3 m s dr
+d4 m s2 dr
+.model dr d(is=5e-9 n=1.8 rs=40m cjo=30p tt=4u)
+cb p m 47u
+rl p m 1k
+rg m 0 1meg
+.tran 100u 200m
+.end

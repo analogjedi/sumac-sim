@@ -19,7 +19,7 @@ fn read(path: &str) -> String {
 }
 
 fn sources() -> String {
-    ["src/handle.rs", "src/circuit.rs", "src/deck.rs", "src/result.rs", "src/sim.rs", "src/control.rs"].map(read).join("\n")
+    ["handle", "circuit", "deck", "outcome", "measure", "block", "result", "sim", "control"].map(|n| read(&format!("src/{n}.rs"))).join("\n")
 }
 
 /// Name to (return type, parameter types), written the C way without spaces.
@@ -48,6 +48,8 @@ fn c_type(rust: &str) -> String {
         "usize" => "size_t",
         "SumacCircuit" => "sumac_circuit",
         "SumacResult" => "sumac_result",
+        "SumacOutcome" => "sumac_outcome",
+        "SumacMeasure" => "sumac_measure",
         "SumacSim" => "sumac_sim",
         "SumacCancel" => "sumac_cancel",
         "SumacProgress" => "sumac_progress",
@@ -195,6 +197,9 @@ fn a_c_program_works_with_both_libraries() {
         succeed(Command::new(&program).arg(&raw).env("DYLD_LIBRARY_PATH", &folder).env("LD_LIBRARY_PATH", &folder));
         let plots = sumac::raw::read(&raw).unwrap();
         assert_eq!(plots.len(), 2);
+        let steps = sumac::raw::read(&scratch(&format!("{name}.raw.steps"))).unwrap();
+        let title = steps[7].info.title.as_str();
+        assert_eq!((steps.len(), title), (8, "divider [step 8 of 8: rx=3000 rmod(tc1)=0.002 temp=127]"));
     }
 }
 

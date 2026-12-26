@@ -53,7 +53,7 @@ fn an_error_comes_with_what_was_noticed_before_it() {
     let failure = |deck: &str| parse(deck).run().unwrap_err();
     let cases = [
         // Nothing to run, because the analysis stands in a control block.
-        ("t\nv1 a 0 1\nr1 a 0 1k\n.control\ntran 1n 1u\n.endc\n.end\n", "no analysis", "'.control' blocks"),
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.control\ntran 1n 1u\n.endc\n.end\n", "no analysis", "the '.control' block is not carried out by this call"),
         // Found while the equations are made, and while the names to save are looked up.
         ("t\nv1 a 0 1\nm1 a a 0 0 n\n.model n nmos level=1\n.tf v(a) v1\n.op\n.end\n", "m1", "'.tf'"),
         ("t\nv1 a 0 1\nr1 a 0 1k\n.tf v(a) v1\n.save @r1[x]\n.op\n.end\n", "cannot save", "'.tf'"),

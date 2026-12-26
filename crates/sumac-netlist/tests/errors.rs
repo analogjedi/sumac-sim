@@ -45,6 +45,23 @@ fn elements() {
     check_errors(&[("r1 a 0 1\nR1 b 0 1", "test.cir:3: 'r1' is defined twice")]);
 }
 
+/// Two values for one pair are a mistake. In another copy of the subcircuit it is another pair.
+#[test]
+fn a_pair_of_coils_is_coupled_once() {
+    let coils = |k: &str| format!("l1 a 0 1\nl2 b 0 1\nl3 c 0 1\n{k}");
+    check_errors(&[
+        (
+            &coils("k1 l1 l2 0.4\nk2 l2 l1 0.4"),
+            "test.cir:6: 'k2' couples 'l2' and 'l1', which are coupled at test.cir:5 already",
+        ),
+        (
+            &coils("k1 l1 l2 l3 0.4\nk2 l3 l2 0.5"),
+            "test.cir:6: 'k2' couples 'l3' and 'l2', which are coupled at test.cir:5 already",
+        ),
+    ]);
+    circuit(".subckt s a\nl1 a 0 1\nl2 b 0 1\nk1 l1 l2 0.5\n.ends\nx1 a s\nx2 a s");
+}
+
 #[test]
 fn numbers_and_expressions() {
     check(&[
@@ -178,7 +195,9 @@ fn subcircuits_and_conditions() {
         ("+ r1 a 0 1", "'+' continues a line, but there is no line before it"),
     ]);
     check_errors(&[
-        (".subckt s a\nr1 a 0 1\n.ends t", "test.cir:4: '.ends t' closes subcircuit 's'"),
+        // The `.ends` of the inner one was forgotten.
+        (".subckt s a\n.subckt t a\nr1 a 0 1\n.ends s", "test.cir:5: '.ends s' stands inside subcircuit 't' (test.cir:3), whose own '.ends' is missing"),
+        (".subckt r a\n.subckt s a\n.if (1)\n.subckt t a\nr1 a 0 1\n.ends r", "test.cir:7: '.ends r' stands inside subcircuit 't' (test.cir:5), whose own '.ends' is missing"),
         (".if (1)\n.else\n.elseif (1)\n.endif", "test.cir:4: '.elseif' after '.else'"),
         // There is no order in which this makes sense.
         (".param x=1\n.if (x==1)\n.param x=2\n.endif", "test.cir:3: this condition depends on a parameter that its own branch changes"),
@@ -198,6 +217,7 @@ fn things_that_deserve_a_warning() {
     check_warnings(&[
         ("r1 a 0 r=1k r=2k", "test.cir:2: 'r' is given more than once for 'r1': the last value counts"),
         (".subckt s a\nr1 a 0 1\n.ends\n.subckt s a\nr1 a 0 2\n.ends\nx1 a s", "test.cir:5: subcircuit 's' is already defined at test.cir:2: this one is ignored"),
+        (".subckt s a\nr1 a 0 1\n.ends t\nx1 a s", "test.cir:4: '.ends t' closes subcircuit 's' (test.cir:2), as in ngspice"),
         ("r1 a 0 1\n.end\nr2 a 0 1", "test.cir:4: text after '.end' (test.cir:3) is part of the circuit, as in ngspice"),
         (".param a=1 dev/gauss=0.1\nr1 a 0 1", "test.cir:2: 'dev/gauss' has no effect: statistics are described by functions such as agauss()"),
         (
@@ -231,9 +251,9 @@ fn an_error_comes_with_what_was_noticed_before_it() {
     assert_eq!(e.to_string(), "test.cir:2: unknown model 'dd'");
     assert_eq!(e.warnings, ["test.cir:1: the first line is the title and was not read as a card: '.model dd d'"]);
     // Noticed while the text is read, and while the circuit is made from it.
-    let e = failure("t\n.meas tran x max v(a)\n.subckt s a\nr1 a 0 1\n");
-    assert_eq!(e.warnings, ["test.cir:2: '.meas' is not supported: ignored"]);
-    let e = failure("t\n.meas tran x max v(a)\nr1 a 0 r=1k r=2k\nr2 a 0 4k7\n");
+    let e = failure("t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n");
+    assert_eq!(e.warnings, ["test.cir:2: '.tf' is not supported: ignored"]);
+    let e = failure("t\n.tf v(a) v1\nr1 a 0 r=1k r=2k\nr2 a 0 4k7\n");
     assert_eq!(e.warnings.len(), 2, "{:?}", e.warnings);
     assert!(e.warnings[1].contains("'r' is given more than once"), "{:?}", e.warnings);
 }

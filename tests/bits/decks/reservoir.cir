@@ -1,0 +1,35 @@
+An oscillator on a floating supply with very large capacitors in a ring, and one beside 1000 F
+* 2.3 GHz between oa and ob behind 1 megohm, 27 MHz at c; both are found at the start and followed
+vs vp gf 5
+c1 vp mid 22u
+c2 mid gf 1m
+c3 vp gf 10u
+rm mid gf 1meg
+rg gf 0 1meg
+.model qn npn(is=1e-16 bf=100 vaf=60 rb=20 re=1 rc=5 cje=0.2p cjc=0.1p tf=4p tr=1n)
+la vp oa 1n
+lb vp ob 1n
+ra vp oa 400
+rb vp ob 400
+ca oa ob 2p
+q1 oa ob t qn
+q2 ob oa t qn
+rt t gf 1.8k
+ik oa ob pulse(0 1u 1n 100p 100p 1n 1)
+.model qs npn(is=1e-15 bf=150 vaf=80 rb=30 rc=2 re=0.3 cje=1p cjc=0.5p tf=30p tr=5n)
+vb b1 0 4
+r1 b1 b2 50m
+r2 b2 b3 20m
+cb b3 0 1000
+l1 b2 c 0.5u
+rq b2 c 3k
+q3 c b e qs
+c4 c e 100p
+c5 e 0 200p
+re e 0 1k
+r3 b2 b 47k
+r4 b 0 27k
+c6 b 0 10n
+.op
+.tran 1n 60n
+.end

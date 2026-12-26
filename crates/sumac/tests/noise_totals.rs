@@ -80,6 +80,39 @@ fn a_coarse_sweep_is_enough_for_a_smooth_spectrum() {
     }
 }
 
+/// Where only capacitors hold a node, or two inductors lie side by side, the equations leave
+/// something open, and laws of conservation settle it: also at the frequencies that the sum asks
+/// for between those of the sweep. The capacitors keep `sqrt(kT/C)`, and between two equal ones
+/// is half of it.
+#[test]
+fn nodes_that_nothing_holds_have_their_part_of_the_noise() {
+    let half = (KT / 1e-12).sqrt() / 2.0;
+    let filter = "vin in 0 ac 1\nr1 in a 10k\nc1 a out 2p\nc2 out 0 2p";
+    // 159 MHz, Q = 100: the points of a sweep pass it by.
+    let tank = "vin in 0 ac 1\nr1 in a 10\nl1 a b 1u\nc1 b out 2p\nc2 out 0 2p";
+    let side_by_side = "vin in 0 ac 1\nr1 in out 100k\nl1 out 0 2u\nl2 out 0 2u\nc1 out 0 1p";
+    for sweep in ["dec 1 1 1t", "dec 10 1 1t", "lin 2 1 1t"] {
+        close(totals(filter, sweep).1, half, 1e-3, &format!("filter, {sweep}"));
+        close(totals(tank, sweep).1, half, 2e-3, &format!("tank, {sweep}"));
+        close(totals(side_by_side, sweep).1, 2.0 * half, 2e-3, &format!("two inductors, {sweep}"));
+    }
+}
+
+/// How a current into such a node moves the output, the laws alone tell. The noise of the
+/// resistor is that of a voltage `e` in series with it, and `e` needs `s C e` at the input: it
+/// grows with the frequency without end.
+#[test]
+fn the_input_noise_of_a_node_that_nothing_holds() {
+    let (r, c, stop) = (10e3, 1e-12, 1e12f64);
+    for sweep in ["dec 1 1 1t", "dec 10 1 1t"] {
+        let run = run(&format!("title\niin 0 a ac 1\nc1 a 0 1p\nr1 a out 10k\nc2 out 0 1p\n.noise v(out) iin {sweep}\n.end\n"));
+        let total = |name: &str| run.plots[1].signal(name).unwrap()[0];
+        close(total("v(onoise_total)"), (KT / (2.0 * c)).sqrt(), 1e-3, sweep);
+        let want = (4.0 * KT * r * (stop.powi(3) - 1.0) / 3.0).sqrt() * std::f64::consts::TAU * c;
+        close(total("i(inoise_total)"), want, 1e-9, sweep);
+    }
+}
+
 /// There is an end to the search for resonances, and the run says so. Here are 60 of them.
 #[test]
 fn more_resonances_than_can_be_followed_are_told() {

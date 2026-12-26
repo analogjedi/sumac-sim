@@ -99,6 +99,11 @@ fn resistances_that_depend_on_voltages_become_currents() {
     close!(across / (1e3 * (1.0 + 0.5 * across)) * 2.0, s.v("b") / 1e3);
     // One that only depends on the temperature is still a resistor.
     assert_eq!(device(&circuit("r1 a 0 r='1k+temper'"), "r1").kind, Kind::Resistor);
+    // The resistance itself is there, too: 3 V across two in parallel, each of 2.5 kOhm.
+    let ohms = |name: &str| device(&c, name).behavior.as_ref().unwrap().resistance.as_ref().map(|r| r.value(&[5.0, 2.0]));
+    close!(ohms("r1").unwrap(), 1250.0);
+    let none = circuit("r1 a 0 r='1k+v(a)' m=0\nb1 a 0 i='v(a)/1k'");
+    assert!(["r1", "b1"].iter().all(|name| device(&none, name).behavior.as_ref().unwrap().resistance.is_none()));
 }
 
 #[test]
@@ -114,6 +119,9 @@ fn resistances_with_voltages_and_temperature_coefficients() {
     let c = circuit(&format!("{hot}r1 a 0 rm r='1k+0*v(a)'\n.model rm r tc1=1m tnom=77"));
     close!(-solve(&c).i("v1"), 1e-3 / 1.05);
     assert_eq!(c.warnings, ["test.cir:5: the temperature coefficients of model 'rm' count here, although ngspice ignores them"]);
+    // The switch for self-heating does nothing, and 0 means off.
+    let c = circuit("r1 a 0 rm r='1k+v(a)'\nr2 a 0 r0 r='1k+v(a)'\n.model rm r sw_et=1\n.model r0 r sw_et=0");
+    assert_eq!(c.warnings, ["test.cir:2: model 'rm': 'sw_et' is ignored, as in ngspice: self-heating is not simulated"]);
 }
 
 #[test]

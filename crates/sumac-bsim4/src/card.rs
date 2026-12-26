@@ -5,7 +5,7 @@
 //! BSIM Research Group; see `LICENSE-BSIM4` for the copyright notice and terms.
 
 use sumac_circuit::{ModelCard, ModelKind};
-use sumac_num::math::ln;
+use sumac_num::math::{ln, max};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -67,6 +67,7 @@ parameters! {
         // Junctions
         jss = 1e-4, jsws = 0.0, jswgs = 0.0, njs = 1.0, xtis = 3.0, ijthsfwd = 0.1,
         jsd = 0.0, jswd = 0.0, jswgd = 0.0, njd = 0.0, xtid = 0.0, ijthdfwd = 0.0,
+        ijthsrev = 0.1, xjbvs = 1.0, bvs = 10.0, ijthdrev = 0.0, xjbvd = 0.0, bvd = 0.0,
         cjs = 5e-4, cjsws = 5e-10, cjswgs = 0.0, cjd = 0.0, cjswd = 0.0, cjswgd = 0.0,
         mjs = 0.5, mjsws = 0.33, mjswgs = 0.0, mjd = 0.0, mjswd = 0.0, mjswgd = 0.0,
         pbs = 1.0, pbsws = 1.0, pbswgs = 0.0, pbd = 0.0, pbswd = 0.0, pbswgd = 0.0,
@@ -87,7 +88,7 @@ parameters! {
         jtweff = 0.0,
         // Noise
         noia = 6.25e41, noib = 3.125e26, noic = 8.75e9, em = 4.1e7, ef = 1.0, lintnoi = 0.0,
-        tnoia = 1.5, tnoib = 3.5, rnoia = 0.577, rnoib = 0.5164,
+        tnoia = 1.5, tnoib = 3.5, rnoia = 0.577, rnoib = 0.5164, ntnoi = 1.0,
     }
 }
 
@@ -148,12 +149,12 @@ fn is_since_46(name: &str) -> bool {
 
 /// Names that belong to BSIM4.5 or 4.6 but have no influence with the options supported
 /// here: gate tunnelling, gate stacks other than oxide and polysilicon
-/// (`mtrlmod 1`), `cvchargemod 1`, `mobmod 2/3`, `capmod 0/1`, `diomod 0/2`, `rbodymod 2`,
-/// `fnoimod 0`, `tnoimod 0`, bin limits (the front end has chosen the bin) and
-/// operating limits that only produce warnings.
+/// (`mtrlmod 1`), `cvchargemod 1`, `mobmod 2/3`, `capmod 0/1`, `rbodymod 2`, `fnoimod 0`,
+/// bin limits (the front end has chosen the bin) and operating limits that only produce
+/// warnings.
 const WITHOUT_EFFECT: &[&str] = &[
-    "level", "lmin", "lmax", "wmin", "wmax", "dlcig", "ijthsrev", "ijthdrev", "xjbvs", "xjbvd", "bvs", "bvd",
-    "kf", "af", "ntnoi", "rbps0", "rbpsl", "rbpsw", "rbpsnf", "rbpd0", "rbpdl", "rbpdw", "rbpdnf", "rbpbx0",
+    "level", "lmin", "lmax", "wmin", "wmax", "dlcig",
+    "kf", "af", "rbps0", "rbpsl", "rbpsw", "rbpsnf", "rbpd0", "rbpdl", "rbpdw", "rbpdnf", "rbpbx0",
     "rbpbxl", "rbpbxw", "rbpbxnf", "rbpby0", "rbpbyl", "rbpbyw", "rbpbynf", "rbsbx0", "rbsby0", "rbdbx0",
     "rbdby0", "rbsdbxl", "rbsdbxw", "rbsdbxnf", "rbsdbyl", "rbsdbyw", "rbsdbynf", "vgs_max", "vgd_max",
     "vgb_max", "vds_max", "vbs_max", "vbd_max", "vgsr_max", "vgdr_max", "vgbr_max", "vbsr_max", "vbdr_max",
@@ -167,19 +168,23 @@ const BINNED_WITHOUT_EFFECT: &[&str] = &[
     "vfbcv", "eu", "minvcv", "ucs", "ucste", "aigs", "bigs", "cigs", "aigd", "bigd", "cigd",
 ];
 
+/// Tables 12.1 and 12.2 of the manual. Every transistor can have its own value.
+pub(crate) const GEOMODS: &[f64] = &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
+pub(crate) const RGEOMODS: &[f64] = &[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+
 /// Model options: name, default, supported values.
 const OPTIONS: &[(&str, f64, &[f64])] = &[
     ("mobmod", 0.0, &[0.0, 1.0]),
     ("capmod", 2.0, &[2.0]),
-    ("diomod", 1.0, &[1.0]),
+    ("diomod", 1.0, &[0.0, 1.0, 2.0]),
     ("rdsmod", 0.0, &[0.0, 1.0]),
     ("rgatemod", 0.0, &[0.0, 3.0]),
     ("rbodymod", 0.0, &[0.0, 1.0]),
     ("permod", 1.0, &[1.0]),
-    ("geomod", 0.0, &[0.0]),
-    ("rgeomod", 0.0, &[0.0]),
+    ("geomod", 0.0, GEOMODS),
+    ("rgeomod", 0.0, RGEOMODS),
     ("fnoimod", 1.0, &[1.0]),
-    ("tnoimod", 0.0, &[1.0]),
+    ("tnoimod", 0.0, &[0.0, 1.0]),
     ("igcmod", 0.0, &[0.0]),
     ("igbmod", 0.0, &[0.0]),
     ("acnqsmod", 0.0, &[0.0]),
@@ -269,11 +274,28 @@ pub(crate) struct Options {
     /// `rbodymod = 1`: five resistors in the substrate.
     pub body_network: bool,
     pub well_proximity: bool,
+    pub junctions: Junctions,
+    /// What lies beyond the outermost gates, and the contacts there.
+    pub geomod: u8,
+    pub rgeomod: u8,
+    /// `tnoimod = 0`: channel noise from the charge in the channel.
+    pub charge_noise: bool,
     /// `binunit = 1`: binning lengths are in micrometres.
     pub bins_in_um: bool,
     /// `paramchk = 1`: pull parameters that make the equations misbehave back
     /// into range.
     pub clamp: bool,
+}
+
+/// `diomod`: how the current of a junction goes on beyond the exponential.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Junctions {
+    /// 0: breakdown in reverse, and no resistance limits the current.
+    Resistanceless,
+    /// 1: no breakdown, and a tangent forward of `ijthsfwd`.
+    WithoutBreakdown,
+    /// 2: breakdown, and tangents in both directions.
+    Limited,
 }
 
 /// Whether parameters were given, where that matters beyond a default value.
@@ -377,6 +399,7 @@ impl Card {
             llc = p.ll; lwc = p.lw; lwlc = p.lwl; wlc = p.wl; wwc = p.ww; wwlc = p.wwl;
             dlc = p.lint; dwc = p.wint; dwj = p.dwc; dmci = p.dmcg;
             jsd = p.jss; jswd = p.jsws; jswgd = p.jswgs; njd = p.njs; xtid = p.xtis; ijthdfwd = p.ijthsfwd;
+            ijthdrev = p.ijthsrev; xjbvd = p.xjbvs; bvd = p.bvs;
             cjswgs = p.cjsws; mjswgs = p.mjsws; pbswgs = p.pbsws;
             cjd = p.cjs; cjswd = p.cjsws; cjswgd = p.cjswgs;
             mjd = p.mjs; mjswd = p.mjsws; mjswgd = p.mjswgs;
@@ -474,11 +497,28 @@ impl Card {
             pbs pbsws pbswgs pbd pbswd pbswgd => |v: f64| v.max(0.1);
             mjs mjsws mjswgs mjd mjswd mjswgd => |v: f64| v.min(0.99);
             ijthsfwd ijthdfwd => forward;
-            cgdo cgso cgbo tnoia tnoib rnoia rnoib wlod lc => |v: f64| v.max(0.0);
+            cgdo cgso cgbo tnoia tnoib rnoia rnoib wlod lc => |v: f64| max(v, 0.0);
             kvsat => |v: f64| v.clamp(-1.0, 1.0);
         }
         if version_46 {
-            limits! { cjsws cjswd jtweff => |v: f64| v.max(0.0); }
+            limits! { cjsws cjswd jtweff => |v: f64| max(v, 0.0); }
+        }
+        if self.options.charge_noise {
+            limits! { ntnoi => |v: f64| max(v, 0.0); }
+        }
+        // Note 8 of the appendix, for every version. ngspice makes those of 4.6 zero, which
+        // moves the breakdown to 0 V.
+        if self.options.junctions != Junctions::WithoutBreakdown {
+            let or = |default: f64| move |v: f64| if v > 0.0 { v } else { default };
+            limits! { bvs bvd => or(10.0); }
+            if self.options.junctions == Junctions::Limited {
+                limits! {
+                    xjbvs xjbvd => or(1.0);
+                    ijthsrev ijthdrev => or(0.1);
+                }
+            } else {
+                limits! { xjbvs xjbvd => |v: f64| if v < 0.0 { 1.0 } else { v }; }
+            }
         }
     }
 }
@@ -504,6 +544,14 @@ fn read_options(model: &str, given: &[Option<f64>]) -> Result<Options, String> {
         gate_network: value("rgatemod") == 3.0,
         body_network: value("rbodymod") == 1.0,
         well_proximity: value("wpemod") == 1.0,
+        junctions: match value("diomod") {
+            0.0 => Junctions::Resistanceless,
+            1.0 => Junctions::WithoutBreakdown,
+            _ => Junctions::Limited,
+        },
+        geomod: value("geomod") as u8,
+        rgeomod: value("rgeomod") as u8,
+        charge_noise: value("tnoimod") == 0.0,
         bins_in_um: value("binunit") == 1.0,
         clamp: value("paramchk") == 1.0,
     })

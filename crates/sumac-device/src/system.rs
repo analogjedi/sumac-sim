@@ -5,6 +5,7 @@
 use crate::batch::DeviceBatch;
 use crate::shunt;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Source};
+use sumac_num::real;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -73,7 +74,7 @@ impl LinearNoise {
             return self.white;
         }
         let i = self.conductance * (x[self.from as usize] - x[self.to as usize]);
-        self.white + self.flicker * i.abs().powf(self.current_exponent) / f.powf(self.exponent)
+        self.white + self.flicker * real::pow(i.abs(), self.current_exponent) / real::pow(f, self.exponent)
     }
 }
 

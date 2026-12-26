@@ -4,10 +4,10 @@
 
 //! The p-n junction: what diodes and bipolar transistors have in common.
 
-use crate::card::constants::{K, Q, REFERENCE};
+use crate::card::constants::{CELSIUS, K, Q, REFERENCE};
 use crate::compact::{parameters, BranchNoise, Flow};
 use sumac_device::junction_noise;
-use sumac_num::{math, Dual, Lane, LaneWith, MaskOps};
+use sumac_num::{math, real, Dual, Lane, LaneWith, MaskOps};
 use std::f64::consts::{E, SQRT_2};
 
 /// `kT/q` in volts.
@@ -83,17 +83,32 @@ impl Depletion<f64> {
             }
         }
         let limit = fc * potential;
-        let limit_c = (1.0 - fc).powf(-m);
+        let limit_c = real::pow(1.0 - fc, -m);
         Ok(Depletion {
             c,
             potential,
             m,
             limit,
-            limit_charge: potential * (1.0 - (1.0 - fc).powf(1.0 - m)) / (1.0 - m),
+            limit_charge: potential * (1.0 - real::pow(1.0 - fc, 1.0 - m)) / (1.0 - m),
             limit_c,
             limit_slope: limit_c * m / (potential * (1.0 - fc)),
         })
     }
+
+    /// See [`sumac_device::DeviceBatch::bend`]. The capacitance changes fastest, in
+    /// proportion, where the straight line begins.
+    pub fn bend(&self) -> f64 {
+        if self.c > 0.0 && self.m > 0.0 {
+            (self.potential - self.limit) / self.m
+        } else {
+            f64::INFINITY
+        }
+    }
+}
+
+/// The shortest of the voltages for which the device has a use.
+pub(crate) fn shortest(volts: impl IntoIterator<Item = (bool, f64)>) -> f64 {
+    volts.into_iter().filter(|v| v.0).fold(f64::INFINITY, |shortest, v| shortest.min(v.1))
 }
 
 impl<L: Lane> Depletion<L> {
@@ -149,7 +164,7 @@ pub(crate) fn at_temperature(
 ) -> (f64, f64) {
     let shift = |t: f64| {
         let arg = 1.1150877 / (2.0 * K * REFERENCE) - gap(t) / (2.0 * K * t);
-        -2.0 * thermal_voltage(t) * (1.5 * (t / REFERENCE).ln() + Q * arg)
+        -2.0 * thermal_voltage(t) * (1.5 * real::ln(t / REFERENCE) + Q * arg)
     };
     let at_reference = (potential - shift(tnom)) / (tnom / REFERENCE);
     let factor =
@@ -158,10 +173,33 @@ pub(crate) fn at_temperature(
     (moved, c / factor(tnom, potential) * factor(t, moved))
 }
 
+/// The lowest built-in potential that a temperature may lead to, volts. BSIM3 and BSIM4 hold
+/// their junctions at the same value.
+const LOWEST_POTENTIAL: f64 = 0.01;
+
+/// The built-in potential to use at `t` kelvin, where the law of the temperature gives
+/// `potential` and the card says `own` as its parameter `name`. The heat takes a shallow one
+/// through zero, and the charge has no value from there on: ngspice goes on with NaN. It is
+/// held above zero instead, and the first device of each model tells it.
+pub(crate) fn hold(potential: f64, [model, name]: [&str; 2], own: f64, t: f64, warnings: &mut Vec<String>) -> f64 {
+    if potential >= LOWEST_POTENTIAL || own < LOWEST_POTENTIAL || potential.is_nan() {
+        return potential;
+    }
+    let message = format!(
+        "model '{model}': the built-in potential {name} = {own} V becomes {potential:.4} V at {:.2} Celsius: the \
+         junction's capacitance is computed with {LOWEST_POTENTIAL} V instead",
+        t - CELSIUS
+    );
+    if !warnings.contains(&message) {
+        warnings.push(message);
+    }
+    LOWEST_POTENTIAL
+}
+
 /// Voltage at which the junction's characteristic bends most sharply. Newton's
 /// method starts here, and is slowed down above.
 pub(crate) fn critical_voltage(is: f64, vte: f64) -> f64 {
-    vte * (vte / (SQRT_2 * is)).ln()
+    vte * real::ln(vte / (SQRT_2 * is))
 }
 
 /// Newton's method overshoots badly on an exponential. Above the critical

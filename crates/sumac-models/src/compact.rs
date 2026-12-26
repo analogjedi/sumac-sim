@@ -12,7 +12,7 @@
 //! physics: collecting voltages into SIMD lanes, limiting, adding up.
 
 use sumac_circuit::DeviceId;
-use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Topology, Unknown};
+use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Paths, Rule, Topology, Unknown};
 use sumac_num::{Dual, F64s, Lane, LaneWith, SimdLane};
 use std::ops::Range;
 
@@ -78,6 +78,11 @@ pub(crate) trait Model<const V: usize, const B: usize, const R: usize>: Send + S
     /// Rough evaluation time of one instance in nanoseconds.
     const COST: f64;
     const INTERNALS: &'static [&'static str];
+    /// Branches that never carry a direct current.
+    const CHARGE_ONLY: &'static [usize] = &[];
+
+    /// See [`DeviceBatch::bend`].
+    fn bend(&self, p: &Self::Params<f64>) -> f64;
 
     /// Currents and charges. `charges` tells whether the latter are needed.
     fn flows<L: LaneWith<Dual<L, V>>>(
@@ -183,6 +188,8 @@ pub(crate) struct Batch<M: Model<V, B, R>, const V: usize, const B: usize, const
     model: M,
     shape: Shape,
     topology: Topology,
+    /// See [`DeviceBatch::bend`].
+    bend: Vec<f64>,
     /// One per block. Lanes past the last instance repeat it.
     params: Vec<M::Params<Lanes>>,
     /// Global unknowns by block, local unknown and lane, padded likewise.
@@ -250,8 +257,9 @@ where
             cost_ns: M::COST,
         };
         assert_eq!(topology.index.len(), n * shape.n_local);
+        let bend = instances.iter().map(|i| model.bend(&i.params)).collect();
         let params = (0..n_blocks).map(|b| Pack::pack(|w| padded(b, w).params)).collect();
-        Batch { model, shape, topology, params, unknowns, ends, terms, resistors }
+        Batch { model, shape, topology, bend, params, unknowns, ends, terms, resistors }
     }
 }
 
@@ -403,6 +411,10 @@ where
         true
     }
 
+    fn bend(&self, instance: usize) -> f64 {
+        self.bend[instance]
+    }
+
     fn ties(&self, tie: &mut dyn FnMut(Unknown, Unknown, f64)) {
         let t = &self.topology;
         for (i, unknowns) in t.index.chunks_exact(t.n_local).enumerate() {
@@ -442,5 +454,16 @@ where
         for (out, value) in out.iter_mut().zip(self.model.internals(p, &v, &flows)) {
             *out = value.get(instance % W);
         }
+    }
+
+    fn paths(&self) -> Paths {
+        let pair = |(p, n): (u8, u8)| (p != NOWHERE && n != NOWHERE).then_some((p as usize, n as usize));
+        let branches = self.shape.branches.iter().map(|b| b.0).enumerate();
+        let steady = branches.clone().filter(|(k, _)| !M::CHARGE_ONLY.contains(k)).map(|(_, ends)| ends);
+        let current = steady.chain(self.shape.resistors.iter().map(|r| r.ends)).filter_map(pair);
+        let charge = branches.clone().filter_map(|(_, ends)| pair(ends));
+        let own = branches.filter(|(_, ends)| ends.0 != NOWHERE && ends.1 == NOWHERE);
+        let paths = Paths::joined(Rule::Contact, self.shape.n_local, current, charge);
+        own.fold(paths, |paths, (_, ends)| paths.with_own(ends.0 as usize))
     }
 }

@@ -1,0 +1,4 @@
+Two resonances behind a step, with the trapezoidal rule
+.include ringing.inc
+.option method=trap
+.end

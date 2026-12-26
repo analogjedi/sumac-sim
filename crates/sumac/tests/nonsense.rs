@@ -78,7 +78,7 @@ fn with<'a>(list: &[(&'a str, f64)], name: &'a str, v: f64) -> Vec<(&'a str, f64
 fn no_parameter_makes_the_simulator_panic() {
     type Given = &'static [(&'static str, f64)];
     type Names = &'static [&'static str];
-    let cases: [(Kind, Option<ModelKind>, Given, Given, Names, Names); 12] = [
+    let cases: [(Kind, Option<ModelKind>, Given, Given, Names, Names); 14] = [
         (Kind::Resistor, Some(ModelKind::R), &[("rsh", 10.0)], &[("l", 1e-6), ("w", 1e-6)],
             &["r", "rsh", "tc1", "tce", "tnom", "kf", "af", "ef", "lf", "narrow", "defw"], &["r", "ac", "m", "l", "w", "tc1", "temp", "dtemp"]),
         (Kind::Capacitor, Some(ModelKind::C), &[("cj", 1e-3)], &[("l", 1e-6), ("w", 1e-6)], &["cap", "cj", "cjsw", "thick", "di"], &["c", "m", "l", "ic", "temp"]),
@@ -98,6 +98,12 @@ fn no_parameter_makes_the_simulator_panic() {
         (Kind::Mosfet, Some(ModelKind::Nmos), &[("level", 54.0), ("version", 4.5), ("rgatemod", 3.0), ("rbodymod", 1.0), ("rdsmod", 1.0), ("igcmod", 1.0),
             ("fnoimod", 1.0), ("tnoimod", 1.0), ("permod", 0.0)], &[("w", 1e-6), ("l", 1e-6), ("nf", 2.0)],
             &["toxe", "rshg", "xrcrg1", "gbmin", "rbpb", "rdswmin", "aigc", "nigc", "ntnoi", "em"], &["w", "nf", "rbpb", "min", "geomod", "rgeomod"]),
+        (Kind::Mosfet, Some(ModelKind::Nmos), &[("level", 54.0), ("version", 4.5), ("diomod", 2.0), ("tnoimod", 0.0), ("geomod", 9.0),
+            ("rgeomod", 3.0), ("rsh", 10.0), ("dmcg", 1e-7), ("dmci", 1e-7), ("dmdg", 1e-7)], &[("w", 1e-6), ("l", 1e-6), ("nf", 2.0)],
+            &["diomod", "bvs", "bvd", "xjbvs", "ijthsrev", "ijthsfwd", "njs", "jss", "tnoimod", "ntnoi", "rsh", "dmcg", "dmci", "dmdg", "dmcgt", "dwj"],
+            &["w", "nf", "min", "geomod", "rgeomod", "xgw", "ngcon", "nrs", "temp"]),
+        (Kind::Mosfet, Some(ModelKind::Nmos), &[("level", 54.0), ("version", 4.6), ("diomod", 0.0), ("tnoimod", 0.0), ("xpart", -1.0)],
+            &[("w", 1e-6), ("l", 1e-6)], &["bvs", "xjbvs", "njs", "jss", "ntnoi", "rdsw", "clc", "xpart"], &["w", "l", "temp", "as", "ps"]),
         (Kind::Capacitor, None, &[], &[("c", 1e-12)], &[], &["c", "ic"]),
         (Kind::Resistor, None, &[], &[("r", 1e3)], &[], &["r", "ac", "m"]),
     ];

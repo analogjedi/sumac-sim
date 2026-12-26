@@ -908,7 +908,9 @@ fn when_the_circuit_fails_the_message_says_how_far_the_engines_are() {
     let e = s.build(&builders).unwrap().run(&spec(1e-9, 20e-9), |_, _| {}).unwrap_err();
     let Error::Analog { reached, source } = &e else { panic!("{e}") };
     assert!((5 * NS..9 * NS).contains(reached), "{reached}: {source}");
-    assert!(e.to_string().starts_with("time step too small at t = 7."), "{e}");
+    // What it is called depends on where the last step ended, but not the moment.
+    let (small, no_rest) = ("time step too small at t = 7.", "the circuit finds no rest at t = 7.");
+    assert!(e.to_string().starts_with(small) || e.to_string().starts_with(no_rest), "{e}");
     // Usually the engines are not ahead. If they are, that is part of the story.
     let source = sumac_engine::Error::StepTooSmall { time: 7e-9, unknown: "v(b)".into() };
     let e = Error::Analog { reached: 8 * NS, source }.to_string();

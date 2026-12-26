@@ -158,6 +158,24 @@ static void step(void) {
     sumac_sim_free(s);
 }
 
+/* A .tran card with the stop time alone comes with a step to start with. */
+static void without_a_step(void) {
+    const char *deck = "stop time\nv1 a 0 1\nr1 a 0 1k\n.tran 5n\n.end\n";
+    double step, stop, start, max_step;
+    int uic;
+    sumac_circuit *c = NULL;
+    sumac_sim *s = NULL;
+
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, deck, "stop.cir"));
+    COK(sumac_sim_create(c, &s));
+    sumac_circuit_free(c);
+    SOK(sumac_sim_tran(s, 0, &step, &stop, &start, &max_step, &uic));
+    CHECK(step == 5e-9 / 50 && stop == 5e-9 && start == 0.0 && max_step == 0.0 && uic == 0);
+    SOK(sumac_sim_start(s, step, stop, max_step, uic));
+    sumac_sim_free(s);
+}
+
 /* A netlist with sources left to the program. */
 static void drive(void) {
     const char *deck = "driven\nv1 a 0 external\nx1 b cell\n.subckt cell p\nv2 p 0 1 external\n.ends\n"
@@ -287,7 +305,7 @@ static void noticed(sumac_circuit *c, const char *what) {
 /* The cause of an error is often a card that was skipped or taken for the title. */
 static void explained(void) {
     const char *title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n";
-    const char *open = "t\n.meas op x find v(a)\n.subckt s a\nr1 a 0 1\n.end\n";
+    const char *open = "t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n.end\n";
     const char *fine = "t\nv1 a 0 1\nr1 a 0 1k\n.op\n.end\n";
     sumac_circuit *c = NULL;
     sumac_result *r = NULL;
@@ -309,12 +327,52 @@ static void explained(void) {
     /* What cannot be read leaves the circuit empty, and the next one starts afresh. */
     CHECK(sumac_circuit_create(&c) == SUMAC_OK);
     CHECK(sumac_circuit_load_string(c, open, "open.cir") == SUMAC_ERR_NETLIST);
-    noticed(c, "'.meas'");
+    noticed(c, "'.tf'");
     COK(sumac_circuit_load_string(c, fine, "fine.cir"));
     COK(sumac_circuit_warning_count(c, &count));
     CHECK(count == 0);
     COK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, &r));
     sumac_result_free(r);
+    sumac_circuit_free(c);
+}
+
+/* An answer that rests on an imagined past comes with a warning, not with a note that stays behind. */
+static void warned(void) {
+    const char *integrator = "t\nv1 in 0 5\ncc in m 1u\nrm m 0 1meg\ng1 0 out m 0 1m\nc1 out 0 1n\n.op\n.end\n";
+    sumac_circuit *c = NULL;
+    sumac_result *r = NULL;
+
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, integrator, "integrator.cir"));
+    COK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, &r));
+    noticed(c, "no direct current fixes the level v(out) = 5 MV");
+    sumac_result_free(r);
+    sumac_circuit_free(c);
+}
+
+/* A tank of 1 nH, 1 pF and 1 kohm with a transconductance that outweighs the loss. */
+static void unstable(void) {
+    const char *tank = "t\nl1 a 0 1n\nc1 a 0 1p\nr1 a 0 1k\ng1 a 0 a 0 -5m\n.op\n.end\n";
+    sumac_circuit *c = NULL;
+    sumac_sim *s = NULL;
+    const char *nodes[3];
+    double frequency, rate;
+    size_t modes;
+    int verdict;
+
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, tank, "tank.cir"));
+    COK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, NULL));
+    noticed(c, "the operating point is not stable: v(a) would oscillate at");
+    COK(sumac_sim_create(c, &s));
+    CHECK(sumac_sim_growing(s, 0, &frequency, &rate, nodes) == SUMAC_ERR_ARGUMENT);
+    SOK(sumac_sim_stability(s, &verdict, &modes));
+    CHECK(verdict == SUMAC_UNSTABLE && modes == 1);
+    SOK(sumac_sim_growing(s, 0, &frequency, &rate, nodes));
+    CHECK(fabs(rate - 2e9) < 1e3);
+    CHECK(fabs(frequency - sqrt(1e21 - 4e18) / (2.0 * acos(-1.0))) < 1e3);
+    CHECK(strcmp(nodes[0], "v(a)") == 0 && nodes[1] == NULL && nodes[2] == NULL);
+    sumac_sim_free(s);
     sumac_circuit_free(c);
 }
 
@@ -462,6 +520,189 @@ static void in_use(void) {
     sumac_circuit_free(c);
 }
 
+/* One value, of a node or a current, in the only row of a plot. */
+static double only(sumac_result *r, size_t plot, const char *name) {
+    size_t signal;
+    const double *data;
+    ROK(sumac_result_find(r, plot, name, &signal));
+    ROK(sumac_result_data(r, plot, signal, &data));
+    return data[0];
+}
+
+/* Each step of a sweep is the run with its values, to the last bit. */
+static void sweep(const char *raw_path) {
+    const char *deck = "divider\nv1 in 0 1\nr1 in out {rx}\nr2 out 0 rmod 1k\n.model rmod r(tc1=1m)\n.param rx=1k\n"
+                       ".step param rx list 1k 3k\n.temp 27 127\n.step rmod(tc1) 1m 2m 1m\n.op\n.end\n";
+    const char *names[3] = {"rx", "rmod(tc1)", "temp"}, *name;
+    const double first[2] = {1e3, 3e3}, second[2] = {1e-3, 2e-3}, third[2] = {27.0, 127.0};
+    char path[4096];
+    sumac_circuit *c = NULL;
+    sumac_outcome *o = NULL, *values = NULL;
+    size_t k, i;
+    double value;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, deck, "divider.cir"));
+    CHECK(sumac_circuit_simulate(c, NULL, NULL) == SUMAC_ERR_ARGUMENT);
+    COK(sumac_circuit_steps(c, &values));
+    COK(sumac_circuit_simulate(c, NULL, &o));
+    sumac_circuit_free(c);
+    CHECK(sumac_outcome_step_count(o) == 8 && sumac_outcome_step_count(values) == 8);
+    for (k = 0; k < 8; k++) {
+        const double given[3] = {first[k % 2], second[k / 2 % 2], third[k / 4]};
+        sumac_result *r = NULL;
+        CHECK(sumac_outcome_value_count(o, k) == 3 && sumac_outcome_value_count(values, k) == 3);
+        for (i = 0; i < 3; i++) {
+            CHECK(sumac_outcome_value(o, k, i, &name, &value) == SUMAC_OK);
+            CHECK(strcmp(name, names[i]) == 0 && value == given[i]);
+            CHECK(sumac_outcome_value(values, k, i, &name, &value) == SUMAC_OK);
+            CHECK(strcmp(name, names[i]) == 0 && value == given[i]);
+        }
+        CHECK(sumac_outcome_result(values, k) == NULL && sumac_outcome_plot_name(values, k, 0) == NULL);
+        CHECK(strcmp(sumac_outcome_plot_name(o, k, 0), "op1") == 0 && sumac_outcome_plot_name(o, k, 1) == NULL);
+        CHECK(sumac_outcome_error(o, k) == NULL);
+
+        CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+        COK(sumac_circuit_load_string(c, deck, "divider.cir"));
+        CHECK(sumac_circuit_run(c, NULL, 0, &r) == SUMAC_ERR_NETLIST && r == NULL);
+        CHECK(strstr(sumac_circuit_error(c), "asks for one run for each value") != NULL);
+        COK(sumac_circuit_set_param(c, "rx", given[0]));
+        COK(sumac_circuit_alter(c, "rmod(tc1)", given[1]));
+        COK(sumac_circuit_set_temp(c, given[2]));
+        COK(sumac_circuit_run(c, NULL, 0, &r));
+        value = only(r, 0, "v(out)");
+        CHECK(only(sumac_outcome_result(o, k), 0, "v(out)") == value);
+        /* It stays, for it belongs to the outcome. */
+        sumac_result_free(sumac_outcome_result(o, k));
+        CHECK(only(sumac_outcome_result(o, k), 0, "v(out)") == value);
+        sumac_result_free(r);
+        sumac_circuit_free(c);
+    }
+    /* r2 = 1k (1 + 2m * 100) against 3k. */
+    value = only(sumac_outcome_result(o, 7), 0, "v(out)");
+    CHECK(value > 1200.0 / 4200.0 - 1e-9 && value < 1200.0 / 4200.0 + 1e-9);
+
+    /* What does not exist, and what cannot be written. */
+    CHECK(sumac_outcome_value_count(o, 8) == 0 && sumac_outcome_result(o, 8) == NULL);
+    CHECK(sumac_outcome_error(o, 8) == NULL && sumac_outcome_step_count(NULL) == 0);
+    CHECK(sumac_outcome_value(o, 0, 3, &name, &value) == SUMAC_ERR_ARGUMENT);
+    CHECK(strcmp(sumac_outcome_message(o), "there is no value number 3") == 0);
+    CHECK(sumac_outcome_value(NULL, 0, 0, &name, &value) == SUMAC_ERR_ARGUMENT);
+    CHECK(snprintf(path, sizeof path, "%s.steps", raw_path) < (int)sizeof path);
+    CHECK(sumac_outcome_write_raw(values, path, SUMAC_RAW_BINARY) == SUMAC_ERR_STATE);
+    CHECK(access(path, F_OK) != 0);
+    CHECK(sumac_outcome_write_raw(o, path, SUMAC_RAW_BINARY) == SUMAC_OK);
+    sumac_outcome_free(values);
+    sumac_outcome_free(o);
+    sumac_outcome_free(NULL);
+}
+
+/* A step that fails, or a request to stop, leaves what the other steps gave. */
+static void sweep_with_failures(void) {
+    const char *deck = "t\nv1 a 0 1\nr1 a b {1k/n}\nr2 b 0 1k\n.op\n.step param n 0 2 1\n.end\n";
+    sumac_circuit *c = NULL;
+    sumac_outcome *o = NULL;
+    sumac_cancel *flag = NULL;
+    size_t k;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    CHECK(sumac_circuit_alter(c, "r1", 1.0) == SUMAC_ERR_STATE);
+    COK(sumac_circuit_load_string(c, deck, "fails.cir"));
+    CHECK(sumac_circuit_simulate(c, NULL, &o) == SUMAC_ERR_NETLIST && o != NULL);
+    CHECK(strcmp(sumac_circuit_error(c), "step 1 of 3 (n=0): fails.cir:3: division by zero in '{1k/n}'") == 0);
+    CHECK(strcmp(sumac_outcome_error(o, 0), "fails.cir:3: division by zero in '{1k/n}'") == 0);
+    CHECK(sumac_outcome_result(o, 0) == NULL && sumac_outcome_error(o, 1) == NULL);
+    CHECK(only(sumac_outcome_result(o, 1), 0, "v(b)") == 0.5);
+    sumac_outcome_free(o);
+
+    /* The flag of the call, or that of the circuit. */
+    CHECK(sumac_cancel_create(&flag) == SUMAC_OK);
+    sumac_cancel_request(flag);
+    CHECK(sumac_circuit_simulate(c, flag, &o) == SUMAC_ERR_CANCELLED && o == NULL);
+    COK(sumac_circuit_set_cancel(c, flag));
+    CHECK(sumac_circuit_simulate(c, NULL, &o) == SUMAC_ERR_CANCELLED && o == NULL);
+    sumac_cancel_reset(flag);
+    sumac_cancel_free(flag);
+    COK(sumac_circuit_set_param(c, "n", 2.0));
+    COK(sumac_circuit_simulate(c, NULL, &o));
+    CHECK(sumac_outcome_step_count(o) == 1 && sumac_outcome_value_count(o, 0) == 0);
+    sumac_outcome_free(o);
+    sumac_circuit_free(c);
+
+    /* A circuit built by hand has one step. */
+    c = low_pass();
+    COK(sumac_circuit_add_op(c));
+    COK(sumac_circuit_simulate(c, NULL, &o));
+    CHECK(sumac_outcome_step_count(o) == 1);
+    for (k = 0; k < 2; k++) {
+        CHECK((sumac_outcome_plot_name(o, 0, k) != NULL) == (k == 0));
+    }
+    sumac_outcome_free(o);
+    sumac_circuit_free(c);
+}
+
+/* A ramp of 2 V in 1 ms behind a divider by 2, then by 4/3: what is measured, and
+ * what is printed. */
+static void measured(void) {
+    const char *deck = "ramp\n.param rb=1k\nv1 in 0 pwl(0 0 1m 2) ac 1\nr1 in out 1k\nr2 out 0 {rb}\n"
+                       ".step param rb list 1k 3k\n.tran 0.5m 1m\n.ac lin 1 1k 1k\n"
+                       ".print tran v(out) v(in)\n.print ac v(out)\n"
+                       ".meas tran Late when v(out)=1.25\n.meas tran top max v(out)\n.end\n";
+    const char *headings[3] = {"time", "v(out)", "v(in)"}, *units[3] = {"s", "V", "V"};
+    const double expected[3][3] = {{0.0, 5e-4, 1e-3}, {0.0, 0.75, 1.5}, {0.0, 1.0, 2.0}};
+    sumac_circuit *c = NULL;
+    sumac_outcome *o = NULL;
+    sumac_measure m;
+    const double *data;
+    size_t rows, columns, i, k;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, deck, "ramp.cir"));
+    COK(sumac_circuit_simulate(c, NULL, &o));
+    sumac_circuit_free(c);
+    CHECK(sumac_outcome_measure_count(o, 0) == 2 && sumac_outcome_measure_count(o, 1) == 2);
+
+    CHECK(sumac_outcome_measure(o, 0, 0, &m) == SUMAC_OK);
+    CHECK(strcmp(m.name, "late") == 0 && strcmp(m.analysis, "tran") == 0 && strcmp(m.form, "when") == 0);
+    CHECK(!m.ok && m.value != m.value && m.at != m.at && m.from != m.from && m.trig != m.trig);
+    CHECK(strcmp(m.why, "v(out) never reaches 1.25 between 0 s and 1 ms") == 0);
+    CHECK(sumac_outcome_measure_find(o, 1, "LATE", &m) == SUMAC_OK);
+    CHECK(m.ok && m.why == NULL && m.value > 1.0 / 1200 - 1e-9 && m.value < 1.0 / 1200 + 1e-9);
+    CHECK(sumac_outcome_measure(o, 1, 1, &m) == SUMAC_OK);
+    CHECK(strcmp(m.form, "max") == 0 && m.value > 1.5 - 1e-9 && m.value < 1.5 + 1e-9);
+    CHECK(m.at == 1e-3 && m.from == 0.0 && m.to == 1e-3 && m.trig != m.trig && m.targ != m.targ);
+
+    CHECK(sumac_outcome_table_count(o, 1) == 2);
+    CHECK(sumac_outcome_table_shape(o, 1, 0, &rows, &columns) == SUMAC_OK && rows == 3 && columns == 3);
+    CHECK(strcmp(sumac_outcome_table_analysis(o, 1, 0), "tran") == 0);
+    for (k = 0; k < 3; k++) {
+        CHECK(strcmp(sumac_outcome_table_column(o, 1, 0, k), headings[k]) == 0);
+        CHECK(strcmp(sumac_outcome_table_unit(o, 1, 0, k), units[k]) == 0);
+        CHECK(!sumac_outcome_table_complex(o, 1, 0, k));
+        data = sumac_outcome_table_data(o, 1, 0, k);
+        for (i = 0; i < 3; i++) {
+            CHECK(data[i] > expected[k][i] - 1e-9 && data[i] < expected[k][i] + 1e-9);
+        }
+    }
+    CHECK(sumac_outcome_table_shape(o, 1, 1, &rows, &columns) == SUMAC_OK && rows == 1 && columns == 2);
+    CHECK(strcmp(sumac_outcome_table_analysis(o, 1, 1), "ac") == 0 && sumac_outcome_table_complex(o, 1, 1, 1));
+    data = sumac_outcome_table_data(o, 1, 1, 1);
+    CHECK(data[0] > 0.75 - 1e-9 && data[0] < 0.75 + 1e-9 && data[1] == 0.0);
+
+    /* What does not exist. */
+    CHECK(sumac_outcome_measure_count(o, 2) == 0 && sumac_outcome_table_count(NULL, 0) == 0);
+    CHECK(sumac_outcome_measure(o, 1, 2, &m) == SUMAC_ERR_ARGUMENT);
+    CHECK(strcmp(sumac_outcome_message(o), "there is no measurement number 2") == 0);
+    CHECK(sumac_outcome_measure_find(o, 1, "early", &m) == SUMAC_ERR_ARGUMENT);
+    CHECK(strcmp(sumac_outcome_message(o), "there is no measurement 'early'") == 0);
+    CHECK(sumac_outcome_measure(o, 0, 0, NULL) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_outcome_table_shape(o, 1, 2, &rows, &columns) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_outcome_table_data(o, 1, 0, 3) == NULL && sumac_outcome_table_column(o, 2, 0, 0) == NULL);
+
+    CHECK(strstr(sumac_outcome_json(o), "\"deck\": \"ramp.cir\", \"title\": \"ramp\", \"exit\": 0") != NULL);
+    CHECK(strstr(sumac_outcome_text(o), "step 2 of 2: rb=3000\n") != NULL);
+    CHECK(strstr(sumac_outcome_text(o), "--raw") == NULL);
+    CHECK(sumac_outcome_text(o) == sumac_outcome_text(o) && sumac_outcome_json(NULL) == NULL);
+    sumac_outcome_free(o);
+}
+
 /* A run without results leaves no file. An older one survives a run that is
  * refused, but not one that ran. */
 static void no_results(const char *raw_path) {
@@ -501,8 +742,42 @@ static void *worker(void *arg) {
     for (k = 0; k < 10; k++) {
         step();
         drive();
+    without_a_step();
     }
     return NULL;
+}
+
+/* 2 V behind two equal resistors, and what a block says of it. */
+static void block(void) {
+    const char *deck = "block\nv1 in 0 2\nr1 in out 1k\nr2 out 0 1k\n.control\nop\nprint out\nprint nosuch\n"
+                       "echo done\nquit 3\n.endc\n";
+    const char *lines[3] = {"out = 1.000000e+00", "block.cir:8: there is no signal, parameter or constant 'nosuch'",
+                            "done"};
+    sumac_circuit *c = NULL;
+    sumac_outcome *o = NULL;
+    int error, code = -1;
+    size_t k;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, deck, "block.cir"));
+    CHECK(sumac_circuit_simulate(c, NULL, &o) == SUMAC_ERR_NETLIST && o != NULL);
+    CHECK(sumac_outcome_output_count(o, 0) == 3 && sumac_outcome_output_count(o, 1) == 0);
+    for (k = 0; k < 3; k++) {
+        CHECK(strcmp(sumac_outcome_output(o, 0, k, &error), lines[k]) == 0 && error == (k == 1));
+    }
+    CHECK(sumac_outcome_output(o, 0, 2, NULL) == sumac_outcome_output(o, 0, 2, &error));
+    CHECK(sumac_outcome_output(o, 0, 3, &error) == NULL && sumac_outcome_output(NULL, 0, 0, &error) == NULL);
+    CHECK(sumac_outcome_quit(o, 0, &code) == SUMAC_OK && code == 3);
+    CHECK(sumac_outcome_quit(o, 1, &code) == SUMAC_ERR_ARGUMENT);
+    CHECK(only(sumac_outcome_result(o, 0), 0, "v(out)") == 1.0);
+    CHECK(strcmp(sumac_outcome_text(o), "block\nout = 1.000000e+00\ndone\n") == 0);
+    sumac_outcome_free(o);
+    sumac_circuit_free(c);
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_load_string(c, "none\nv1 a 0 1\nr1 a 0 1\n.op\n", "none.cir"));
+    COK(sumac_circuit_simulate(c, NULL, &o));
+    CHECK(sumac_outcome_quit(o, 0, &code) == SUMAC_ERR_STATE && sumac_outcome_output_count(o, 0) == 0);
+    sumac_outcome_free(o);
+    sumac_circuit_free(c);
 }
 
 int main(int argc, char **argv) {
@@ -516,9 +791,15 @@ int main(int argc, char **argv) {
     step();
     mistakes();
     explained();
+    warned();
+    unstable();
     stop();
     in_use();
     no_results(argv[1]);
+    sweep(argv[1]);
+    sweep_with_failures();
+    measured();
+    block();
     for (k = 0; k < 4; k++) {
         CHECK(pthread_create(&threads[k], NULL, worker, NULL) == 0);
     }

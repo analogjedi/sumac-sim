@@ -9,7 +9,8 @@
 //! matrix to the solver. This is ordinary Gaussian elimination in another order,
 //! so the solutions are the same up to rounding.
 
-use crate::equations::{members, pieces, with_lanes, Equations, Gather, Shared, Values};
+use crate::equations::{members, pieces, with_lanes, workspace, Equations, Gather, Lanes, Shared, Values, SMALL};
+use crate::joined::Joined;
 use crate::pool::{Counter, Pool};
 use sumac_device::{Topology, Unknown, UnknownKind};
 use sumac_sparse::Pattern;
@@ -114,6 +115,9 @@ pub(crate) struct Reduced {
     own: Vec<f64>,
     /// No device has private unknowns: there is nothing to eliminate.
     whole: bool,
+    /// The large capacitors, if there are any, and the matrix without them. `pattern` is then that
+    /// of the matrix with them.
+    joined: Option<(Joined, Vec<f64>)>,
 }
 
 impl Reduced {
@@ -169,12 +173,18 @@ impl Reduced {
         let (mut g0, mut c0) = (vec![0.0; pattern.nnz()], vec![0.0; pattern.nnz()]);
         for (s, &k) in sys.stamps.iter().zip(&slot[n_diagonal..n_linear]) {
             g0[k as usize] += s.g;
-            c0[k as usize] += s.c;
+            c0[k as usize] += if eq.links.holds(s.element) { 0.0 } else { s.c };
         }
         let pairs: Vec<(u32, u32)> = slot[n_linear..].iter().copied().zip(sources).collect();
         let matrix = Gather::new(pattern.nnz(), &pairs);
         let entry_pieces = pieces(0..pattern.nnz(), |k| (1 + matrix.of(k).len()) as f64);
+        let joined = (!eq.links.is_empty()).then(|| {
+            let joined = Joined::new(&pattern, &eq.links, |u| place[u as usize].map(|p| p as usize), false);
+            (joined, vec![0.0; pattern.nnz()])
+        });
+        let pattern = joined.as_ref().map_or(pattern, |j| j.0.pattern.clone());
         Reduced {
+            joined,
             pattern,
             unknown,
             g0,
@@ -223,6 +233,20 @@ impl Reduced {
         if singular.into_inner() {
             return false;
         }
+        let plain = self.joined.as_mut().map(|j| std::mem::take(&mut j.1));
+        if let Some(mut plain) = plain {
+            self.sum(alpha, &mut plain, pool);
+            let joined = self.joined.as_mut().expect("it has just been there");
+            joined.0.matrix(&plain, alpha, None, a);
+            joined.1 = plain;
+        } else {
+            self.sum(alpha, a, pool);
+        }
+        true
+    }
+
+    /// Add up what linear elements and devices contribute.
+    fn sum(&self, alpha: f64, a: &mut [f64], pool: &mut Pool) {
         let a = Shared::new(a);
         let entries = Counter::new(self.entry_pieces.len());
         pool.run(&|| {
@@ -235,11 +259,17 @@ impl Reduced {
                 }
             }
         });
-        true
     }
 
     /// Turn a right-hand side for all unknowns into one for those that are left.
     pub fn reduce(&mut self, eq: &Equations, full: &[f64], out: &mut [f64], pool: &mut Pool) {
+        self.gather(eq, full, out, pool);
+        if let Some((joined, _)) = &self.joined {
+            joined.right(out, None);
+        }
+    }
+    fn gather(&mut self, eq: &Equations, full: &[f64], out: &mut [f64], pool: &mut Pool) {
+        assert!(full.len() == eq.len());
         if self.whole {
             for (out, &u) in out.iter_mut().zip(&self.unknown) {
                 *out = full[u as usize];
@@ -267,11 +297,21 @@ impl Reduced {
         }
     }
 
+    /// The unknown that the matrix has in this column, if the voltages are `full`. `u` is what stands there
+    /// without large capacitors.
+    pub fn counted(&self, full: &[f64], col: usize, u: Unknown) -> f64 {
+        let above = self.joined.as_ref().and_then(|j| j.0.above(col));
+        full[u as usize] - above.map_or(0.0, |other| full[self.unknown[other] as usize])
+    }
+
     /// Spread the solution for the unknowns that are left over all unknowns.
     /// `reduce` must have prepared its right-hand side.
-    pub fn expand(&self, eq: &Equations, left: &[f64], full: &mut [f64], pool: &mut Pool) {
+    pub fn expand(&self, eq: &Equations, left: &mut [f64], full: &mut [f64], pool: &mut Pool) {
+        if let Some((joined, _)) = &self.joined {
+            joined.back(left);
+        }
         full[0] = 0.0;
-        for (&u, &d) in self.unknown.iter().zip(left) {
+        for (&u, &d) in self.unknown.iter().zip(&*left) {
             full[u as usize] = d;
         }
         if self.whole {
@@ -317,42 +357,43 @@ fn eliminate<const W: usize>(
     for ((&at, g), c) in p.entry.iter().zip(j.as_chunks::<W>().0).zip(jc.as_chunks::<W>().0) {
         m[at] = std::array::from_fn(|l| g[l] + alpha * c[l]);
     }
-    let mut keep = factors.as_chunks_mut::<W>().0.iter_mut();
+    let (keep, a) = (factors.as_chunks_mut::<W>().0, a.as_chunks_mut::<W>().0);
+    assert!(keep.len() == p.factors && a.len() == p.left.len());
+    let mut k = 0;
     let mut ok = true;
-    for v in &p.pivots {
-        let pivot = m[v.diagonal];
-        let inverse: [f64; W] = std::array::from_fn(|l| 1.0 / pivot[l]);
-        ok &= inverse[..live].iter().all(|i| i.is_finite());
-        *keep.next().unwrap() = inverse;
-        for (i, &(_, at)) in v.below.iter().enumerate() {
-            let factor: [f64; W] = std::array::from_fn(|l| m[at][l] * inverse[l]);
-            for (&(_, up), &target) in v.right.iter().zip(&v.target[i * v.right.len()..]) {
-                let up = m[up];
-                for l in 0..W {
-                    m[target][l] -= factor[l] * up[l];
+    // SAFETY: `Plan::new` gives every place in the local matrix out itself, counts them in `size`,
+    // and counts in `factors` what is kept here.
+    unsafe {
+        for v in &p.pivots {
+            let pivot = m.get_unchecked(v.diagonal);
+            let inverse: [f64; W] = std::array::from_fn(|l| 1.0 / pivot[l]);
+            ok &= inverse[..live].iter().all(|i| i.is_finite());
+            *keep.get_unchecked_mut(k) = inverse;
+            k += 1;
+            let width = v.right.len();
+            for (i, &(_, at)) in v.below.iter().enumerate() {
+                let from = m.get_unchecked(at);
+                let factor: [f64; W] = std::array::from_fn(|l| from[l] * inverse[l]);
+                for (c, &(_, up)) in v.right.iter().enumerate() {
+                    let up = *m.get_unchecked(up);
+                    let target = m.get_unchecked_mut(*v.target.get_unchecked(i * width + c));
+                    for l in 0..W {
+                        target[l] -= factor[l] * up[l];
+                    }
                 }
+                *keep.get_unchecked_mut(k) = factor;
+                k += 1;
             }
-            *keep.next().unwrap() = factor;
+            for &(_, up) in &v.right {
+                *keep.get_unchecked_mut(k) = *m.get_unchecked(up);
+                k += 1;
+            }
         }
-        for &(_, up) in &v.right {
-            *keep.next().unwrap() = m[up];
+        for (out, &(_, _, at)) in a.iter_mut().zip(&p.left) {
+            *out = *m.get_unchecked(at);
         }
-    }
-    for (out, &(_, _, at)) in a.as_chunks_mut::<W>().0.iter_mut().zip(&p.left) {
-        *out = m[at];
     }
     ok
-}
-
-/// Devices with no more unknowns than this need no memory from the heap.
-const SMALL: usize = 24;
-
-fn workspace<'a, const W: usize>(n: usize, near: &'a mut [[f64; W]; SMALL], far: &'a mut Vec<[f64; W]>) -> &'a mut [[f64; W]] {
-    if n <= SMALL {
-        return &mut near[..n];
-    }
-    far.resize(n, [0.0; W]);
-    far
 }
 
 /// Do the same to a right-hand side. `out` receives what the private equations
@@ -366,28 +407,34 @@ fn forward<const W: usize>(
     out: &mut [f64],
     own: &mut [f64],
 ) {
+    let (no, np) = (p.n_outer, p.pivots.len());
     let (out, own) = (out.as_chunks_mut::<W>().0, own.as_chunks_mut::<W>().0);
-    let mut factors = factors.as_chunks::<W>().0;
+    let factors = factors.as_chunks::<W>().0;
+    assert!(p.n == t.n_local && factors.len() == blocks.len() * p.factors);
+    assert!(out.len() == blocks.len() * no && own.len() == blocks.len() * np);
+    let lanes = Lanes::<W>::new(t, &blocks);
     let (mut near, mut far) = ([[0.0f64; W]; SMALL], Vec::new());
     let r = workspace(p.n, &mut near, &mut far);
+    let mut f = 0;
     for (b, block) in blocks.enumerate() {
-        r[..p.n_outer].fill([0.0; W]);
-        for (lane, index) in members(t, block).enumerate() {
-            for k in p.n_outer..p.n {
-                r[k][lane] = full[index[k] as usize];
-            }
-        }
-        for (v, own) in p.pivots.iter().zip(&mut own[b * p.pivots.len()..]) {
-            let rk = r[v.k];
-            *own = rk;
-            for (&(row, _), factor) in v.below.iter().zip(&factors[1..]) {
-                for l in 0..W {
-                    r[row][l] -= factor[l] * rk[l];
+        r[..no].fill([0.0; W]);
+        // SAFETY: the lengths have just been checked. `Equations::new` has checked that the unknowns
+        // are below the length of `full`, and the plan's rows and columns are local numbers.
+        unsafe {
+            lanes.each(block, no..p.n, |lane, k, u| r.get_unchecked_mut(k)[lane] = *full.get_unchecked(u));
+            for (i, v) in p.pivots.iter().enumerate() {
+                let rk = *r.get_unchecked(v.k);
+                *own.get_unchecked_mut(b * np + i) = rk;
+                for (e, &(row, _)) in v.below.iter().enumerate() {
+                    let (factor, r) = (factors.get_unchecked(f + 1 + e), r.get_unchecked_mut(row));
+                    for l in 0..W {
+                        r[l] -= factor[l] * rk[l];
+                    }
                 }
+                f += 1 + v.below.len() + v.right.len();
             }
-            factors = &factors[1 + v.below.len() + v.right.len()..];
         }
-        out[b * p.n_outer..(b + 1) * p.n_outer].copy_from_slice(&r[..p.n_outer]);
+        out[b * no..(b + 1) * no].copy_from_slice(&r[..no]);
     }
 }
 
@@ -404,33 +451,96 @@ unsafe fn backward<const W: usize>(
     own: &[f64],
     full: &Shared,
 ) {
+    let np = p.pivots.len();
     let (factors, own) = (factors.as_chunks::<W>().0, own.as_chunks::<W>().0);
+    assert!(p.n == t.n_local && factors.len() == blocks.len() * p.factors && own.len() == blocks.len() * np);
+    let lanes = Lanes::<W>::new(t, &blocks);
     let (mut near, mut far) = ([[0.0f64; W]; SMALL], Vec::new());
     let d = workspace(p.n, &mut near, &mut far);
     for (b, block) in blocks.enumerate() {
-        for (lane, index) in members(t, block).enumerate() {
-            for k in 0..p.n_outer {
-                d[k][lane] = full.get(index[k] as usize);
-            }
-        }
+        // As in `forward`. `full` checks its places itself.
+        lanes.each(block, 0..p.n_outer, |lane, k, u| d.get_unchecked_mut(k)[lane] = full.get(u));
         let mut end = (b + 1) * p.factors;
         for (i, v) in p.pivots.iter().enumerate().rev() {
-            let row = &factors[end - v.right.len()..end];
-            end -= 1 + v.below.len() + v.right.len();
-            let inverse = &factors[end];
-            let mut sum = own[b * p.pivots.len() + i];
-            for (&(column, _), up) in v.right.iter().zip(row) {
+            let row = end - v.right.len();
+            end = row - 1 - v.below.len();
+            let inverse = factors.get_unchecked(end);
+            let mut sum = *own.get_unchecked(b * np + i);
+            for (c, &(column, _)) in v.right.iter().enumerate() {
+                let (up, from) = (factors.get_unchecked(row + c), d.get_unchecked(column));
                 for l in 0..W {
-                    sum[l] -= up[l] * d[column][l];
+                    sum[l] -= up[l] * from[l];
                 }
             }
+            let to = d.get_unchecked_mut(v.k);
             for l in 0..W {
-                d[v.k][l] = inverse[l] * sum[l];
+                to[l] = inverse[l] * sum[l];
             }
         }
-        for (lane, index) in members(t, block).enumerate() {
-            for k in p.n_outer..p.n {
-                full.set(index[k] as usize, d[k][lane]);
+        lanes.each(block, p.n_outer..p.n, |lane, k, u| full.set(u, d.get_unchecked(k)[lane]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::equations::{Hold, Mode};
+    use crate::solver::Solver;
+    use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, GROUND};
+    use sumac_device::{lower, Limiting};
+
+    /// What is left out and put back solves the whole equations, also where the last block of
+    /// devices is not full.
+    #[test]
+    fn the_unknowns_left_out_solve_the_whole_equations() {
+        for (n, threads) in (1..=9).flat_map(|n| [(n, 1), (n, 4)]) {
+            let mut c = Circuit::new("");
+            let mut card = Params::default();
+            [("is", 1e-14), ("cjo", 2e-12), ("tt", 1e-9), ("rs", 2.0)].iter().for_each(|(name, value)| card.set(name, *value));
+            let diode = c.add_model(ModelCard { name: "dm".into(), kind: ModelKind::D, params: card });
+            for k in 0..n {
+                let (a, b) = (c.node(&format!("n{k}")), c.node(&format!("n{}", k + 1)));
+                c.add(Device::new(format!("d{k}"), Kind::Diode, &[a, b]).with_model(diode)).unwrap();
+                c.add(Device::new(format!("r{k}"), Kind::Resistor, &[b, GROUND]).with("r", 10.0 + k as f64)).unwrap();
+            }
+            let first = c.node("n0");
+            c.add(Device::new("r", Kind::Resistor, &[first, GROUND]).with("r", 50.0)).unwrap();
+            let eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
+            let (mut v, mut pool) = (eq.values(), Pool::new(threads));
+            let x: Vec<f64> = (0..eq.len()).map(|u| if u == 0 { 0.0 } else { 0.7 - 0.05 * u as f64 }).collect();
+            let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+            eq.eval(&x, &vec![0.0; eq.len()], mode, &mut v, &mut pool);
+
+            let alpha = 1e9;
+            let mut reduced = Reduced::new(&eq);
+            assert_eq!(eq.len() - 1 - reduced.unknown.len(), n, "each diode has a node of its own");
+            let mut solver = Solver::new(&reduced.pattern);
+            assert!(reduced.matrix(&eq, &v, alpha, &mut solver.a, &mut pool));
+            solver.factor(&reduced.pattern).unwrap();
+            let right: Vec<f64> = (0..eq.len()).map(|u| if u == 0 { 0.0 } else { 1e-3 * (1.0 + (u % 5) as f64) }).collect();
+            let (mut rhs, mut found) = (vec![0.0; reduced.unknown.len()], vec![0.0; eq.len()]);
+            reduced.reduce(&eq, &right, &mut rhs, &mut pool);
+            solver.solve_unchecked(&mut rhs);
+            reduced.expand(&eq, &mut rhs, &mut found, &mut pool);
+
+            // The whole matrix times that, device by device.
+            let (mut sum, mut size) = (vec![0.0; eq.len()], vec![0.0f64; eq.len()]);
+            let mut add = |row: Unknown, term: f64| {
+                sum[row as usize] += term;
+                size[row as usize] += term.abs();
+            };
+            eq.sys.stamps.iter().for_each(|s| add(s.row, (s.g + alpha * s.c) * found[s.col as usize]));
+            for (b, at) in eq.sys.batches.iter().zip(&eq.places) {
+                let (t, l) = (b.topology(), b.topology().jacobian_layout());
+                for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
+                    for (e, &(r, col)) in t.jacobian.iter().enumerate() {
+                        let k = at.jacobian + l.at(i, e);
+                        add(local[r as usize], (v.slopes.j[k] + alpha * v.slopes.jc[k]) * found[local[col as usize] as usize]);
+                    }
+                }
+            }
+            for u in 1..eq.len() {
+                assert!((sum[u] - right[u]).abs() <= 1e-12 * size[u].max(right[u]), "{n} diodes, unknown {u}: {:e} for {:e}", sum[u], right[u]);
             }
         }
     }

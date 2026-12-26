@@ -145,7 +145,7 @@ fn every_width_is_bit_identical() {
                 );
                 assert_eq!(s.v.to_bits(), g.v.get(i).to_bits());
                 for k in 0..3 {
-                    // Adding a zero can flip the sign of zero, never a value.
+                    // The compiler may give a zero the other sign ("Determinism" in docs/architecture.md).
                     assert_eq!(s.d[k], g.d[k].get(i));
                 }
             }

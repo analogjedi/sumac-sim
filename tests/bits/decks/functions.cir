@@ -1,0 +1,35 @@
+Every function and operator of expressions, over a sweep that crosses the edges of their domains
+Vx x 0 0
+Vy y 0 0
+Bsqrt sqrt 0 v = sqrt(v(x))
+Bexp exp 0 v = exp(v(x))
+Bln ln 0 v = ln(v(x))
+Blog10 log10 0 v = log10(v(x))
+Babs abs 0 v = abs(v(x))
+Bsgn sgn 0 v = sgn(v(x))
+Bsin sin 0 v = sin(v(x))
+Bcos cos 0 v = cos(v(x))
+Btan tan 0 v = tan(v(x))
+Basin asin 0 v = asin(v(x)/3)
+Bacos acos 0 v = acos(v(x)/3)
+Batan atan 0 v = atan(v(x))
+Batan2 atan2 0 v = atan2(v(x), v(y))
+Bsinh sinh 0 v = sinh(v(x))
+Bcosh cosh 0 v = cosh(v(x))
+Btanh tanh 0 v = tanh(v(x))
+Basinh asinh 0 v = asinh(v(x))
+Bacosh acosh 0 v = acosh(v(x))
+Batanh atanh 0 v = atanh(v(x)/4)
+Bfloor floor 0 v = floor(v(x)) + ceil(v(y)) + nint(v(x)*v(y)) + int(v(x) - v(y))
+Bpwr pwr 0 v = pwr(v(x), v(y))
+Bpwrs pwrs 0 v = pwrs(v(x), v(y))
+Bpow pow 0 v = pow(abs(v(x)) + 0.1, v(y)) + v(x)^2 + v(x)**3
+Bsqr sqr 0 v = sqr(v(x)) - uramp(v(y)) + u(v(x)) + u2(v(y))
+Bminmax minmax 0 v = min(v(x), v(y), 1) + max(v(x), v(y)) + limit(v(x), -1, 2)
+Bif if 0 v = v(x) > v(y) ? v(x) : if(v(y) >= 2, 7, v(y)*3)
+Bcompare compare 0 v = eq0(v(x)) + 2*ne0(v(y)) + 4*gt0(v(x)) + 8*lt0(v(y)) + 16*ge0(v(x)) + 32*le0(v(y))
+Blogic logic 0 v = (v(x) < 1 && v(y) != 0) + 2*(v(x) <= -1 || v(y) == 0) + 4*(!v(x)) - v(x)%0.7
+Btable table 0 v = pwl(v(x), -2, 1, 0, 0.3, 1, 4) + table(v(y), -1, 0, 1, 2)
+Bdeep deep 0 v = ln(1 + exp((v(x) - v(y))/0.0258))*log10(2 + cos(v(x)*30))/(1.5 + sin(v(y)*70))
+.dc Vx -4.5 4.5 0.0625 Vy -2 3 1.25
+.end

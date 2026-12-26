@@ -10,16 +10,21 @@
 use crate::card::Card;
 use crate::elements::Builder;
 use crate::expr::{fault, Res};
+use crate::number::show;
 use crate::scope::{Formula, Scope};
 use crate::suggest::did_you_mean;
 use sumac_circuit::{Source, Wave};
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// A source with its numbers not yet evaluated.
 #[derive(Default)]
 pub(crate) struct SourceForm<'d> {
     dc: Option<Rc<Formula<'d>>>,
-    ac: Option<Vec<Rc<Formula<'d>>>>,
+    /// Whether `ac` is there. It may have no value.
+    ac: bool,
+    magnitude: Option<Rc<Formula<'d>>>,
+    phase: Option<Rc<Formula<'d>>>,
     wave: Option<WaveForm<'d>>,
 }
 
@@ -60,7 +65,8 @@ const UNSUPPORTED: &[&str] = &["trnoise", "trrandom", "pat", "lfsr", "file", "po
 /// Step and stop time of the transient analysis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Timing {
-    pub step: f64,
+    /// `None` if the card gives only the stop time.
+    pub step: Option<f64>,
     pub stop: f64,
 }
 
@@ -71,7 +77,11 @@ impl<'d> SourceForm<'d> {
         if let Some(p) = card.pairs.iter().find(|p| UNSUPPORTED.contains(&p.name)) {
             return fault(p.name, format!("'{}' is not supported", p.name));
         }
-        let keyword = |w: &str| matches!(w, "dc" | "ac" | "distof1" | "distof2") || SHAPES.iter().any(|s| s.0 == w);
+        let keyword = |w: &str| {
+            // The longer names may also belong to a parameter, which then is meant.
+            let longer = matches!(w, "acmag" | "acphase") && !b.ctx.knows(w);
+            longer || matches!(w, "dc" | "ac" | "distof1" | "distof2") || SHAPES.iter().any(|s| s.0 == w)
+        };
         let mut words = card.words.split_off(3).into_iter().peekable();
         if words.peek().is_none() && card.pairs.iter().all(|p| p.name == "m") {
             b.scope.warn(card.text, format!("'{}' has no value: 0 is used", card.words[0]));
@@ -83,9 +93,15 @@ impl<'d> SourceForm<'d> {
             let mut values = |most: usize| -> Res<'d, Vec<_>> {
                 let mut list = Vec::new();
                 let mut last = word;
+                let mut open = 0;
                 while list.len() < most {
-                    // The list ends with its bracket, if there is one.
-                    let Some(value) = words.next_if(|w| !keyword(w) && !card.separates(')', last, w)) else { break };
+                    // The list ends with its bracket, if there is one. Pairs may have their own.
+                    let goes_on = |w: &&str| {
+                        let between = card.between(last, w);
+                        open += between.matches('(').count() as i32 - between.matches(')').count() as i32;
+                        !keyword(w) && (open > 0 || !between.contains(')'))
+                    };
+                    let Some(value) = words.next_if(goes_on) else { break };
                     list.push(b.formula(value, word)?);
                     last = value;
                 }
@@ -108,7 +124,7 @@ impl<'d> SourceForm<'d> {
                 continue;
             }
             match word {
-                "dc" | "ac" if out.has(word) => return fault(word, format!("'{}' has two values for '{word}'", card.words[0])),
+                "dc" | "ac" | "acmag" | "acphase" if out.has(word) => return fault(word, format!("'{}' has two values for '{word}'", card.words[0])),
                 "dc" => match values(1)?.pop() {
                     Some(v) => out.dc = Some(v),
                     None => {
@@ -116,7 +132,22 @@ impl<'d> SourceForm<'d> {
                         out.dc = Some(Formula::number(word, 0.0));
                     }
                 },
-                "ac" => out.ac = Some(values(2)?),
+                "ac" => {
+                    let mut list = values(2)?.into_iter();
+                    out.ac = true;
+                    out.magnitude = list.next();
+                    if let Some(phase) = list.next() {
+                        if out.has("acphase") {
+                            return fault(word, format!("'{}' has two values for 'acphase'", card.words[0]));
+                        }
+                        out.phase = Some(phase);
+                    }
+                }
+                "acmag" | "acphase" if keyword(word) => match values(1)?.pop() {
+                    Some(value) if word == "acmag" => out.magnitude = Some(value),
+                    Some(value) => out.phase = Some(value),
+                    None => return fault(word, format!("'{}' has no value after '{word}'", card.words[0])),
+                },
                 "distof1" | "distof2" => {
                     values(2)?;
                     b.scope.warn(word, format!("'{word}' only matters for distortion analysis, which is not supported: ignored"));
@@ -152,8 +183,21 @@ impl<'d> SourceForm<'d> {
                 }
                 ("ac", _) => {
                     extra(1)?;
-                    let phase = pair.more.first().map(|p| b.formula(p, "ac"));
-                    out.ac = Some(std::iter::once(Ok(value)).chain(phase).collect::<Res<'d, _>>()?);
+                    out.magnitude = Some(value);
+                    if let Some(phase) = pair.more.first() {
+                        if out.has("acphase") {
+                            return fault(phase, format!("'{}' has two values for 'acphase'", card.words[0]));
+                        }
+                        out.phase = Some(b.formula(phase, "ac")?);
+                    }
+                }
+                ("acmag", _) => {
+                    extra(0)?;
+                    out.magnitude = Some(value);
+                }
+                ("acphase", _) => {
+                    extra(0)?;
+                    out.phase = Some(value);
                 }
                 ("td", Some(w)) if w.shape == Shape::Pwl => {
                     extra(0)?;
@@ -173,14 +217,35 @@ impl<'d> SourceForm<'d> {
         Ok(out)
     }
 
+    /// Another DC value. The waveform and what `.ac` uses stay.
+    pub fn set_value(&mut self, value: Rc<Formula<'d>>) {
+        self.dc = Some(value);
+    }
+
+    /// Another magnitude for `.ac`. The phase stays.
+    pub fn set_magnitude(&mut self, magnitude: Rc<Formula<'d>>) {
+        self.magnitude = Some(magnitude);
+    }
+
+    /// Another phase for `.ac`. The magnitude stays.
+    pub fn set_phase(&mut self, phase: Rc<Formula<'d>>) {
+        self.phase = Some(phase);
+    }
+
     fn has(&self, name: &str) -> bool {
-        (name == "dc" && self.dc.is_some()) || (name == "ac" && self.ac.is_some())
+        match name {
+            "dc" => self.dc.is_some(),
+            "ac" => self.ac || self.magnitude.is_some(),
+            "acmag" => self.magnitude.is_some(),
+            "acphase" => self.phase.is_some(),
+            _ => false,
+        }
     }
 
     pub fn evaluate(&self, scope: &Scope<'d>, timing: Option<Timing>, line: &'d str) -> Res<'d, Source> {
         let number = |f: &Rc<Formula<'d>>| scope.eval(f);
-        let ac = self.ac.as_ref().map(|list| list.iter().map(number).collect::<Res<'d, Vec<f64>>>()).transpose()?;
-        let part = |k: usize, default: f64| ac.as_ref().map_or(0.0, |v| v.get(k).copied().unwrap_or(default));
+        let magnitude = self.magnitude.as_ref().map(number).transpose()?;
+        let phase = self.phase.as_ref().map(number).transpose()?;
         let dc = self.dc.as_ref().map(number).transpose()?;
         let mut wave = self.wave.as_ref().map(|w| w.evaluate(scope, timing)).transpose()?;
         if let Some(Wave::External { initial }) = &mut wave {
@@ -188,9 +253,9 @@ impl<'d> SourceForm<'d> {
         }
         let source = Source {
             dc,
-            // `ac` alone means a magnitude of 1.
-            ac_mag: part(0, 1.0),
-            ac_phase: part(1, 0.0),
+            // `ac` alone means a magnitude of 1, and so does a phase alone, as in ngspice.
+            ac_mag: magnitude.unwrap_or(if self.ac || phase.is_some() { 1.0 } else { 0.0 }),
+            ac_phase: phase.unwrap_or(0.0),
             wave,
         };
         match source.check() {
@@ -213,31 +278,43 @@ impl<'d> WaveForm<'d> {
                     self.name,
                     format!("this '{}' leaves out times that follow from the .tran card, and there is none: 1 ns and 1 s are used", self.name),
                 );
-                Timing { step: 1e-9, stop: 1.0 }
+                Timing { step: Some(1e-9), stop: 1.0 }
             })
         };
-        let step = || known().step;
+        // Set when something follows from a step that the card does not give.
+        let missing = Cell::new(false);
+        let nothing = || {
+            missing.set(true);
+            1.0
+        };
+        let step = || known().step.unwrap_or_else(nothing);
         let stop = || known().stop;
         let positive = |k: usize| given(k).filter(|x| *x > 0.0);
         let nonzero = |k: usize| given(k).filter(|x| *x != 0.0);
+        let edge = || known().step.or_else(|| self.edge(scope, positive(5), positive(6))).unwrap_or_else(nothing);
+        // A pulse that says nothing about its end lasts longer than the analysis.
+        let endless = v.len() < 5 && or(2, 0.0) >= 0.0;
 
-        Ok(match self.shape {
-            Shape::Pulse => Wave::Pulse {
-                v1: v[0],
-                v2: v[1],
-                delay: or(2, 0.0),
-                rise: positive(3).unwrap_or_else(step),
-                fall: positive(4).unwrap_or_else(step),
-                // ngspice makes a pulse with exactly five values one without a
-                // flat top.
-                width: match given(5) {
-                    Some(w) if w >= 0.0 => w,
-                    None if v.len() == 5 => 0.0,
-                    _ => stop(),
-                },
-                period: positive(6).unwrap_or_else(stop),
-                cycles: positive(7).unwrap_or(0.0),
-            },
+        let wave = match self.shape {
+            Shape::Pulse => {
+                let rise = positive(3).unwrap_or_else(edge);
+                Wave::Pulse {
+                    v1: v[0],
+                    v2: v[1],
+                    delay: or(2, 0.0),
+                    rise,
+                    fall: positive(4).unwrap_or_else(|| if endless { known().step.unwrap_or(rise) } else { edge() }),
+                    // ngspice makes a pulse with exactly five values one without a
+                    // flat top.
+                    width: match given(5) {
+                        Some(w) if w >= 0.0 => w,
+                        None if v.len() == 5 => 0.0,
+                        _ => stop(),
+                    },
+                    period: positive(6).unwrap_or_else(stop),
+                    cycles: positive(7).unwrap_or(0.0),
+                }
+            }
             Shape::Sin => Wave::Sin {
                 offset: v[0],
                 amplitude: v[1],
@@ -247,13 +324,15 @@ impl<'d> WaveForm<'d> {
                 phase: or(5, 0.0),
             },
             Shape::Exp => {
-                let rise_delay = nonzero(2).unwrap_or_else(step);
+                // A delay may well be 0 and is taken as it is stated, unlike in ngspice. But
+                // nothing falls before it has risen: there a second delay of 0 is left out.
+                let rise_delay = given(2).unwrap_or_else(step);
                 Wave::Exp {
                     v1: v[0],
                     v2: v[1],
                     rise_delay,
                     rise_tau: nonzero(3).unwrap_or_else(step),
-                    fall_delay: nonzero(4).unwrap_or_else(|| rise_delay + step()),
+                    fall_delay: given(4).filter(|d| *d != 0.0 || rise_delay <= 0.0).unwrap_or_else(|| rise_delay + step()),
                     fall_tau: nonzero(5).unwrap_or_else(step),
                 }
             }
@@ -280,14 +359,66 @@ impl<'d> WaveForm<'d> {
             },
             // The DC value of the source is not known here.
             Shape::External => Wave::External { initial: 0.0 },
-        })
+        };
+        if missing.get() {
+            let message = format!("this '{}' leaves out times that follow from the step of '.tran', which gives none: write them", self.name);
+            return fault(self.name, message);
+        }
+        Ok(wave)
+    }
+
+    /// The rise or fall time of a pulse of this width and period that does not say it, where
+    /// `.tran` has no step to take it from. Only LTspice writes that card so, and what it takes is
+    /// known: 10 % of the pulse or of the pause, whichever is shorter (LTwiki, "Most frequently
+    /// asked questions for beginners").
+    fn edge(&self, scope: &Scope<'d>, width: Option<f64>, period: Option<f64>) -> Option<f64> {
+        let width = width?;
+        let shorter = period.map_or(width, |p| width.min(p - width));
+        if shorter <= 0.0 {
+            return None;
+        }
+        let edge = 0.1 * shorter;
+        let message = format!(
+            "the rise or fall time of this '{}' is 0 or left out, and '.tran' gives no step to take it from: \
+             {} s are used, a tenth of the pulse or of the pause after it, as in LTspice",
+            self.name,
+            show(edge)
+        );
+        scope.warn(self.name, message);
+        Some(edge)
+    }
+
+    /// Two values at one time are a jump. No source of a circuit has one: it goes from the first to
+    /// the last of them in a thousandth of the time to the next point, or else of that from the one before.
+    fn split_jumps(&self, scope: &Scope<'d>, points: &mut Vec<(f64, f64)>) {
+        let mut k = 1;
+        while k < points.len() {
+            let at = points[k].0;
+            if points[k - 1].0 != at {
+                k += 1;
+                continue;
+            }
+            let after = points[k..].iter().take_while(|p| p.0 == at).count();
+            points.drain(k..k + after - 1);
+            let gap = points.get(k + 1).map(|n| n.0 - at).or_else(|| Some(at - points.get(k.checked_sub(2)?)?.0));
+            let edge = 1e-3 * gap.unwrap_or(0.0);
+            if !(at + edge > at) {
+                // Times that run backwards, or nothing but one time: that is refused.
+                return;
+            }
+            points[k].0 = at + edge;
+            let message = format!("'{}' has more than one value at {} s: it goes from the first to the last in {} s", self.name, show(at), show(edge));
+            scope.warn(self.name, message);
+            k += 1;
+        }
     }
 
     fn piecewise(&self, scope: &Scope<'d>, v: &[f64]) -> Res<'d, Wave> {
         if !v.len().is_multiple_of(2) {
             return fault(self.name, format!("'{}' needs pairs of a time and a value, but has {} numbers", self.name, v.len()));
         }
-        let points: Vec<(f64, f64)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
+        let mut points: Vec<(f64, f64)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
+        self.split_jumps(scope, &mut points);
         let delay = self.delay.as_ref().map_or(Ok(0.0), |f| scope.eval(f))?;
         let mut repeat_from = None;
         if let Some(f) = &self.repeat {

@@ -57,7 +57,8 @@ fn filtered_edge(t: f64, edge: f64, tau: f64) -> f64 {
     (ramp(t) - ramp(t - edge)) / edge
 }
 
-/// Halving the step must divide the error by four.
+/// Halving the step must divide the error by four. The steps of the trapezoidal rule are drawn,
+/// which takes off what the rule leaves out, and their error is divided by eight.
 #[test]
 fn both_methods_are_of_second_order() {
     for method in [Integration::Trapezoidal, Integration::Gear2, Integration::TrBdf2] {
@@ -80,7 +81,8 @@ fn both_methods_are_of_second_order() {
         let errors = [50.0, 100.0, 200.0].map(worst);
         for pair in errors.windows(2) {
             let ratio = pair[0] / pair[1];
-            assert!((3.8..4.2).contains(&ratio), "{method:?}: errors {errors:?}");
+            let right = if method == Integration::Trapezoidal { 7.0..11.0 } else { 3.8..4.2 };
+            assert!(right.contains(&ratio), "{method:?}: errors {errors:?}");
         }
     }
 }
@@ -256,8 +258,7 @@ fn circuits_without_a_solution_name_the_culprit() {
         let e = b.sim().op().map(|x| x.to_vec()).expect_err("this circuit has no solution").to_string();
         assert!(names.iter().any(|n| e.contains(n)), "{e}");
     };
-    // A source across two coils, a node between two capacitors, a current that
-    // has nowhere to go.
+    // A source across two coils, and a current that has nowhere to go.
     explain(
         &|b| {
             let (a, m) = (b.node("a"), b.node("m"));
@@ -265,16 +266,7 @@ fn circuits_without_a_solution_name_the_culprit() {
             b.l(a, m, 1e-6);
             b.l(m, 0, 1e-6);
         },
-        &["v(a)", "v(m)", "i(v", "i(l"],
-    );
-    explain(
-        &|b| {
-            let (a, m) = (b.node("a"), b.node("m"));
-            b.v(a, 0, Source::dc(1.0));
-            b.cap(a, m, 1e-12);
-            b.cap(m, 0, 1e-12);
-        },
-        &["v(m)"],
+        &["l1 and l2"],
     );
     explain(
         &|b| {
@@ -284,6 +276,13 @@ fn circuits_without_a_solution_name_the_culprit() {
         },
         &["v(a)"],
     );
+    // A node between two capacitors has one: no charge has ever reached it.
+    let mut b = Bench::new();
+    let (a, m) = (b.node("a"), b.node("m"));
+    b.v(a, 0, Source::dc(1.0));
+    b.cap(a, m, 1e-12);
+    b.cap(m, 0, 3e-12);
+    assert_eq!(b.sim().op().unwrap()[m as usize], 0.25);
 }
 
 /// A device may have no current exactly where the iteration ends. A sum of currents
@@ -391,8 +390,8 @@ fn a_run_starts_from_the_waveform() {
     assert!(run.error_after(0.0, o, |_| 1.8) < 1e-9);
 }
 
-/// Values read between the ends of a proposed step are nearly as good as those
-/// at the ends.
+/// Values read between the ends of a proposed step are good to the tolerance, too. They
+/// follow the cubic with the slopes at both ends.
 #[test]
 fn values_inside_a_step_are_accurate() {
     let mut b = Bench::new();
@@ -418,7 +417,8 @@ fn values_inside_a_step_are_accurate() {
         ends = ends.max((s.interpolate(o, t1) - exact(t1)).abs());
         s.commit(false);
     }
-    assert!(inside < 3.0 * ends && ends < 0.01, "{ends} V at the ends, {inside} V inside");
+    let tolerance = 1e-3;
+    assert!(ends < 0.1 * tolerance && inside < tolerance, "{ends} V at the ends, {inside} V inside");
 }
 
 /// A tank with a quality factor of a million at and around its resonance, and a

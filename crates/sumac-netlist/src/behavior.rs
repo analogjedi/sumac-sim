@@ -17,6 +17,7 @@ use crate::number::show;
 use crate::scope::{Formula, Scope, Var};
 use sumac_circuit::{Behavior, Device, DeviceId, Kind, Quantity, Source, GROUND};
 use sumac_expr::{BinOp, Expr, Func, Program};
+use sumac_num::real;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -410,6 +411,12 @@ impl<'d> Elaborator<'d> {
         let tc2 = or_card(value(&l.tc2)?, &["tc2", "tc2r"])?.unwrap_or(0.0);
         let tce = or_card(value(&l.tce)?, &["tce"])?;
         let tnom = card(&["tnom", "tref"])?;
+        let heats = card(&["sw_et"])?.is_some_and(|v| v != 0.0);
+        if let Some(m) = l.model.as_ref().filter(|_| heats) {
+            // Where the value is a number, the device refuses such a card.
+            let message = format!("model '{}': 'sw_et' is ignored, as in ngspice: self-heating is not simulated", m.name);
+            self.scope.warn(m.name, message);
+        }
         if let Some(m) = l.model.as_ref().filter(|_| tc1 != 0.0 || tc2 != 0.0 || tce.is_some()) {
             let message = format!("the temperature coefficients of model '{}' count here, although ngspice ignores them", m.name);
             self.scope.warn(m.name, message);
@@ -417,7 +424,7 @@ impl<'d> Elaborator<'d> {
         let t = value(&l.temp)?.unwrap_or(self.scope.temp + value(&l.dtemp)?.unwrap_or(0.0));
         let dt = t - tnom.unwrap_or(self.circuit.options.tnom);
         Ok(match tce {
-            Some(tce) => 1.01f64.powf(tce * dt),
+            Some(tce) => real::pow(1.01, tce * dt),
             None => 1.0 + dt * (tc1 + dt * tc2),
         })
     }

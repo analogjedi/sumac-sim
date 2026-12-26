@@ -1,0 +1,29 @@
+Noise of resistors, diodes, bipolar and field-effect transistors
+.model rm r(rsh=1k kf=2e-19 af=1.1 ef=1.2)
+.model dm d(is=2e-15 rs=11 cjo=0.3p kf=1e-15 af=1.05)
+.model qm npn(is=3e-16 bf=130 vaf=70 rb=90 rc=20 re=1.3 cje=90f cjc=60f tf=8p kf=2e-15 af=1.2)
+.model nm nmos level=54 version=4.5 tnoimod=1 rdsw=180 ef=0.97 lintnoi=3n tnoia=1.7
+.model n3 nmos level=49 version=3.2 capmod=3 xpart=0 mobmod=1 k1=0.52 k2=-0.03 noimod=2 ef=0.9
+Vdd vdd 0 2.2
+Vin in 0 dc 0.78 ac 1
+R1 in b rm l=3u w=1u
+Q1 c b e qm
+R2 vdd c 4.7k
+R3 e 0 100
+C1 e 0 3p
+R4 c g 1k
+M1 d g s 0 nm w=11u l=0.4u
+R5 vdd d 2.7k
+R6 s 0 220
+M2 out d s2 0 n3 w=9u l=0.5u
+R7 vdd out 3.9k
+R8 s2 0 330
+D1 out k dm
+R9 k 0 10k
+C2 out 0 90f
+.noise v(out) Vin dec 6 100 10g
+.noise v(out,d) Vin oct 1 1k 1g
+* No noise and no way from the source to the output: the noise at the input is 0 / 0
+E1 quiet 0 vdd 0 2
+.noise v(quiet) Vin dec 1 1 100
+.end

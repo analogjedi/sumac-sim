@@ -68,8 +68,8 @@ b = re.sub(r"    let by_gate = .*\n", "", b)
 use = """use crate::batch::{Nodes, Shape, MAX_LOCAL};
 use crate::setup::{Channel, Edges};
 use crate::values_equations::{
-    self as equations, charges, external_conductance, gate_induced_leakage, junction_charge, junction_current,
-    overlap_charge, poly_depletion, Bias, Charges, Core, Gdb, Real,
+    self as equations, breakdown_current, charges, external_conductance, gate_induced_leakage, junction_charge,
+    junction_current, overlap_charge, poly_depletion, Bias, Charges, Core, Gdb, Real,
 };
 use sumac_num::{Dual, Lane, MaskOps};
 

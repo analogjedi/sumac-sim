@@ -63,6 +63,46 @@ fn junctions_without_capacitance_need_no_sensible_potential() {
     }
 }
 
+/// The heat takes the potential of the substrate junction of GF180's npn transistors below
+/// zero, and a Schottky diode's as well. The currents have nothing to do with it, and the
+/// capacitance goes on as at the lowest potential that BSIM allows, 0.01 V.
+#[test]
+fn a_built_in_potential_is_held_above_zero() {
+    let deck = "t\n.model q npn cjs=1e-13 vjs=0.35175 mjs=0.14716 tref=25\nq1 c b 0 0 q\nq2 e b 0 0 q\n.control\n";
+    let bare = deck.replace("cjs=1e-13 ", "");
+    let held = |sys: &System| sys.warnings.clone();
+    let substrate = |t: f64| {
+        let (sys, without) = (system(deck, t), system(&bare, t));
+        let bias = [("c", 3.0), ("e", 3.0), ("b", 0.4)];
+        let (s, w) = (at(&sys, &bias), at(&without, &bias));
+        assert_eq!(s.f, w.f, "the currents at {t}");
+        let c = unknown(&sys, "c") as usize;
+        (s.c[c][c], held(&sys))
+    };
+    // The potential passes 0.01 V at 133.13 Celsius. Nothing jumps there, or later.
+    let mut last = substrate(133.0).0;
+    for t in [133.1, 133.2, 133.3, 134.0, 136.0, 137.0, 140.0, 150.0, 160.0, 175.0] {
+        let (c, warnings) = substrate(t);
+        assert!((c / last - 1.0).abs() < 0.02, "from {last:e} to {c:e} at {t}");
+        assert_eq!(warnings.len(), (t > 133.15) as usize, "{t}: {warnings:?}");
+        last = c;
+    }
+    assert_eq!(
+        substrate(150.0).1,
+        ["model 'q': the built-in potential vjs = 0.35175 V becomes -0.0445 V at 150.00 Celsius: the junction's \
+          capacitance is computed with 0.01 V instead"]
+    );
+    let diode = |vj: &str, t: f64| {
+        let sys = system(&format!("t\n.model d d cjo=1e-12 {vj}\nd1 a 0 d\nd2 a 0 d\n.control\n"), t);
+        let a = unknown(&sys, "a") as usize;
+        (at(&sys, &[("a", -5.0)]).c[a][a], held(&sys))
+    };
+    let (c, warnings) = diode("vj=0.3 tlevc=1 tpb=2e-3", 175.0);
+    assert_close(c, 2e-12 * 501f64.powf(-0.5), 1e-12, 0.0, "two diodes at 5 V, grading 0.5");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(diode("vj=0.3", 100.0).1, [""; 0]);
+}
+
 /// The first voltages of a time step are a prediction. They must not throw a
 /// switch, and whatever a solution then does to it has to be verified by
 /// another iteration. Inside the band a thrown switch stays thrown, or a switch

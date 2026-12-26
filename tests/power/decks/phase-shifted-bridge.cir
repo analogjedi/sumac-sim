@@ -1,0 +1,39 @@
+Phase-shifted full bridge 380 V to 24 V at 100 kHz: the leakage recharges the legs without loss
+vbus bus 0 380
+vg1 g1 0 pulse(0 10 200n 30n 30n 4.74u 10u)
+vg2 g2 0 pulse(0 10 5.2u 30n 30n 4.74u 10u)
+vg3 g3 0 pulse(0 10 6.7u 30n 30n 4.74u 10u)
+vg4 g4 0 pulse(0 10 1.7u 30n 30n 4.74u 10u)
+s1 bus a g1 0 fet
+s2 a 0 g2 0 fet
+s3 bus b g3 0 fet
+s4 b 0 g4 0 fet
+.model fet sw(vt=5 vh=1 ron=0.2 roff=100meg)
+d1 a bus body
+d2 0 a body
+d3 b bus body
+d4 0 b body
+.model body d(is=1e-11 n=1.4 rs=50m cjo=300p vj=0.7 m=0.4 tt=100n)
+c1 a 0 300p
+c2 b 0 300p
+lr a p 20u
+lp p b 2m
+l1 s1 sg 20u
+l2 sg s2 20u
+kp1 lp l1 0.999
+kp2 lp l2 0.999
+k12 l1 l2 0.999
+d5 s1 x fast
+d6 s2 x fast
+.model fast d(is=1e-9 n=1.3 rs=8m cjo=250p tt=20n)
+rs1 s1 c1s 22
+cs1 c1s sg 1n
+rs2 s2 c2s 22
+cs2 c2s sg 1n
+lo x out 12u ic=9
+cout out esr 470u ic=23
+resr esr sg 10m
+rload out sg 2.4
+rg sg 0 1meg
+.tran 100n 400u uic
+.end

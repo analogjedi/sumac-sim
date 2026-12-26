@@ -4,12 +4,14 @@
 
 //! Watching and stopping a run, and keeping its files from destroying its input.
 
+use crate::outcome::Line;
 use crate::Error;
 use sumac_engine::Cancel;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// How far a run has come.
+/// How far a run has come. While a deck is swept these are the steps of the sweep that have ended:
+/// `reached` of `end`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Progress {
     /// Position of the analysis in the circuit's list.
@@ -24,6 +26,7 @@ pub struct Progress {
 }
 
 type Callback<'a> = dyn FnMut(&Progress) + 'a;
+type Listener<'a> = dyn FnMut(&Line) + 'a;
 
 /// What the caller of a run wants to know, and how to stop it.
 #[derive(Default)]
@@ -31,6 +34,8 @@ pub struct Control<'a> {
     cancel: Cancel,
     progress: Option<(&'a mut Callback<'a>, Duration)>,
     last: Option<Instant>,
+    /// Gets what a `.control` block prints.
+    pub(crate) line: Option<&'a mut Listener<'a>>,
 }
 
 impl<'a> Control<'a> {
@@ -42,6 +47,12 @@ impl<'a> Control<'a> {
     /// thread of the run, which waits for it.
     pub fn on_progress(mut self, interval: Duration, each: &'a mut Callback<'a>) -> Control<'a> {
         self.progress = Some((each, interval));
+        self
+    }
+    /// Call `each` with every line that a `.control` block prints, as it comes. All of them are
+    /// in [`crate::Step::output`] as well.
+    pub fn on_line(mut self, each: &'a mut Listener<'a>) -> Control<'a> {
+        self.line = Some(each);
         self
     }
     pub(crate) fn cancel(&self) -> &Cancel {

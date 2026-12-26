@@ -86,6 +86,12 @@ Icarus (`host/tests/adapters.rs`), with these exceptions:
 * A Python model runs in the Python for which it was built. If another version is in
   the process already, it is refused.
 * Nothing here can save and restore its state.
+* Sumac computes the same bits on every platform ("Determinism" in
+  `docs/architecture.md`), and a model does so as long as it only adds,
+  multiplies, divides and takes square roots: `build.py` forbids the compiler of a
+  Verilator model to fuse a product and a sum, which it would do on arm64 and not
+  on x86-64. What a model takes from the mathematics of its system, `$sin` or
+  `math.exp`, has other last bits elsewhere.
 
 ## SystemC
 

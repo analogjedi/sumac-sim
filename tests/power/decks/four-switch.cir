@@ -1,0 +1,23 @@
+Four-switch buck-boost 12 V to 12 V at 400 kHz, both legs switching, with body diodes
+vin in 0 12
+vga ga 0 pulse(0 5 20n 5n 5n 1450n 2.5u)
+vgb gb 0 pulse(5 0 0 5n 5n 1490n 2.5u)
+vgc gc 0 pulse(0 5 820n 5n 5n 800n 2.5u)
+vgd gd 0 pulse(5 0 800n 5n 5n 840n 2.5u)
+sa in s1 ga 0 fet
+sb s1 0 gb 0 fet
+sc s2 0 gc 0 fet
+sd out s2 gd 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=10m roff=10meg)
+da s1 in body
+db 0 s1 body
+dc 0 s2 body
+dd s2 out body
+.model body d(is=1e-11 n=1.1 rs=8m cjo=500p vj=0.7 m=0.4 tt=15n)
+l1 s1 a 4.7u ic=2.5
+rdcr a s2 8m
+cout out esr 100u ic=10
+resr esr 0 4m
+rload out 0 6
+.tran 12.5n 250u uic
+.end

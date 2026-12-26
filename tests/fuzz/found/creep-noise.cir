@@ -1,0 +1,28 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* fuzz seed 21682 (steer,caploop,microstep), by hand from the run at reltol/100 of R1
+* R0 (run) is violated: no end: within 512 MB of record at reltol 1e-06 and print step 1e-10
+* or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
+* A supply with a capacitor across it, and beside them, joined by nothing but ground, a switch that closes at 10.005 ns into
+* 30 aF and 10 kOhm.  Right, by formula: i(v1) = 0 all the time, and v(n3) = 5 V * 10000 / 10001 = 4.9995 V as soon as a few
+* times 3e-17 s are over.  The program goes on in steps of some 1e-20 s for ever.  The last digit of 6 V is 8.9e-16 V, which on
+* 200 nF is 1.8e-22 C, and over such a step 3 mA in i(v1), and the error test takes that for an error of the supply's current.
+* Commit 4da1fd6 passes with V1 = 0, with method=trap, and at reltol 3e-6.  The experiment with the rules for the acceptance of
+* a point, as amended, has no end at 1e-5 either.  The one with the rules for the record passes, as its rule B4 allows for this
+* rounding (but see creep-meter.cir).
+*! seed=1
+*! reltol=1e-06
+*! relation=R0
+V1 n1 0 6
+C1 n1 0 2e-07
+V2 n2 0 5
+S1 n2 n3 n4 0 SW1
+C2 n3 0 3e-17
+V3 n4 0 pwl(0 0 1e-08 0 1.001e-08 5)
+R1 n3 0 10000
+.model SW1 sw(vt=2.5 vh=0 ron=1 roff=1e+09)
+.options method=gear
+.tran 1e-10 2e-08
+.save v(n1) v(n2) v(n3) v(n4) i(v1) i(v2) i(v3)
+.end

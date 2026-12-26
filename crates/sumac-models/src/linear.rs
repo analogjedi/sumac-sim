@@ -10,6 +10,7 @@ use crate::card::{multiplier, temperature, Card, Cards, Names};
 use crate::{branch_current, error, only};
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
 use sumac_device::{BuildError, DeviceBuilder, LinearNoise, SourceStamp, Stamp, System, Unknown};
+use sumac_num::real;
 
 /// Builds R, C, L, K, V, I, E, F, G and H elements.
 pub struct Linear;
@@ -34,7 +35,7 @@ impl DeviceBuilder for Linear {
                 _ => other(circuit, id, sys)?,
             }
         }
-        Ok(())
+        crate::coupling::check(circuit, devs)
     }
 }
 
@@ -152,12 +153,12 @@ pub(crate) fn resistor_noise(
     let (kf, af) = (model("kf").unwrap_or(0.0), model("af").unwrap_or(1.0));
     let power = |name: &str| model(name).unwrap_or(1.0);
     let (length, width, drawn) = resistor_size(d, card);
-    let area = if drawn { length.powf(power("lf")) * width.powf(power("wf")) } else { 1.0 };
+    let area = if drawn { real::pow(length, power("lf")) * real::pow(width, power("wf")) } else { 1.0 };
     Ok(Some(ResistorNoise {
         four_kt: 4.0 * K * temperature(c, d)?,
         // Of `m` resistors, each with its share of the current. Without a coefficient the
         // size does not count, and it may be 0.
-        flicker: if kf == 0.0 { 0.0 } else { kf * m.powf(1.0 - af) / area },
+        flicker: if kf == 0.0 { 0.0 } else { kf * real::pow(m, 1.0 - af) / area },
         current_exponent: af,
         exponent: power("ef"),
     }))
@@ -199,7 +200,7 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
     let factor = match d.params.get("tce").or(model("tce")) {
         Some(tce) => {
             let dt = temperature(c, d)? - (model("tnom").unwrap_or(c.options.tnom) + CELSIUS);
-            1.01f64.powf(tce * dt)
+            real::pow(1.01, tce * dt)
         }
         None => temperature_factor(c, d, card)?,
     };

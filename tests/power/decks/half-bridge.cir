@@ -1,0 +1,32 @@
+Half bridge 380 V to 12 V at 100 kHz with split capacitors and a centre-tapped secondary
+vbus bus 0 380
+ca bus mid 1u ic=190
+cb mid 0 1u ic=190
+rba bus mid 220k
+rbb mid 0 220k
+vga ga 0 pulse(0 10 0 30n 30n 3.4u 10u)
+vgb gb 0 pulse(0 10 5u 30n 30n 3.4u 10u)
+sa bus sw ga 0 fet
+sb sw 0 gb 0 fet
+.model fet sw(vt=5 vh=1 ron=0.35 roff=100meg)
+da sw bus body
+db 0 sw body
+.model body d(is=1e-11 n=1.4 rs=50m cjo=150p vj=0.7 m=0.4 tt=100n)
+rsn sw sn 47
+csn sn 0 470p
+lp sw mid 3m
+l1 s1 sg 31u
+l2 sg s2 31u
+kp1 lp l1 0.996
+kp2 lp l2 0.996
+k12 l1 l2 0.998
+d1 s1 x fast
+d2 s2 x fast
+.model fast d(is=1e-9 n=1.3 rs=8m cjo=300p tt=20n)
+lo x out 15u ic=8
+cout out esr 470u ic=11
+resr esr sg 10m
+rload out sg 1.2
+rg sg 0 1meg
+.tran 100n 500u uic
+.end

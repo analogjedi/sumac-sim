@@ -1,0 +1,28 @@
+Buck 12 V to 3.3 V with the inductance of its traces, a snubber and a ceramic input capacitor
+* The power loop has 5 nH in the drain and 5 nH in the source of the low side, and rings at 50 MHz.
+vsup sup 0 12
+lsup sup in 220n ic=1
+rsup sup in 50
+cin in cx 10u ic=12
+resrin cx cy 3m
+lesl cy 0 0.6n
+ld in d 5n
+vgh gh 0 pulse(0 5 30n 5n 5n 560n 2u)
+vgl gl 0 pulse(5 0 0 5n 5n 610n 2u)
+s1 d sw gh 0 fet
+db1 sw d body
+s2 sw s gl 0 fet
+db2 s sw body
+ls s 0 5n
+.model fet sw(vt=2.5 vh=0.5 ron=15m roff=10meg)
+.model body d(is=1e-11 n=1.1 rs=8m cjo=700p vj=0.7 m=0.4 tt=12n)
+rsn sw sn 2.2
+csn sn 0 1.5n
+l1 sw a 2.2u ic=1.8
+rdcr a out 6m
+cout out co 100u ic=3.3
+resr co cp 3m
+lco cp 0 1n
+rload out 0 1.1
+.tran 10n 60u uic
+.end

@@ -16,4 +16,5 @@ sumac-device = { path = "../sumac-device" }
 sumac-engine = { path = "../sumac-engine" }
 
 [dev-dependencies]
+sumac-expr = { path = "../sumac-expr" }
 sumac-models = { path = "../sumac-models" }

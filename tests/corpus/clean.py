@@ -53,6 +53,8 @@ def logical_lines(text):
 
 
 class Deck:
+    """A testbench for the SkyWater 130 kit.  What another kit does otherwise is in a class below."""
+
     def __init__(self, design_root, kit, includes=None, substitute=None, cells=None):
         self.root = Path(design_root).resolve()
         self.kit = Path(kit)              # .../sky130A
@@ -274,6 +276,49 @@ class Deck:
             card = f'.lib "{self.kit}/libs.tech/{flavour}/sky130.lib.spice" {section}'
             if card not in self.cards:
                 self.cards.append(card)
+            return
+        own = self._find(name, from_path)
+        if not own:
+            raise Refused(f"library not found: {name}")
+        self.read(own, title=False, section=section)
+
+
+class Gf180(Deck):
+    """A testbench for GF180MCU; `kit` is the folder with the foundry's model files.  A netlist names these files as
+    they are published or as open_pdks installed them until 2025, below any folder or none, and some designs carry a
+    copy of their own.  The base name says which file of the local kit is meant."""
+
+    MODEL = re.compile(r"(?i)(design|sm141064|sm141064_mim|smbb000149)\.(spice|ngspice)")
+    SECTIONS = ("typical", "res_typical", "bjt_typical", "diode_typical", "moscap_typical", "mimcap_typical")
+
+    def models(self):
+        """The cards by which a testbench's own runner takes the kit in, where the netlist does not."""
+        self._include("design.spice", self.root)
+        for section in self.SECTIONS:
+            self._library("sm141064.spice", section, self.root)
+
+    def _of_kit(self, name):
+        m = self.MODEL.fullmatch(re.split(r"[\\/]", name)[-1])
+        return self.kit / f"{m.group(1).lower()}.spice" if m else None
+
+    def _once(self, card):
+        if card not in self.cards:
+            self.cards.append(card)
+
+    def _include(self, name, from_path):
+        kit = self._of_kit(name)
+        if kit:
+            self._once(f'.include "{kit}"')
+            return
+        own = self._find(name, from_path)
+        if not own:
+            raise Refused(f"include not found: {name}")
+        self.read(own, title=False)
+
+    def _library(self, name, section, from_path):
+        kit = self._of_kit(name)
+        if kit:
+            self._once(f'.lib "{kit}" {section}')
             return
         own = self._find(name, from_path)
         if not own:

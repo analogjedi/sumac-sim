@@ -1,0 +1,25 @@
+* This Source Code Form is subject to the terms of the Mozilla Public
+* License, v. 2.0. If a copy of the MPL was not distributed with this
+* file, You can obtain one at https://mozilla.org/MPL/2.0/.
+* A switch opens on a coil whose current has no other way
+* R9 (flux balances) is violated: flux of l1 from 1.608e-07 s to 1.83012e-07 s: 776 tolerances
+* The limit is 20 tolerances.
+* or: tests/fuzz/fuzz.py replay DECK --exe sumac --relation R9
+* Found by R1 on seed 11445, and then made small by hand.  The coil carries 0.31 A forwards at 100 ns and 11.2 mA backwards when
+* the switch opens at 183.01 ns.  Right, by formula: the current falls to (8.9 V - 20 V) / 710 MOhm = -16 nA with a time
+* constant of 2.8 uH / 710 MOhm = 4 fs, v(n2) goes to 20 V, and the diode never conducts.  The engine at reltol 1e-3 has +13.7 mA
+* and v(n2) = -0.005 V in the row 1.5 ps after the spike: a current of the other sign, which the diode then carries for 1.9 ns.
+*! seed=1
+*! reltol=0.001
+*! relation=R9
+V1 n1 0 pwl(0 0 1e-9 8.9)
+V2 n4 0 pulse(5 0 1.83e-07 2e-11 2e-11 1 2)
+S1 n1 n2 n4 0 SW1
+D1 0 n2 DI1
+L1 n2 n3 2.8e-06
+V3 n3 0 pwl(0 0 1e-07 0 1.01e-07 20)
+.model SW1 sw(vt=2.5 vh=0 ron=0.19 roff=7.1e+08)
+.model DI1 D(is=9.9e-11 n=0.01)
+.tran 5.2e-10 2.2e-07
+.save v(n1) v(n4) v(n2) v(n3) i(v1) i(v2) i(l1) i(v3)
+.end

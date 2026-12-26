@@ -1,0 +1,58 @@
+Transistors by their layout: diffusions and their contacts, junctions that break down, noise from the charge of the channel
+.model n0 nmos level=54 version=4.5 tnoimod=0 ntnoi=0.9 diomod=2 toxe=4e-9 vth0=0.45 k1=0.5 k2=-0.01 u0=0.03 rdsw=180 rsh=40 dmcg=0.2u dmci=0.1u dmdg=0.15u
++ dmcgt=0.01u bvs=4 bvd=5 xjbvs=1.2 xjbvd=0.9 ijthsrev=0.05 ijthdrev=0.02 jss=1e-3 jsws=1e-10 cjs=1m cjsws=0.1n cjswgs=0.2n rgatemod=3 rshg=6 lintnoi=2n
+.model n1 nmos level=54 version=4.6 tnoimod=0 diomod=0 toxe=3.2e-9 vth0=0.4 k1=0.45 k2=-0.01 rdsmod=1 rdw=110 rsw=120 rsh=30 dmcg=0.15u dmci=0.1u dmdg=0.1u
++ bvs=6 xjbvs=1.1 jss=1e-3 cjs=1m cjsws=0.1n
+.model n2 nmos level=54 version=4.5 tnoimod=1 geomod=3 rgeomod=1 toxe=4e-9 vth0=0.45 k1=0.5 k2=-0.01 rsh=50 dmcg=0.2u dmci=0.1u dmdg=0.15u jtss=1e-7 jtsswgs=1e-11
+.model p0 pmos level=54 version=4.5 tnoimod=0 toxe=4e-9 vth0=-0.45 k1=0.5 k2=0.01 u0=0.01 rsh=60 dmcg=0.2u dmci=0.1u dmdg=0.15u
+.model rq r(rsh=200 kf=1e-19 noise=0)
+.model rs r(rsh=200 kf=1e-19 noisy=1)
+* Shallow potentials that the heat takes to zero, which are held above it
+.model dv d(is=1e-9 cjo=1p vj=0.35 cjp=0.3p php=0.3)
+.model qv npn(is=1e-16 bf=80 cjs=60f vjs=0.35 cje=30f cjc=20f)
+Vdd vdd 0 2.2
+Vg g 0 dc 0.9 ac 1
+Vb b 0 -0.2
+* Another name at its end
+.subckt cell g d
+M1 d g 0 b n0 w=2u l=0.3u geomod=1 rgeomod=1
+M2 d g 0 b n0 w=2u l=0.3u geomod=2 rgeomod=2
+M3 d g 0 b n1 w=2u l=0.3u geomod=3 rgeomod=3
+M4 d g 0 b n1 w=6u l=0.3u nf=3 geomod=4 rgeomod=5
+.global b
+.ends sell
+X1 g d1 cell
+R1 vdd d1 400
+M5 d2 g 0 b n0 w=2u l=0.3u geomod=5 rgeomod=6
+M6 d2 g 0 b n0 w=2u l=0.3u geomod=6 rgeomod=7
+M7 d2 g 0 b n0 w=2u l=0.3u geomod=7 rgeomod=8 xgw=0.3u ngcon=2
+R2 vdd d2 600
+M8 d3 g 0 b n1 w=2u l=0.3u geomod=8 rgeomod=4
+M9 d3 g 0 b n0 w=8u l=0.3u nf=4 geomod=9 rgeomod=4 min=1
+M10 d3 g 0 b n0 w=8u l=0.3u nf=4 geomod=10 rgeomod=4
+M11 d3 g 0 b n2 w=4u l=0.3u nf=2 min=1
+R3 vdd d3 300 rs l=3u w=1u
+M12 d4 g vdd vdd p0 w=8u l=0.3u nf=2 geomod=0 rgeomod=1
+R4 d4 0 rq l=30u w=1u
+R5 d3 d4 r={2k*(1+0.01*v(d3)*v(d4))} noise=0
+* In breakdown
+M13 0 0 low low n0 w=2u l=0.3u ad=1p as=1p pd=3u ps=3u
+M14 0 0 lo lo n1 w=2u l=0.3u ad=1p as=1p pd=3u ps=3u
+V2 far 0 dc 0
+R6 far low 1k
+R7 far lo 2k
+D1 0 k dv area=2 pj=3 dtemp=130
+R8 k g 100k
+Q1 vdd g e lo2 qv dtemp=130
+R9 e 0 10k
+R10 lo2 b 1k
+.save v(d1) v(d2) v(d3) v(d4) v(low) v(lo) v(k) v(e) i(vdd) i(vb) @m5[cbd] @m9[cbd]
+.op
+.dc V2 0 9 1.5
+.dc temp -40 160 40
+.ac dec 3 1meg 10g
+.noise v(d1) Vg dec 2 1k 10g
+.noise v(d2) Vg dec 2 1k 10g
+.noise v(d3,d4) Vg dec 2 1k 10g
+.tran 20p 1n
+.end

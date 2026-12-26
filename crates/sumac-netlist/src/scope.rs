@@ -17,6 +17,7 @@
 //! Everything here is lazy. A parameter is read and evaluated when something
 //! needs it, so mistakes in the parts of a kit that are not used do no harm.
 
+use crate::alter::Changes;
 use crate::deck::{Block, Function, Index, Param, Subckt};
 use crate::expr::{self, brief, fault, Atom, Fault, Parsed, Res};
 use crate::functions::{built_in, Meaning, FUNCTIONS};
@@ -91,11 +92,19 @@ impl<'d> Context<'d> {
         let blocks = self.blocks.iter().zip(&self.offsets).rev();
         blocks.into_iter().find_map(|(b, offset)| b.param_index.get(name).map(|k| offset + k))
     }
+    /// The name of a parameter where it is defined.
+    pub fn param_name(&self, name: &str, index: &'d Index) -> Option<&'d str> {
+        self.slot(name).map(|slot| index.text(self.param(slot).name))
+    }
     fn param(&self, slot: u32) -> &'d Param {
         let k = self.offsets.partition_point(|&o| o <= slot) - 1;
         // Blocks without parameters share their offset with the next one; the
         // last of them is the one that holds the slot.
         &self.blocks[k].params[(slot - self.offsets[k]) as usize]
+    }
+    /// Whether an expression in this subcircuit may name this parameter.
+    pub fn knows(&self, name: &str) -> bool {
+        self.find_param(name, None).is_some()
     }
     /// The parameter an expression in this subcircuit means by `name`.
     fn find_param(&self, name: &str, skip: Option<u32>) -> Option<(usize, u32)> {
@@ -120,7 +129,7 @@ impl<'d> Context<'d> {
     pub fn find_subckt(&self, name: &str) -> Option<u32> {
         self.visible().find_map(|(_, b)| b.subckts.get(name).copied())
     }
-    fn find_function(&self, name: &str) -> Option<&'d Function> {
+    pub fn find_function(&self, name: &str) -> Option<&'d Function> {
         self.visible().find_map(|(_, b)| b.functions.get(name))
     }
     /// All parameter names an expression here may use.
@@ -293,6 +302,8 @@ impl<'d> From<Box<Fault<'d>>> for Stop<'d> {
 /// Everything needed to evaluate expressions.
 pub(crate) struct Scope<'d> {
     pub index: &'d Index,
+    /// Values that take the place of those in the deck.
+    pub changes: Changes<'d>,
     /// The chain of instances being expanded, starting at the top level.
     pub frames: Vec<Frame<'d>>,
     /// Circuit temperature, Celsius.
@@ -310,9 +321,10 @@ pub(crate) struct Scope<'d> {
 }
 
 impl<'d> Scope<'d> {
-    pub fn new(index: &'d Index) -> Self {
+    pub fn new(index: &'d Index, changes: Changes<'d>) -> Self {
         Scope {
             index,
+            changes,
             frames: Vec::new(),
             temp: 27.0,
             seed: 1,

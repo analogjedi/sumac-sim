@@ -8,9 +8,10 @@
 
 Extracts SKY130 model cards, writes small self-contained decks that load in
 milliseconds, runs ngspice with very tight tolerances, and stores what it found
-in `sky130.txt` / `sky130.f64`, `options.txt` / `options.f64` and
-`version46.txt` / `version46.f64` next to this script. The `.txt` files describe the transistors and the columns; the `.f64`
-files hold the numbers as little-endian doubles, so nothing is lost to rounding.
+in `sky130.txt` / `sky130.f64`, `options.txt` / `options.f64`, `version46.txt` /
+`version46.f64` and `selectors.txt` / `selectors.f64` next to this script. The `.txt`
+files describe the transistors and the columns; the `.f64` files hold the numbers as
+little-endian doubles, so nothing is lost to rounding.
 
 `limiting.txt` / `limiting.f64` take an ngspice built with `log-limiting.patch`:
 
@@ -257,6 +258,52 @@ VERSION_46_CARDS = [
       "jtweff": 2e-6, "xtss": 0.1, "vtss": 6, "vtsswgs": 4}, {}),
     ("noise_46", "np", {"rnoia": 0.7, "rnoib": 0.9, "tnoib": 9, "rsh": 40}, {"nrd": 1, "nrs": 2, "l": 0.3e-6}),
 ]
+
+
+# The values of `diomod`, `tnoimod`, `geomod` and `rgeomod` that no SKY130 card uses. The
+# breakdown lies where the bias points reach it, and that of `diomod = 0`, which nothing
+# limits, just within.
+BREAKDOWN = {"jss": 1e-5, "jsws": 1e-11, "njs": 1.05, "njd": 1.1, "xjbvs": 0.7, "xjbvd": 3}
+SELECTOR_CARDS = [
+    ("limited", "np", dict(BREAKDOWN, diomod=2, bvs=1.4, bvd=1.1, ijthsfwd=1e-3, ijthsrev=1e-4, ijthdrev=2e-3), {}),
+    ("limited_defaults", "n", {"diomod": 2, "bvs": 2.2}, {"nf": 2}),
+    ("limited_early", "n", dict(BREAKDOWN, diomod=2, bvs=0.3, bvd=0.6), {}),
+    ("limited_resistive", "n", dict(BREAKDOWN, diomod=2, bvs=1.4, rbodymod=1, rgatemod=3, rdsmod=1), {"nf": 2}),
+    ("resistanceless", "np", dict(BREAKDOWN, diomod=0, bvs=4.2, bvd=4.1), {}),
+    ("resistanceless_whole", "n", {"diomod": 0, "xjbvs": 0}, {}),
+    ("charge_noise", "np", {"tnoimod": 0, "ntnoi": 1.4}, {}),
+    ("charge_noise_short", "np", {"tnoimod": 0, "rsh": 12, "xpart": 1, "k1": 0.6, "keta": -0.1, "clc": 3e-7},
+     {"l": 0.3e-6, "nf": 2, "nrd": 2, "nrs": 1}),
+    ("charge_noise_no_rds", "n", {"tnoimod": 0, "rdsw": 0}, {"nf": 3}),
+    ("charge_noise_outside", "np", {"tnoimod": 0, "rdsmod": 1, "rdw": 150, "rsw": 90, "rsh": 8},
+     {"nrd": 1.5, "nrs": 2, "nf": 2}),
+    ("charge_noise_everything", "n", {"tnoimod": 0, "rdsmod": 1, "rgatemod": 3, "rbodymod": 1}, {"nf": 2}),
+]
+LAYOUT = {
+    "dmcg": 0.2e-6, "dmci": 0.15e-6, "dmdg": 0.11e-6, "dmcgt": 0.02e-6, "dwj": 1e-8, "rsh": 30, "jsws": 1e-11,
+    "cjswgs": 1e-10, "tnoimod": 0, "rdsw": 0,
+}
+
+
+def layouts():
+    """Every `geomod` with odd and even numbers of fingers, and with `min`. A resistance goes
+    with it, but not where ngspice counts other ends for the resistance than for the area: a
+    merged end at a node that has none, or none where there are two, and two ends for the one
+    of a single finger with `geomod` 9 and 10."""
+    cards = [("ends", "n", LAYOUT, {"geomod": 0, "rgeomod": 1})]
+    for geomod in range(1, 11):
+        for nf, few in ((1, 0), (2, 0), (2, 1), (3, 0), (4, geomod % 2)):
+            merged = {4: (), 5: (1,), 6: (), 7: (0,), 8: ()}.get(geomod, (0, 1))
+            contacts = 1 if (nf % 2 and (nf > 1 or geomod < 9)) or (nf % 2 == 0 and few in merged) else 0
+            instance = {"geomod": geomod, "rgeomod": contacts, "nf": nf, "min": few}
+            if geomod == 3:
+                instance["nrs"] = 0.5  # counts before the drawing
+            cards.append(("ends", "n", LAYOUT, instance))
+    cards.append(("ends_on_card", "p", dict(LAYOUT, geomod=1, rgeomod=1), {"nf": 2}))
+    cards.append(("contacts_on_line", "n", {"tnoimod": 0, "rgatemod": 3, "rshg": 5}, {"xgw": 0.2e-6, "ngcon": 2}))
+    # Without a length a merged end does not count.
+    cards.append(("ends_without_dmdg", "n", dict(LAYOUT, dmdg=0, rsh=3000), {"geomod": 4, "rgeomod": 1, "nf": 3}))
+    return cards
 
 
 def option_transistors(cards=OPTION_CARDS, basic=BASIC):
@@ -539,13 +586,15 @@ def main():
     parser.add_argument("--ngspice")
     parser.add_argument("--logging-ngspice")
     parser.add_argument("--library", required=True)
-    parser.add_argument("--tables", default="sky130,options,version46", help="which ones to make with --ngspice")
+    tables = "sky130,options,version46,selectors"
+    parser.add_argument("--tables", default=tables, help="which ones to make with --ngspice")
     parser.add_argument("--output", default=HERE, help="directory for the tables")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as where:
         if args.ngspice:
             for name in args.tables.split(","):
-                {"sky130": sky130, "options": options, "version46": version_46}[name](args, where)
+                kinds = {"sky130": sky130, "options": options, "version46": version_46, "selectors": selectors}
+                kinds[name](args, where)
         if args.logging_ngspice:
             limiting(args, where)
 
@@ -620,6 +669,37 @@ def version_46(args, where):
         points = [tuple(sign * x for x in p) for p in [(v, 0.6 * v, 0, 0), (0.1 * v, v, 0, 0), (0.2 * v, v, 0.8 * v, 0)]]
         names, rows = noise_table(args.ngspice, t, points, 27, 2e3, (1.0, 1e9), where)
         out.table("noise", t, 27, names, rows)
+    out.close()
+
+
+def selectors(args, where):
+    """Breakdown, layout and noise from the charge, for both versions."""
+    notice = "# Reference results from ngspice for selectors that the SKY130 cards do not use.\n"
+    out = Writer(os.path.join(args.output, "selectors"), notice + "# Made by generate.py; do not edit by hand.")
+    for version, quantities in ((4.5, INTERNALS), (4.62, WITHOUT_CHARGES)):
+        basic = dict(BASIC, version=version)
+        junctions = option_transistors(SELECTOR_CARDS, basic)
+        drawn = option_transistors(layouts(), basic)
+        for t in junctions + drawn:
+            if version != 4.5:
+                t["card"] += "_46"
+            elif t["group"] == "charge_noise_short":
+                # In the noise of version 4.5 ngspice takes the resistance of one finger for
+                # that of all, so only one finger can be compared.
+                t["instance"]["nf"] = 1
+        dc(out, args, junctions, (-40, 27, 125), 16, where, quantities)
+        dc(out, args, drawn, (27,), 6, where, quantities)
+        some = [t for t in junctions if not t["group"].startswith("charge")] + drawn
+        points = [bias_points(t, 6, 31 * k, k) for k, t in enumerate(some)]
+        for t, (names, rows) in zip(some, ac_tables(args.ngspice, some, points, 1e9, where)):
+            out.table("ac", t, 27, names, rows)
+        for t in junctions + drawn[1:4] + drawn[-3:-1]:
+            sign, v = (1 if t["kind"] == "nmos" else -1), t["vmax"]
+            points = [(v, 0.6 * v, 0, 0), (0.1 * v, v, 0, -0.2 * v), (v, 0.15 * v, 0, 0), (0.2 * v, v, 0.8 * v, 0)]
+            points = [tuple(sign * x for x in p) for p in points]
+            for temp in (-40, 27, 125):
+                names, rows = noise_table(args.ngspice, t, points, temp, 2e3, (1e6, 1e9), where)
+                out.table("noise", t, temp, names, rows)
     out.close()
 
 

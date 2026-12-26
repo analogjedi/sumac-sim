@@ -1,0 +1,13 @@
+Voltage doubler for 120 V mains with two times 47 uF, 1 megohm from ground
+vac l n sin(0 170 60)
+rs l a 1
+ls a b 100u
+d1 b p dr
+d2 m b dr
+.model dr d(is=1e-9 n=1.6 rs=50m cjo=30p tt=3u)
+c1 p n 47u
+c2 n m 47u
+rl p m 4.7k
+rg m 0 1meg
+.tran 100u 200m
+.end

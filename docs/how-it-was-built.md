@@ -35,8 +35,8 @@ noticed. So now a judge gets a wrong record for each thing it looks at, and has 
 
 **The day the number doubled.** On December 24, 2026 the count of known wrong answers went from 184 to 375, for one and
 the same build of the program. The judges had become stricter and the attackers had brought 27 more families. The engine
-was no worse than in the morning. We only knew it better. Expect that to happen again: a count of wrong answers that
-only ever falls is one that nobody is attacking.
+was no worse than in the morning. We only knew it better. A day later the step control had been rewritten and the same
+list had 53. Expect it to go up again: a count of wrong answers that only ever falls is one that nobody is attacking.
 
 **The emulator that got its numbers wrong.** On a Mac with Apple silicon, programs for x86-64 can run under Rosetta.
 There, on macOS 26.0, a voltage regulator came out with 447 rows instead of 8,328 and its output 55 mV too high, with
@@ -56,7 +56,7 @@ ask you to treat it that way.
 
 ## Where it falls short
 
-- 374 wrong answers are known. The ones nobody has found yet are not in that number.
+- 53 wrong answers are known. The ones nobody has found yet are not in that number.
 - Judges are typed by agents too. They have been wrong in both directions, and some of the 1,706 verdicts may still be.
 - ngspice, Xyce and the textbook can catch a wrong result. They cannot catch a wrong idea of what a designer needs. For
   that we need you: [CONTRIBUTING.md](../CONTRIBUTING.md) says how.

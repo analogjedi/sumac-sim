@@ -10,6 +10,7 @@
 //! pivots are chosen and on what counts as having grown.
 
 use crate::{matching, reset, Pattern, Scalar};
+use sumac_num::real;
 
 /// Largest exponent of a factor. The product of two still is an ordinary number.
 const LARGEST: i64 = 500;
@@ -99,7 +100,7 @@ impl Scaling {
     /// mean nothing, count as much as any other.
     pub fn fit_by_averages<T: Scalar>(&mut self, p: &Pattern, values: &[T]) {
         const ROUNDS: usize = 10;
-        let log = |v: &T| v.magnitude().log2();
+        let log = |v: &T| real::log2(v.magnitude());
         let logs: Vec<f64> = values.iter().map(log).collect();
         let (mut row, mut col) = (vec![0.0; p.n()], vec![0.0; p.n()]);
         let mut sums = vec![(0.0, 0.0); p.n()];

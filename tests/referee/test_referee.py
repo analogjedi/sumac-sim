@@ -127,6 +127,19 @@ class Measurements(unittest.TestCase):
         self.assertAlmostEqual(r.crossings([0, 1, 2], [0, 4, 0], 1.0)[0], 0.25, 12)
         self.assertEqual(r.peak([0, 1, 2], [0, 4, 0], 0, 2), 4)
 
+    def test_reading_beside_a_jump_takes_samples_from_one_side(self):
+        # As a run writes them down: the second row of a jump one rounding of the time later.
+        corner = 1e-6
+        before = [corner * k / 20 for k in range(21)]
+        after = [corner * (1 + 2 ** -52)] + [corner * (1 + k / 20) for k in range(1, 21)]
+        x = before + after
+        y = [math.sin(2e6 * t) for t in before] + [3 + math.cos(2e6 * t) for t in after]
+        for k in range(1, 400):
+            t = corner * k / 200
+            if abs(t - corner) > 1e-3 * corner:
+                truth = math.sin(2e6 * t) if t < corner else 3 + math.cos(2e6 * t)
+                self.assertAlmostEqual(m.smooth_at(x, y, t), truth, delta=1e-5)
+
     def test_reading_does_not_smooth_over_a_jump(self):
         x, y = [0, 1, 1, 2], [0, 0, 1, 1]
         self.assertEqual(m.smooth_at(x, y, 0.9), 0)

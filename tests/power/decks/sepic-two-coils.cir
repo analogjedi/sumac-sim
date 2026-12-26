@@ -1,0 +1,17 @@
+SEPIC 12 V to 12 V with two separate coils and a junction diode that stores charge, from zero
+vin in 0 12
+vg g 0 pulse(0 5 0 20n 20n 2.1u 4u)
+l1 in d 47u
+l2 b 0 47u
+rd1 b 0 10k
+s1 d 0 g 0 fet
+.model fet sw(vt=2.5 vh=0.5 ron=60m roff=10meg)
+coss d 0 150p
+cs d b 4.7u
+d1 b out fast
+.model fast d(is=1e-10 n=1.5 rs=30m cjo=90p vj=0.7 m=0.4 tt=25n)
+cout out esr 100u
+resr esr 0 30m
+rload out 0 18
+.tran 40n 1.2m uic
+.end

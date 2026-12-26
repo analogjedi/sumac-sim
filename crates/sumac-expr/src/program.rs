@@ -129,20 +129,25 @@ impl Program {
     /// Value and partial derivatives, like [`eval`](Self::eval), or the value alone
     /// without `partials`. `now` receives the state that the inputs ask for of every
     /// operation that jumps. With `states`, the operations stay in those instead, and
-    /// the expression goes on smoothly where it would jump.
+    /// the expression goes on smoothly where it would jump. That does not show in `now`:
+    /// where one operation decides about another, as in `a > (b > 0 ? 1 : 2)`, both are asked
+    /// for the states in which the expression is without `states`.
     pub fn held(&self, inputs: &[f64], partials: Option<&mut [f64]>, states: Option<&[f64]>, now: &mut [f64]) -> f64 {
         let p = &*self.0;
         assert!(now.len() == p.jumps.len() && states.is_none_or(|s| s.len() == p.jumps.len()), "one state per jump");
         p.with_scratch(|scratch| {
             let (values, slopes) = scratch.split_at_mut(p.n_values());
-            let mut states = States { held: states, now };
-            p.forward(inputs, values, Some(&mut states));
+            p.forward(inputs, values, Some(&mut States { held: states, now }));
             if let Some(partials) = partials {
                 assert_eq!(partials.len(), p.n_inputs, "one partial derivative per input");
-                p.backward(values, slopes, states.held);
+                p.backward(values, slopes, states);
                 partials.copy_from_slice(&slopes[..p.n_inputs]);
             }
-            values[p.root as usize]
+            let result = values[p.root as usize];
+            if now.len() > 1 && states.is_some_and(|s| s != now) {
+                p.forward(inputs, values, Some(&mut States { held: None, now }));
+            }
+            result
         })
     }
 

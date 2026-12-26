@@ -1,0 +1,53 @@
+* A two-stage operational amplifier in GF180MCU: 93 dB at 3.3 V, and it does not oscillate.
+*
+*   sumac run examples/gf180/opamp.cir --raw opamp.raw
+*   python3 examples/look.py opamp.raw out
+*   python3 examples/look.py opamp.raw out 13.2meg
+*   python3 examples/look.py opamp.raw inoise_spectrum 1k
+*
+* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice.
+*
+* Look for:
+*
+* the gain   |v(out)| is 44407 at 1 Hz, which is 93 dB
+* the speed  It is 1 at 13.2 MHz, where the phase is -115 degrees: 65 are left to -180. By
+*            hand: the input pair has 168 uS and the compensation 1.82 pF, and 168 uS divided
+*            by 2 pi 1.82 pF is 14.7 MHz. The load of the output takes some of that.
+* the noise  At the input it is 247 nV/sqrt(Hz) at 1 kHz, nearly all of it flicker noise,
+*            and 17.8 nV/sqrt(Hz) at 1 MHz.
+* the bill   132 uA from vdd: i(vdd) in the operating point
+*
+* lfb is a coil of a billion henries, and cfb a capacitor of one farad. They close the loop for
+* direct current, so that the output finds its place, and open it for everything else. Do not
+* look for them in the kit.
+
+.include "$GF180/design.spice"
+.lib "$GF180/sm141064.spice" typical
+.lib "$GF180/sm141064.spice" res_typical
+.lib "$GF180/sm141064.spice" mimcap_typical
+
+vdd vdd 0 3.3
+vin inp 0 1.2 ac 1
+lfb out inn 1g
+cfb inn 0 1
+
+* The bias of 10 uA, 20 uA for the pair and 100 uA for the output.
+ibias bp 0 10u
+xmb bp  bp vdd vdd pfet_03v3 w=20u  l=1u
+xmt t   bp vdd vdd pfet_03v3 w=40u  l=1u
+xm6 out bp vdd vdd pfet_03v3 w=200u l=1u nf=10
+* The pair, its load, and the second stage.
+xm1 a   inn t vdd pfet_03v3 w=40u l=0.5u
+xm2 b   inp t vdd pfet_03v3 w=40u l=0.5u
+xm3 a   a   0 0   nfet_03v3 w=5u  l=1u
+xm4 b   a   0 0   nfet_03v3 w=5u  l=1u
+xm5 out b   0 0   nfet_03v3 w=50u l=1u nf=5
+* The compensation: a square of 1 kohm poly and a capacitor between metal 4 and metal 5.
+xrz b   z 0 ppolyf_u_1k r_width=2u r_length=2u
+xcc out z cap_mim_2f0_m4m5_noshield c_width=30u c_length=30u
+cl  out 0 5p
+
+.op
+.ac dec 20 1 1g
+.noise v(out) vin dec 20 1 1g
+.end

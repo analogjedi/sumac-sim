@@ -1,0 +1,20 @@
+Mains transformer 230 V to 2 x 12 V with two diodes and 47 uF, centre tap on ground, with snubbers
+vac l 0 sin(0 325 50)
+rp l a 40
+lp a 0 25
+l1 s1 0 78m
+l2 0 s2 78m
+kp1 lp l1 0.998
+kp2 lp l2 0.998
+k12 l1 l2 0.999
+rs1 s1 a1 0.6
+rs2 s2 a2 0.6
+d1 a1 out dr
+d2 a2 out dr
+.model dr d(is=5e-9 n=1.8 rs=40m cjo=30p tt=4u)
+c1 a1 out 10n
+c2 a2 out 10n
+cb out 0 47u
+rl out 0 470
+.tran 100u 200m
+.end

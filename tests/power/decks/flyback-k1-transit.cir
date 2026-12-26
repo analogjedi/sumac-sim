@@ -1,0 +1,14 @@
+Flyback 24 V to 5 V, coupling 1, whose diode has a transit time and no junction capacitance
+vin in 0 24
+lp in d 40u ic=0.5
+ls 0 s 2.5u
+k1 lp ls 1
+vg g 0 pulse(0 10 0 20n 20n 2.2u 5u)
+s1 d 0 g 0 fet
+.model fet sw(vt=5 vh=1 ron=100m roff=10meg)
+d2 s out dt
+.model dt d(is=1e-10 n=1.2 rs=20m tt=5n)
+cout out 0 100u ic=4.9
+rload out 0 3.3
+.tran 50n 200u uic
+.end

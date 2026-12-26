@@ -7,6 +7,7 @@
 //! An element is read once for all instances of the subcircuit it stands in.
 //! What remains to be done for each instance is to evaluate its [`Formula`]s.
 
+use crate::alter::NewValue;
 use crate::behavior::{self, Gives, Live};
 use crate::card::{Card, Pair};
 use crate::controlled;
@@ -118,7 +119,7 @@ fn second_coefficient(card: &mut Card<'_>) {
     let Some(tc) = card.pairs.iter_mut().find(|p| p.name == "tc" && p.more.is_empty()) else { return };
     let next = skip_blanks(text, place(tc.value) + tc.value.len());
     let is_number = |w: &&str| w.starts_with(|c: char| matches!(c, '+' | '-' | '0'..='9'));
-    if let Some(k) = card.words.iter().position(|w| place(w) == next).filter(|k| is_number(&&card.words[*k])) {
+    if let Some(k) = card.words.iter().position(|w| place(w) == next).filter(|k| is_number(&card.words[*k])) {
         tc.more.push(card.words.remove(k));
     }
 }
@@ -179,6 +180,7 @@ const INDUCTOR: Table = {
         ("scale", "scale", Only(1.0)),
     ]
 };
+const COUPLING: Table = &[("k", "k", Rule::AsIs), ("coefficient", "k", Rule::AsIs)];
 const DIODE: Table = {
     use Rule::*;
     &[
@@ -242,15 +244,51 @@ const MOSFET: Table = {
         ("sca", "sca", AsIs),
         ("scb", "scb", AsIs),
         ("scc", "scc", AsIs),
-        ("min", "min", Only(0.0)),
-        ("geomod", "geomod", Only(0.0)),
-        ("rgeomod", "rgeomod", Only(0.0)),
+        ("min", "min", AsIs),
+        ("geomod", "geomod", AsIs),
+        ("rgeomod", "rgeomod", AsIs),
+        // A length, but `.option scale` has no influence on it in ngspice either.
+        ("xgw", "xgw", AsIs),
+        ("ngcon", "ngcon", AsIs),
         ("geo", "geo", Only(0.0)),
         ("trnqsmod", "trnqsmod", Only(0.0)),
         ("acnqsmod", "acnqsmod", Only(0.0)),
         ("nqsmod", "nqsmod", Only(0.0)),
     ]
 };
+
+/// What a source is asked for by name.
+const SOURCE: Table = &[("dc", "dc", Rule::AsIs), ("ac", "ac", Rule::AsIs), ("acmag", "ac", Rule::AsIs), ("acphase", "acphase", Rule::AsIs), ("m", "m", Rule::AsIs)];
+
+/// The parameters of the devices that start with this letter, and the one that is their value.
+fn table(letter: char) -> (Table, &'static str) {
+    match letter {
+        'r' => (RESISTOR, "r"),
+        'c' => (CAPACITOR, "c"),
+        'l' => (INDUCTOR, "l"),
+        'k' => (COUPLING, "k"),
+        'v' | 'i' => (SOURCE, "dc"),
+        'd' => (DIODE, ""),
+        'q' => (BJT, ""),
+        'm' => (MOSFET, ""),
+        _ => (&[], ""),
+    }
+}
+
+/// Whether a device with this letter has a value that needs no name, as `1k` of a resistor.
+pub(crate) fn has_value(letter: char) -> bool {
+    !table(letter).1.is_empty()
+}
+
+/// Of several names for one parameter always the same, and nothing for the value of the device:
+/// `delvto` for `delvt0`, and an empty name for `resistance`.
+pub(crate) fn one_name(letter: char, param: &str) -> &str {
+    let (table, value) = table(letter);
+    match table.iter().find(|t| t.0 == param).map_or(param, |t| t.1) {
+        name if name == value => "",
+        name => name,
+    }
+}
 
 pub(crate) struct Call<'d> {
     pub subckt: u32,
@@ -278,6 +316,8 @@ pub(crate) struct Builder<'s, 'd> {
     models: HashMap<&'d str, Rc<ModelRef<'d>>>,
     /// Identifies the element being read in random functions.
     key: u64,
+    /// Values for the element being read, instead of those on its line.
+    new: Vec<NewValue<'d>>,
 }
 
 /// What the letters we do not know stand for in ngspice.
@@ -295,7 +335,7 @@ const UNSUPPORTED: &[(char, &str)] = &[
 
 pub(crate) fn read<'d>(scope: &Scope<'d>, ctx: &Context<'d>, globals: &Rc<HashMap<&'d str, u32>>) -> Res<'d, Body<'d>> {
     let body = Body { nodes: Vec::new(), index: HashMap::new(), globals: globals.clone(), elements: Vec::new() };
-    let mut b = Builder { scope, ctx, body, models: HashMap::new(), key: 0 };
+    let mut b = Builder { scope, ctx, body, models: HashMap::new(), key: 0, new: Vec::new() };
     if let Some(s) = ctx.subckt {
         for p in &s.ports {
             let name = scope.index.text(*p);
@@ -315,6 +355,30 @@ pub(crate) fn read<'d>(scope: &Scope<'d>, ctx: &Context<'d>, globals: &Rc<HashMa
         b.body.elements.push(e);
     }
     Ok(b.body)
+}
+
+/// Reads an element of `body` again, for the one instance in which these values take the place of
+/// what its line says.
+pub(crate) fn read_again<'d>(
+    scope: &Scope<'d>,
+    ctx: &Context<'d>,
+    body: &Body<'d>,
+    e: &Element<'d>,
+    new: Vec<NewValue<'d>>,
+) -> Res<'d, Element<'d>> {
+    let (nodes, index, globals) = (body.nodes.clone(), body.index.clone(), body.globals.clone());
+    let body = Body { nodes, index, globals, elements: Vec::new() };
+    let mut b = Builder { scope, ctx, body, models: HashMap::new(), key: 0, new };
+    let element = b.element(e.line)?;
+    let Some(left) = b.new.iter().find(|n| !n.taken.get()) else { return Ok(element) };
+    let message = match left.param {
+        "" => format!("'{}' is not given by a value that could be replaced", e.name),
+        param => {
+            let known = table(e.name.chars().next().unwrap_or(' ')).0.iter().map(|t| t.0);
+            format!("'{}' has no parameter '{param}'{}", e.name, did_you_mean(param, known))
+        }
+    };
+    fault(e.line, message)
 }
 
 impl<'d> Builder<'_, 'd> {
@@ -361,6 +425,14 @@ impl<'d> Builder<'_, 'd> {
     /// An expression that belongs to the element being read.
     pub fn formula(&self, text: &'d str, param: &str) -> Res<'d, Rc<Formula<'d>>> {
         self.scope.formula(self.ctx, text, random::key(self.key, param))
+    }
+
+    /// The number that takes the place of what the line gives for `param`, an empty name for the
+    /// value itself.
+    fn new_value(&self, param: &str) -> Option<&'d str> {
+        let new = self.new.iter().rfind(|n| n.param == param)?;
+        new.taken.set(true);
+        Some(new.text)
     }
 
     pub fn node(&mut self, name: &'d str) -> Res<'d, NodeRef> {
@@ -420,6 +492,19 @@ impl<'d> Builder<'_, 'd> {
                 return fault(pair.name, format!("'{element}' has no parameter '{}'{hint}", pair.name));
             };
             out.params.push(Value { name, rule, formula: self.formula(pair.value, name)? });
+        }
+        // All that the line says has been read by now, whether it had a name or not.
+        for new in self.new.iter().filter(|n| !n.taken.get()) {
+            let own = || out.params.iter().find(|v| v.name == new.param).map(|v| (v.name, v.rule));
+            if new.param == "m" {
+                out.m = Some(self.formula(new.text, "m")?);
+            } else if let Some((name, rule)) = table.iter().find(|t| t.0 == new.param).map(|t| (t.1, t.2)).or_else(own) {
+                out.params.retain(|v| v.name != name);
+                out.params.push(Value { name, rule, formula: self.formula(new.text, name)? });
+            } else {
+                continue;
+            }
+            new.taken.set(true);
         }
         Ok(())
     }
@@ -482,7 +567,7 @@ impl<'d> Builder<'_, 'd> {
                 value = Some(pair.value);
             }
         }
-        Ok(value)
+        Ok(self.new_value("").or(value))
     }
 
     /// The value as an expression. A plain word that is neither a model nor a
@@ -612,6 +697,7 @@ impl<'d> Builder<'_, 'd> {
         if card.words.len() < 3 {
             return fault(card.text, format!("'{}' needs at least two inductors", card.words[0]));
         }
+        let k = self.new_value("").unwrap_or(k);
         out.params.push(Value { name: "k", rule: Rule::AsIs, formula: self.formula(k, "k")? });
         out.controls = card.words[1..].to_vec();
         self.params(card, &[], &mut out)?;
@@ -624,7 +710,20 @@ impl<'d> Builder<'_, 'd> {
         if let Some(m) = card.take("m") {
             out.m = Some(self.formula(m.value, "m")?);
         }
-        out.source = Some(SourceForm::read(self, card)?);
+        let mut source = SourceForm::read(self, card)?;
+        if let Some(text) = self.new_value("m") {
+            out.m = Some(self.formula(text, "m")?);
+        }
+        if let Some(text) = self.new_value("") {
+            source.set_value(self.formula(text, "dc")?);
+        }
+        if let Some(text) = self.new_value("ac") {
+            source.set_magnitude(self.formula(text, "ac")?);
+        }
+        if let Some(text) = self.new_value("acphase") {
+            source.set_phase(self.formula(text, "acphase")?);
+        }
+        out.source = Some(source);
         Ok(Form::Simple(out))
     }
 

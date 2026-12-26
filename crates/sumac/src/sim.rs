@@ -10,6 +10,7 @@ use crate::{builders, Cancel, Design, Error, Signal, TranSpec};
 use sumac_circuit::{Circuit, DeviceId, Kind, Source, Wave};
 use sumac_device::Unknown;
 use sumac_engine::Simulator;
+use sumac_num::math::usual_rounding;
 
 /// One circuit being simulated step by step.
 ///
@@ -29,6 +30,7 @@ pub struct Simulation {
 impl Design {
     pub fn simulation(&self) -> Result<Simulation, Error> {
         let mut circuit = self.circuit()?;
+        crate::session::tell_not_run(self, &mut circuit.warnings);
         let sim = Simulator::new(circuit.clone(), &builders());
         let sim = sim.map_err(|e| Error::from(e).after(&circuit.warnings))?;
         circuit.warnings.extend_from_slice(&sim.system().warnings);
@@ -56,7 +58,27 @@ impl Simulation {
     }
     /// About the circuit, and about the transient analysis so far.
     pub fn warnings(&self) -> Vec<String> {
-        [&self.circuit.warnings[..], self.sim.warnings()].concat()
+        let doubtful = self.sim.remarks().iter().filter(|r| r.is_warning()).map(|r| r.to_string());
+        [&self.circuit.warnings[..], self.sim.warnings()].concat().into_iter().chain(doubtful).collect()
+    }
+
+    /// What may be good to know about them and is no reason to worry.
+    pub fn remarks(&self) -> impl Iterator<Item = &sumac_engine::Remark> {
+        self.sim.remarks().iter().filter(|r| !r.is_warning())
+    }
+
+    /// What there is to say about states that the circuit does not stay in: see
+    /// [`sumac_engine::Simulator::notes`].
+    pub fn notes(&self) -> &[String] {
+        self.sim.notes()
+    }
+    /// Which natural frequencies grow at the committed point, or at the operating point, which is
+    /// solved if nothing has been: see [`sumac_engine::Simulator::stability`].
+    pub fn stability(&mut self) -> Result<sumac_engine::Stability, Error> {
+        if self.op.is_none() && self.stop.is_none() {
+            self.op()?;
+        }
+        Ok(self.sim.stability()?)
     }
 
     /// Work done since the last start or operating point.
@@ -73,6 +95,7 @@ impl Simulation {
     }
 
     fn rebuild(&mut self) -> Result<(), Error> {
+        usual_rounding().map_err(Error::unsupported)?;
         self.sim = Simulator::new(self.circuit.clone(), &builders())?;
         self.sim.set_cancel(self.cancel.clone());
         Ok(())
@@ -131,6 +154,8 @@ impl Simulation {
         if limit.is_nan() {
             return Err(Error::argument("the time limit of a step is not a number"));
         }
+        // The caller may have loaded another library since the last step.
+        usual_rounding().map_err(Error::unsupported)?;
         Ok(self.sim.propose(limit.min(stop))?)
     }
     /// End of the proposed step and all signals there.
@@ -154,6 +179,7 @@ impl Simulation {
     /// circuit changes abruptly at its end.
     pub fn commit(&mut self, corner: bool) -> Result<(), Error> {
         self.proposed()?;
+        usual_rounding().map_err(Error::unsupported)?;
         self.sim.commit(corner);
         Ok(())
     }

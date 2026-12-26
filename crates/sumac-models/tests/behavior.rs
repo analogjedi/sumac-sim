@@ -9,7 +9,7 @@ mod common;
 use common::{assert_close, build, internals, operating_point, scatter, sums, sums_after, unknown};
 use sumac_circuit::{Behavior, Circuit, Device, DeviceId, Kind, ModelCard, ModelKind, Quantity, Source};
 use sumac_device::testing::{check_batch, eval_all, eval_with_memory, Checks};
-use sumac_device::{lower, EvalCx, Limiting, Unnoticed};
+use sumac_device::{lower, DeviceBatch, EvalCx, Limiting, Unnoticed};
 use sumac_expr::{BinOp, Expr, Func, Program};
 
 type E = Expr<usize>;
@@ -354,6 +354,44 @@ fn problems_are_named() {
         refused(&|c| c.devices[1].behavior = Some(Behavior { program: program.clone(), inputs: inputs.clone(), resistance: None })),
         "i1: depends on 251 quantities, at most 250 are supported"
     );
+}
+
+/// Two resistors of `50 (1 - v / 4)` ohms, each of them twice, and a source that is none.
+#[test]
+fn a_resistance_can_be_held_in_parts() {
+    let mut c = Circuit::new("");
+    let nodes = [c.node("a"), c.node("b")];
+    let inputs = nodes.map(Quantity::Voltage);
+    let across = minus(input(0), input(1));
+    let ohms = times(50.0, minus(Expr::Num(1.0), times(0.25, across.clone())));
+    let current = Expr::bin(BinOp::Div, across.clone(), ohms.clone());
+    for name in ["r1", "r2"] {
+        let mut d = behavioral(name, Kind::BehavioralI, &nodes, current.clone(), &inputs).with("m", 2.0);
+        d.behavior.as_mut().unwrap().resistance = Some(Program::new(ohms.clone(), 2));
+        c.add(d).unwrap();
+    }
+    c.add(behavioral("b1", Kind::BehavioralI, &nodes, current, &inputs)).unwrap();
+    let mut batch = build(&c).batches.pop().unwrap();
+    // 6 V across them.
+    let x = [0.0, 7.0, 1.0];
+    let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
+    let currents = |batch: &dyn DeviceBatch| [0, 1, 2].map(|k| eval_all(batch, &cx, &[], usize::MAX).f[batch.topology().n_local * k]);
+    assert_eq!([0, 1, 2].map(|k| batch.resistance(&cx, k)), [Some(-12.5), Some(-12.5), None]);
+    let free = currents(batch.as_ref());
+    assert_eq!(free, [-0.48, -0.48, -0.24]);
+    // The rest of 30 ohms, and that part of -12.5.
+    for (part, ohms) in [(0.0, 30.0), (0.2, 21.5), (0.6, 4.5), (0.0, 30.0)] {
+        batch.hold_resistance(1, 30.0, part);
+        let [first, second, third] = currents(batch.as_ref());
+        assert_close(second, 6.0 / ohms, 1e-14, 0.0, "held");
+        assert_eq!([first, third], [free[0], free[2]]);
+        // The question is always what the expression gives.
+        assert_eq!(batch.resistance(&cx, 1), Some(-12.5));
+        check_batch(batch.as_ref(), &x, 0.0, &Checks::default()).unwrap();
+    }
+    batch.hold_resistance(1, 30.0, 1.0);
+    batch.hold_resistance(2, 30.0, 0.5);
+    assert_eq!(currents(batch.as_ref())[..2], free[..2]);
 }
 
 /// As many inputs as are allowed.

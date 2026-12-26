@@ -1,0 +1,18 @@
+Expressions that contain the time: what happens between two steps is looked for with limits
+B1 a 0 v = exp(-((time-0.31u)/4n)^2) + 0.3*sin(2*3.141592653589793*3.1meg*time)*exp(-time/0.8u)
+R1 a b 1k
+C1 b 0 2p
+B2 c 0 v = tanh((time-0.5u)/2n)*cos(1e7*time) + atan(1e8*(time-0.7u)) + ln(1+time*1e7)*log10(2+time*1e6)
+R2 c d 1k
+C2 d 0 3p
+B3 e 0 v = max(0, sin(2e7*time))^1.3 + min(0.5, time*1e6) + pwr(sin(1.3e7*time), 0.7) + sinh(time*1e6)*0.1
+R3 e f 1k
+C3 f 0 1p
+B4 0 g i = 1m*(1 + 0.2*asin(sin(5e6*time)) + 0.1*acos(cos(4e6*time)) + 0.05*asinh(1e7*time)) + 1u*cosh(time*2e6)
+R4 g 0 1k
+C4 g 0 5p
+B5 h 0 v = table(time, 0, 0, 0.2u, 1, 0.21u, -1, 0.9u, 0.5) + pow(time*1e6 + 0.1, 2.5) + (time*1e8)%3
+R5 h i 1k
+C5 i 0 1p
+.tran 5n 1u
+.end
