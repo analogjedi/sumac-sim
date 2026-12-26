@@ -3,19 +3,24 @@
 //! place; the tests measure this against the standard library.
 
 // Documentation is made and its examples are compiled without the flags of a build.
-#[cfg(all(target_arch = "x86_64", not(target_feature = "fma"), not(doc), not(doctest)))]
+#[cfg(all(target_arch = "x86_64", not(any(target_feature = "fma", sumac_software_fma)), not(doc), not(doctest)))]
 compile_error!(
     "Sumac needs fused multiply-add: on x86-64, compile with `-C target-cpu=x86-64-v3`. The file \
      .cargo/config.toml of its repository says so to cargo, but the variable RUSTFLAGS overrides that file, and \
-     another workspace does not read it: copy its lines to the .cargo/config.toml there, or add the flag to RUSTFLAGS."
+     another workspace does not read it: copy its lines to the .cargo/config.toml there, or add the flag to RUSTFLAGS. \
+     For a processor that has no such instruction, see \"Processors\" in docs/manual.md."
 );
 
 /// `a * b + c`, rounded once, on every target. The sparse solver's proof that a
 /// solution is good rests on that. Where the processor has no such instruction, a
-/// library routine takes its place, which is right but slow; for x86-64 it has to
-/// be there (see `.cargo/config.toml`).
+/// library routine takes its place, which is right but slow. For x86-64 it has to
+/// be there (see `.cargo/config.toml`), unless the build says `--cfg sumac_software_fma`:
+/// then our own code computes the same bits without it.
 #[inline(always)]
 pub fn fma(a: f64, b: f64, c: f64) -> f64 {
+    #[cfg(sumac_software_fma)]
+    return crate::software_fma::fma(a, b, c);
+    #[cfg(not(sumac_software_fma))]
     a.mul_add(b, c)
 }
 

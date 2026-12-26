@@ -18,7 +18,11 @@ use std::ffi::CStr;
 #[inline(never)]
 pub fn check() -> Result<(), &'static CStr> {
     if !suffices() {
-        Err(c"this build of Sumac needs an x86-64 processor with fused multiply-add and AVX2 (the level x86-64-v3, made since 2013 to 2015), and this one lacks them or the system has not enabled them")
+        Err(if cfg!(target_feature = "fma") {
+            c"this build of Sumac needs an x86-64 processor with fused multiply-add and AVX2 (the level x86-64-v3, made since 2013 to 2015), and this one lacks them or the system has not enabled them. \"Processors\" in docs/manual.md says how to build for one that has AVX only"
+        } else {
+            c"this build of Sumac needs an x86-64 processor with AVX (made since 2011), and this one lacks it or the system has not enabled it"
+        })
     } else if !computes() {
         Err(c"this build of Sumac is for x86-64 processors, and what runs it here in place of one computes wrong numbers. Rosetta does, on a Mac with Apple silicon: use a build for arm64 there, in a container too")
     } else {
@@ -57,14 +61,16 @@ fn suffices() -> bool {
     const fn bit(asked: bool, bit: u32) -> u32 {
         (asked as u32) << bit
     }
-    // Always asked for: FMA, OSXSAVE and AVX, and AVX2.
-    const BASIC: u32 = bit(true, 12)
+    // Always asked for: OSXSAVE and AVX, which `computes` needs. FMA and AVX2 are not in a
+    // build for older processors.
+    const BASIC: u32 = bit(cfg!(target_feature = "fma"), 12)
         | bit(true, 27)
         | bit(true, 28)
         | bit(cfg!(target_feature = "movbe"), 22)
         | bit(cfg!(target_feature = "f16c"), 29);
-    const MORE: u32 =
-        bit(true, 5) | bit(cfg!(target_feature = "bmi1"), 3) | bit(cfg!(target_feature = "bmi2"), 8);
+    const MORE: u32 = bit(cfg!(target_feature = "avx2"), 5)
+        | bit(cfg!(target_feature = "bmi1"), 3)
+        | bit(cfg!(target_feature = "bmi2"), 8);
     const EXTENDED: u32 = bit(cfg!(target_feature = "lzcnt"), 5);
     let mut enough = 0u32;
     // SAFETY: every x86-64 processor has CPUID, and OSXSAVE says that XGETBV exists,

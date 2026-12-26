@@ -226,6 +226,8 @@ def machine():
             ("C compiler", first(output("cc", "--version"))),
             ("Python", platform.python_version()),
             ("Python for models", python_for_models()),
+            *([("Fused multiply-add", "in software, which is slower: the processor is an older one")]
+              if "sumac_software_fma" in os.environ.get("RUSTFLAGS", "") else []),
             ("Load at the start", f"{os.getloadavg()[0]:.1f}")]
 
 
@@ -259,6 +261,19 @@ def zstd_in_python():
         return None
 
 
+# "Older processors" in docs/manual.md.
+OLDER = "-C target-cpu=x86-64-v2 -C target-feature=+avx --cfg sumac_software_fma"
+
+
+def fit_the_processor(has):
+    """Have cargo build for an x86-64 processor without FMA and AVX2, given what /proc/cpuinfo says that it has.
+    Whoever has set RUSTFLAGS knows better."""
+    if "avx" not in has:
+        raise Missing([("a processor with AVX: Sumac does not run on this one", "")])
+    if not {"avx2", "fma"} <= set(has):
+        os.environ.setdefault("RUSTFLAGS", OLDER)
+
+
 def look_for_tools(want_kit, want_ngspice):
     """Raises Missing with everything that has to be installed, not only the first."""
     if sys.platform not in ("linux", "darwin"):
@@ -266,10 +281,7 @@ def look_for_tools(want_kit, want_ngspice):
     if sys.version_info < (3, 9):
         raise Missing([(f"Python 3.9 or later (this is {platform.python_version()}); start this file with that one", "")])
     if sys.platform == "linux" and platform.machine() == "x86_64":
-        flags = Path("/proc/cpuinfo").read_text().split()
-        lacks = [f for f in ("avx2", "fma") if f not in flags]
-        if lacks:
-            raise Missing([(f"a processor with {' and '.join(lacks)}: Sumac does not run on this one", "")])
+        fit_the_processor(Path("/proc/cpuinfo").read_text().split())
 
     needs = re.search(r'rust-version = "(\d+)\.(\d+)', (REPO / "Cargo.toml").read_text(encoding="utf-8"))
     needs = tuple(map(int, needs.groups()))
@@ -605,8 +617,9 @@ def race(options):
             loads += [said["load_start"][0], said["load_end"][0]]
     lines, wrong = race_tables(told, {c.name: c.about for c in cases.CASES}, loads)
     if rival and platform.machine() == "x86_64":
-        lines += ["", "An ngspice that was built here is made for any x86-64 processor, as its makefiles do it. Sumac uses "
-                  "AVX2 and FMA."]
+        older = "sumac_software_fma" in os.environ.get("RUSTFLAGS", "")
+        lines += ["", "An ngspice that was built here is made for any x86-64 processor, as its makefiles do it. Sumac " +
+                  ("does the work of FMA in software here, which costs it time." if older else "uses AVX2 and FMA.")]
     if not rival:
         lines += ["", "ngspice did not take part, see above." if options.ngspice else
                   "With `--ngspice` it builds ngspice 47 and lets it run the same circuits."]

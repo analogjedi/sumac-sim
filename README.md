@@ -203,7 +203,7 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 |---|---|
 | macOS on Apple silicon | Where it is developed. The full check passes. |
 | Linux, arm64 | Not yet checked for this version. Up to 0.0.4 the full check passed in a container and, without every kit device against ngspice, on GitHub's Ubuntu 24.04 machines. |
-| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA. |
+| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 

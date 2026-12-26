@@ -31,6 +31,9 @@ pub mod lane;
 pub mod math;
 pub mod processor;
 pub mod real;
+// What a processor with the instruction does not use is tested there all the same.
+#[cfg(any(sumac_software_fma, test))]
+mod software_fma;
 
 pub use complex::C64;
 pub use dual::Dual;

@@ -7,6 +7,7 @@ use crate::bounds::Bounds;
 use crate::functions::{
     binary_func, binary_func_slopes, finite, operator, operator_slopes, unary, unary_fault, unary_slope, whole_quotient,
 };
+use sumac_num::math;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -326,7 +327,7 @@ impl Inner {
     fn in_state(&self, op: &Op<u32>, v: &[f64], state: f64) -> f64 {
         let at = |a: u32| v[a as usize];
         match *op {
-            Op::Bin(BinOp::Rem, a, b) => (-at(b)).mul_add(state, at(a)),
+            Op::Bin(BinOp::Rem, a, b) => math::fma(-at(b), state, at(a)),
             Op::Table(t, a) => value_at(self.tables[t as usize].piece(state as usize), at(a)),
             // The state is the value.
             _ => state,

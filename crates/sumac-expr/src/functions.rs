@@ -366,7 +366,7 @@ fn remainder(a: f64, b: f64) -> f64 {
     const HAS_NO_FRACTION: f64 = 4_503_599_627_370_496.0;
     let quotient = a / b;
     if quotient.abs() < HAS_NO_FRACTION {
-        (-b).mul_add(quotient.trunc(), a)
+        math::fma(-b, quotient.trunc(), a)
     } else {
         a % b
     }

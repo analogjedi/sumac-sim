@@ -124,7 +124,7 @@ uint32_t sumac_api_version(void);
 #define SUMAC_RAW_ASCII 1
 
 /* Make an empty circuit. On an x86-64 processor without fused multiply-add and
- * AVX2, and under an emulator that computes wrong numbers as Rosetta does, this
+ * AVX2 (or without AVX, if the library was built for older ones), and under an emulator that computes wrong numbers as Rosetta does, this
  * gives SUMAC_ERR_UNSUPPORTED and a null pointer, for which sumac_circuit_error
  * says why. */
 int sumac_circuit_create(sumac_circuit **out);

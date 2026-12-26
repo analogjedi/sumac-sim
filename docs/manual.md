@@ -1677,14 +1677,15 @@ machine needs interleaved repeats and the load average, and it records both.
 
 Sumac computes with fused multiply-add everywhere: the proof that a solution of the sparse solver is good rests on it
 ([sparse-lu.md](spec/sparse-lu.md), section 4.9). Every AArch64 processor has it. On x86-64 a build needs the level
-x86-64-v3 (FMA and AVX2), which processors have had since 2013 to 2015.
+x86-64-v3 (FMA and AVX2), which processors have had since 2013 to 2015. One that has AVX only, made since 2011, needs
+[a build of its own](#older-processors).
 
 * **In this repository** `.cargo/config.toml` sets that level, `cosim/host` included. BMI2, which belongs to the level,
   is left out: test programs compiled to it crash under Rosetta. It is for whole numbers only and changes no result.
 * **From another workspace** Cargo does not read that file. If you build these crates there, put the same lines into a
   `.cargo/config.toml` of your own, or set `RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=-bmi2"`. Without FMA
   `sumac-num` does not compile, and says so. A `RUSTFLAGS` that is set replaces the flags of the file, here too.
-* **On an older processor** the command stops with a message and exit code 1, and `sumac_circuit_create` gives
+* **On a processor that lacks what the build needs** the command stops with a message and exit code 1, and `sumac_circuit_create` gives
   `SUMAC_ERR_UNSUPPORTED` and a null pointer, for which `sumac_circuit_error` has the reason. Rust programs that use
   the crates directly should do what `crates/sumac-cli/src/main.rs` does with `processor::check_or_exit`.
 * **Under Rosetta**, with which Docker on a Mac with Apple silicon runs x86-64, both refuse in the same way: use an
@@ -1693,6 +1694,24 @@ x86-64-v3 (FMA and AVX2), which processors have had since 2013 to 2015.
   in place of 8,328, its output 55 mV too high, and exit code 0. Under QEMU the same program gives all 8,328, and to the
   last bit those of arm64. The test is `computes` in `crates/sumac-num/src/processor.rs`; it needs no change when Apple
   mends this.
+
+### Older processors
+
+Intel's Sandy Bridge and Ivy Bridge (2011 to 2013) have AVX, but neither FMA nor AVX2. For these, and others like them:
+
+```sh
+export RUSTFLAGS="-C target-cpu=x86-64-v2 -C target-feature=+avx --cfg sumac_software_fma"
+cargo build --release
+```
+
+`tools/first-run` does so by itself where it finds such a processor and `RUSTFLAGS` is not set. `tools/check` and
+`cargo test` need the variable. Keep it set: without it cargo builds everything again, for the newer processors.
+
+`--cfg sumac_software_fma` puts a function of our own (`crates/sumac-num/src/software_fma.rs`) in the place of the
+instruction. It rounds once, as the instruction does, so the results have the same bits as everywhere else, and the
+digests of `tools/check` can be compared. It costs time: where there is a choice, use the usual build. Nothing takes this
+one by accident, because without the flag `sumac-num` still does not compile for a processor without FMA. Without AVX
+the command stops with a message, as above.
 
 ## Linux
 

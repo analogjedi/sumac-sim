@@ -5,5 +5,6 @@
 # Cargo reads this file in every folder of the repository, cosim/host included, but
 # not when another workspace builds these crates: see "Processors" in docs/manual.md.
 # The variable RUSTFLAGS replaces these flags; sumac-num does not compile without them.
+# "Older processors" in docs/manual.md has the flags for one without FMA and AVX2.
 [target.'cfg(target_arch = "x86_64")']
 rustflags = ["-C", "target-cpu=x86-64-v3", "-C", "target-feature=-bmi2"]

@@ -12,6 +12,7 @@
 //! ones. A result that is not zero then proves that it is not zero in general. One that
 //! is zero is so by accident with a probability of about 1e-18 for each comparison.
 
+use sumac_num::math::fma;
 use sumac_sparse::Scalar;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::{Add, Div, Mul, Neg, Sub};
@@ -231,7 +232,7 @@ impl Twice {
     }
     fn times(self, o: Twice) -> Twice {
         let all = self.all * o.all;
-        Twice::joined(all, self.all.mul_add(o.all, -all) + (self.all * o.lost + self.lost * o.all))
+        Twice::joined(all, fma(self.all, o.all, -all) + (self.all * o.lost + self.lost * o.all))
     }
     fn over(self, o: Twice) -> Twice {
         let first = self.all / o.all;

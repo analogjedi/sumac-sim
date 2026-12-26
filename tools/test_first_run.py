@@ -404,6 +404,19 @@ class Parts(unittest.TestCase):
         self.assertIn("tests/families/families.py --check", said[0])
         self.assertNotIn("worse", said[0])
 
+    def test_a_processor_without_fma(self):
+        older = self.tool.OLDER
+        for has, before, after in (("avx avx2 fma", None, None), ("avx", None, older), ("avx avx2", None, older),
+                                   ("avx", "-C opt-level=2", "-C opt-level=2")):
+            with mock.patch.dict(os.environ):
+                os.environ.pop("RUSTFLAGS", None)
+                os.environ.update({"RUSTFLAGS": before} if before else {})
+                self.tool.fit_the_processor(has.split())
+                self.assertEqual(os.environ.get("RUSTFLAGS"), after, has)
+        with self.assertRaises(self.tool.Missing):
+            self.tool.fit_the_processor(["sse4_2"])
+        self.assertIn(older, (REPO / "docs/manual.md").read_text(encoding="utf-8"))
+
     def test_no_more_jobs_than_the_memory_holds(self):
         for memory, threads, jobs in ((15.5, 20, 10), (31.1, 20, 20), (7.6, 16, 5), (62, 8, 8), (0.9, 4, 1)):
             self.assertEqual(self.tool.jobs_for(memory, threads), jobs)
