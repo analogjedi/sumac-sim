@@ -11,6 +11,10 @@
 //! Currents, charges and noise must agree to nearly all digits. So must slopes,
 //! except where ngspice simplifies them; [`Simplified`] lists those places.
 //! Correcting them in ngspice (`exact-slopes.patch`) makes all slopes agree too.
+//!
+//! In version 4.5 ngspice has the thermal noise of the channel and of the source resistance
+//! wrong; there its numbers are put right first, see [`by_the_manual`]. In both versions too much
+//! of it lies at the source outside saturation, see [`with_the_voltage_along`].
 
 mod support;
 
@@ -225,6 +229,48 @@ fn noise_contributions() {
     report.finish();
 }
 
+/// Conductances that make the thermal noise of the channel and of the acting source resistance:
+/// `4 k T` times them is the noise current. By equations 9.2.3 to 9.2.6 of the manual of
+/// BSIM4.3.0, from what the code of version 4.5 has for the two.
+///
+/// The manual puts a noise voltage of `4 k T part`, where `part = theta^2 Vdseff / Ids`, in
+/// series with the resistance `1/gs`, which makes `gs + gs^2 part`. The code has
+/// `1 / (1/gs + part)`, the noise of two resistances in series. And it has no limit for `theta`,
+/// so that less than nothing can be left for the channel. ngspice then takes the root of a
+/// negative number. Version 4.6 has both right.
+fn by_the_manual(t: &Table, channel: f64, source: f64, gs: f64, op: impl Fn(&str) -> f64) -> (f64, f64) {
+    let (gds, along) = (op("gds"), op("gm") + op("gmbs"));
+    let slopes = along + gds;
+    let vds_per_ids = op("vdseff") / op("id");
+    // With `rnoib = 0` nothing but a rounding error is left, of either sign.
+    let part = (1.0 / source - 1.0 / gs).max(0.0);
+    let theta = (part / vds_per_ids).sqrt();
+    let beta = if channel.is_nan() {
+        // Both grow with the same power of the overdrive.
+        let card = |n: &str| t.card.params.get(n).unwrap();
+        card("rnoia") * (1.0 + (theta / card("rnoib") - 1.0) * card("tnoia") / card("tnoib"))
+    } else {
+        (((channel + part * slopes * slopes) / vds_per_ids).sqrt() - gds) / along
+    };
+    let theta = theta.min(0.9).min(0.9 * beta);
+    let part = theta * theta * vds_per_ids;
+    let whole = beta * along + gds;
+    (whole * whole * vds_per_ids - part * slopes * slopes, gs + gs * gs * part)
+}
+
+/// The same two, with the part at the source that this model has. It goes to zero with the
+/// voltage along the channel, as `Vds/Vdsat`. ngspice keeps it whole down to a channel without
+/// current, where it is a noise in the gate and the body that a circuit in equilibrium cannot
+/// have: the noise of a closed switch comes out at up to 150 times `4 k T Re(Z)` in power, see
+/// `crates/sumac/tests/channel_noise.rs`. What leaves the source is back in the channel, so
+/// that the noise of the drain current stays as it was.
+fn with_the_voltage_along(channel: f64, source: f64, gs: f64, op: impl Fn(&str) -> f64) -> (f64, f64) {
+    let part = (source - gs) / (gs * gs);
+    let left = part * (op("vds").abs() / op("vdsat")).min(1.0).powi(2);
+    let slopes = op("gm") + op("gmbs") + op("gds");
+    (channel + (part - left) * slopes * slopes, gs + gs * gs * left)
+}
+
 fn compare_noise(t: &Table, report: &mut Report, allowed: f64) {
     let r = Rebuilt::new(t);
     let (b, n, names) = (r.batch(), r.system.len(), r.names());
@@ -253,20 +299,43 @@ fn compare_noise(t: &Table, report: &mut Report, allowed: f64) {
         }
 
         let mut sources = Vec::new();
-        b.noise(&at(&x), r.instance[row], &mut sources);
-        for (column, &want) in t.columns.iter().zip(values).skip(6) {
+        let i = r.instance[row];
+        b.noise(&at(&x), i, &mut sources);
+        let node = |k: usize| topology.index[i * topology.n_local + k] as usize;
+        let gain = |label: &str| {
+            let source = sources.iter().find(|s| s.label == label)?;
+            let [p, q] = [source.from, source.to].map(|k| node(k as usize));
+            Some((re[p] - re[q]).hypot(im[p] - im[q]))
+        };
+
+        let mut wanted: BTreeMap<&str, f64> =
+            t.columns.iter().map(String::as_str).zip(values.iter().copied()).skip(6).collect();
+        let card = |name: &str| t.card.params.get(name).unwrap();
+        if card("tnoimod") == 1.0 {
+            let mut internals = vec![0.0; b.internal_names().len()];
+            b.internals(&at(&x), i, &mut internals);
+            let op = |name: &str| internals[b.internal_names().iter().position(|n| *n == name).unwrap()];
+            // The terminal that acts as the source, and the inner node behind its resistance.
+            let (label, outer, inner) = if op("vds") >= 0.0 { ("rs", 2, "#source") } else { ("rd", 0, "#drain") };
+            let inner = (0..topology.n_local).find(|&k| r.system.name(node(k) as u32).ends_with(inner)).unwrap();
+            let current = evaluate(b, &x).f[topology.residual_layout().at(i, outer)];
+            let gs = current / (x[node(outer)] - x[node(inner)]);
+            let four_kt = 4.0 * 1.38064852e-23 * (t.temp + 273.15);
+            let gains = ["id", label].map(|label| gain(label).unwrap() * four_kt.sqrt());
+            let (channel, source) = ((wanted["id"] / gains[0]).powi(2), (wanted[label] / gains[1]).powi(2));
+            let (channel, source) =
+                if card("version") < 4.6 { by_the_manual(t, channel, source, gs, op) } else { (channel, source) };
+            let (channel, source) = with_the_voltage_along(channel, source, gs, op);
+            wanted.insert("id", gains[0] * channel.sqrt());
+            wanted.insert(label, gains[1] * source.sqrt());
+        }
+        for (column, want) in wanted {
             let Some(source) = sources.iter().find(|s| s.label == column) else {
                 assert_eq!(want, 0.0, "{}: {column} is missing", t.title());
                 continue;
             };
-            let [p, q] = [source.from, source.to]
-                .map(|k| topology.index[r.instance[row] * topology.n_local + k as usize] as usize);
-            let gain = (re[p] - re[q]).hypot(im[p] - im[q]);
             let density = source.white + source.flicker / get("frequency").powf(source.exponent);
-            let got = gain * density.sqrt();
-            // ngspice takes the root of a negative number where the formula for
-            // channel noise fails; we take that noise as zero.
-            let want = if want.is_nan() { 0.0 } else { want };
+            let got = gain(column).unwrap() * density.sqrt();
             report.check(column, got, want, allowed, 1e-24, || format!("{} at {:?}", t.title(), &values[..6]));
         }
     }

@@ -27,6 +27,32 @@
 //! negative threshold therefore carries no current at one gate voltage, unless its
 //! card says `ud = 0`; the default is 1e14. Version 4.6 repaired this. Among the
 //! SKY130 cards only those of `rf_pfet_01v8` can get there, near 3 V and 150 C.
+//!
+//! # Thermal noise of the channel
+//!
+//! It follows the manual (BSIM4.3.0, equations 9.2.3 to 9.2.6) for every card. A part of it,
+//! set by `rnoib`, is a noise voltage in series with the source. The code of version 4.5, which
+//! ngspice runs, takes that part from the channel, but then divides the noise of the source
+//! resistance where the manual adds to it. In saturation `(rnoib/rnoia)^2` of the power is
+//! missing, 7 to 41 % with the cards of SKY130, and in a closed switch up to all of it. Version
+//! 4.6 has this right and keeps that part within limits, which hold here for version 4.5, too.
+//!
+//! Three things are in neither version. They take `Ids/Vdseff` as at least 1 nS a finger, which
+//! makes a weaker channel too quiet; here it is what it is. Below threshold the part in series
+//! with the source goes away with the charge of the channel. It would grow without end as the
+//! channel vanishes, and shake the overlap and the junction: with cards of version 4.6 a
+//! transistor that is off is the loudest of all in ngspice. And outside saturation that part goes
+//! away with the voltage along the channel, as `Vds/Vdsat`. A channel without current is a
+//! resistor in equilibrium. By the equations of the model it has no loss in its gate, so that a
+//! noise there would be out of nothing, and it would matter which end is called the source. In
+//! ngspice with cards of version 4.6 a closed switch of 20 um, which must leave 60 uV on 1 pF,
+//! leaves 764 uV, and 214 uV with drain and source exchanged. The noise of the drain current is
+//! the same with and without this.
+//!
+//! # Shot noise of the junctions
+//!
+//! The model has none. Here each junction has that of both directions of its current, see
+//! `sumac_device::junction_noise`.
 
 #![forbid(unsafe_code)]
 

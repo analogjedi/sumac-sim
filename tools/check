@@ -14,9 +14,10 @@ against the stored references, the quick subset of the two target circuits
 comparison of every device of the SkyWater 130 kit with ngspice; it runs ngspice
 more than a thousand times and takes a quarter of an hour.  The exit status is 1 if
 any part failed and 0 otherwise, so a part that was skipped does not fail the
-check: read the table.  Tests that need something this machine lacks return early
-and count as passed; the last line says how many there were.
-When a part fails, the names of what failed in it are printed.
+check: read the table.  It counts the tests that did not run, because this machine
+lacks something, apart from those that ran and passed, and says what was missing.
+A part in which none ran was skipped.  When a part fails, the names of what failed
+in it are printed.
 
 Build output and logs go to CARGO_TARGET_DIR, or target/ in the repository.
 
@@ -47,8 +48,8 @@ LOGS = TARGET / "check"
 KIT = "deps/open_pdks-sky130A/sky130A/libs.tech"
 CARGO = os.environ.get("CARGO", "cargo")
 RUNNER = shlex.split(os.environ.get("SUMAC_RUNNER", ""))
-# How many tests tested nothing, for each run of tests.
-EARLY = []
+# How many tests did not run, for each run of tests.
+NOT_RUN = []
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored", re.M)
 
 
@@ -58,10 +59,14 @@ def run(name, command, env=None, cwd=REPO):
         command = [*RUNNER, *command]
     log = LOGS / f"{name}.log"
     print(f"== {name}: running, log in {log}", flush=True)
+    # The logs are read below, so nobody may color them (FORCE_COLOR asks Python to), or have a test print into the line
+    # that says how it ended.
+    env = dict(os.environ, **(env or {}), PYTHON_COLORS="0")
+    env.pop("RUST_TEST_NOCAPTURE", None)
     with open(log, "wb") as out:
         try:
-            code = subprocess.run(command, cwd=cwd, env=dict(os.environ, **(env or {})), stdout=out,
-                                  stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+            code = subprocess.run(command, cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                  stdin=subprocess.DEVNULL).returncode
         except OSError as error:
             out.write(f"cannot run {command[0]}: {error}\n".encode())
             code = -1
@@ -95,43 +100,43 @@ def failures(text):
     return list(dict.fromkeys(found))
 
 
+def outcome(ok, passed, failed, skipped, reasons, partly=0, ignored=0):
+    """The verdict on a run of tests, and what the table says of it: first the numbers, then a line for each
+    thing that was missing.  A test that did not run is neither a pass nor a failure."""
+    NOT_RUN.append(skipped)
+    also = ((partly, "of them only in part"), (failed, "failed"), (ignored, "ignored"), (skipped, "did not run"))
+    numbers = ", ".join([f"{passed} ran and passed", *(f"{count} {what}" for count, what in also if count)])
+    verdict = "FAIL" if not ok or failed or not passed + skipped else "pass" if passed else "skipped"
+    return verdict, "\n".join([numbers, *(f"- {why}" for why in dict.fromkeys(reasons))])
+
+
 def counts(ok, text):
-    """What the test binaries said, and whether that is a pass."""
+    """What the test binaries said."""
     found = [tuple(map(int, m)) for m in RESULT.findall(text)]
     passed, failed, ignored = (sum(c[k] for c in found) for k in range(3))
-    detail = f"{passed} passed, {failed} failed, {ignored} ignored"
-    # Some tests return early when an outside program or file is missing; the
-    # harness counts them as passed, so say how many there were.
-    # One that misses two things says so twice, with its name.
-    said = re.findall(r"^skipped\b(?: (\w+):)?", text, re.M)
-    early = said.count("") + len(set(said) - {""})
-    if early:
-        detail += f"; {early} of the passed returned early, see 'skipped' in the log"
-    EARLY.append(early)
-    return ok and failed == 0 and passed > 0, detail
+    # A test that needs an outside program or file returns where that is missing, or goes on without it. The
+    # harness counts both as passed, but they say so: one that lacks two things twice, with its name.
+    said = re.findall(r"^(skipped|in part)\b(?: (\w+))?: (.*)", text, re.M)
+    names = {word: [name for how, name, _ in said if how == word] for word in ("skipped", "in part")}
+    early, partly = (found.count("") + len(set(found) - {""}) for found in names.values())
+    return outcome(ok, max(0, passed - early), failed, early, [why for *_, why in said], partly, ignored)
 
 
 def python_counts(ok, text):
-    """The same for a run of Python's unittest."""
+    """The same for a run of Python's unittest, with -v."""
     ran = re.search(r"^Ran (\d+) tests? in ", text, re.M)
-    end = re.search(r"^(?:OK|FAILED)(?: \((.*)\))?$", text, re.M)
-    count = int(ran.group(1)) if ran else 0
-    detail = f"{count} run" + (f", {end.group(1)}" if end and end.group(1) else "")
-    skipped = re.search(r"skipped=(\d+)", detail)
-    EARLY.append(int(skipped.group(1)) if skipped else 0)
-    return ok and count > 0, detail
+    end = re.search(r"^(?:OK|FAILED) \((.*)\)$", text, re.M)
+    said = {what.strip(): count for what, count in re.findall(r"([\w ]+)=(\d+)", end.group(1))} if end else {}
+    skipped, failed = int(said.get("skipped", 0)), int(said.get("failures", 0)) + int(said.get("errors", 0))
+    passed = (int(ran.group(1)) if ran else 0) - skipped - failed
+    reasons = [why for _, why in re.findall(r" \.\.\. skipped (['\"])(.*)\1$", text, re.M)]
+    return outcome(ok, max(0, passed), failed, skipped, reasons)
 
 
 def missing_compilers():
     """Compilers that all adapter tests need and this machine lacks."""
     wanted = [("a C compiler", os.environ.get("CC", "cc")), ("a C++ compiler", os.environ.get("CXX", "c++"))]
     return [what for what, program in wanted if not shutil.which(program)]
-
-
-def missing_languages():
-    """Which adapters cannot be built here, and why: their tests return early."""
-    done = subprocess.run([sys.executable, "-B", "cosim/build.py", "check"], cwd=REPO, capture_output=True, text=True)
-    return done.stdout.splitlines()
 
 
 def outside_tools():
@@ -168,7 +173,7 @@ def compare_kit(row, verdict, places, sumac, jobs):
     command = [sys.executable, "-B", "tests/kit/kit.py", "--library", kit, "--ngspice", ngspice,
                "--sumac", str(sumac), "--work", str(LOGS / "kit"), "--jobs", str(jobs or 4)]
     ok, text = run("kit-devices", command)
-    said = re.search(r"^(\d+) checks, (\d+) bad$", text, re.M)
+    said = re.search(r"^\d+ of \d+ checks pass.*$", text, re.M)
     row(part, verdict(ok), said.group(0) if said else "see the log", started)
 
 
@@ -207,8 +212,7 @@ def main():
     if not unfit:
         started = time.monotonic()
         command = [CARGO, "test", "--workspace", "--release", "--no-fail-fast", *jobs, "--", "--show-output", *threads]
-        ok, detail = counts(*run("tests", command, dict(tools, **target)))
-        row("workspace tests", verdict(ok), detail, started)
+        row("workspace tests", *counts(*run("tests", command, dict(tools, **target))), started)
     else:
         row("workspace tests", "skipped", unfit)
 
@@ -229,20 +233,19 @@ def main():
                "PYTHONDONTWRITEBYTECODE": "1"}
         for part, log, folder, tests in suites:
             started = time.monotonic()
-            command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests]
-            ok, detail = python_counts(*run(log, command, env, cwd=REPO / folder))
-            row(part, verdict(ok), detail, started)
+            command = [sys.executable, "-B", "-m", "unittest", "discover", "-s", tests, "-v"]
+            row(part, *python_counts(*run(log, command, env, cwd=REPO / folder)), started)
 
         missing = missing_compilers()
         if missing:
             row("adapter tests", "skipped", "not installed: " + ", ".join(missing))
         else:
             started = time.monotonic()
-            # A workspace of its own, so a folder of its own.
+            # A workspace of its own, so a folder of its own. Which Python the models run in is for build.py to choose:
+            # to name the one that runs this in PYTHON would be an order, and it may be conda's. It does for build.py.
             command = [CARGO, "test", "--release", "--no-fail-fast", *jobs, "--manifest-path", "cosim/host/Cargo.toml"]
-            env = {"CARGO_TARGET_DIR": str(TARGET / "cosim"), "PYTHON": os.environ.get("PYTHON", sys.executable)}
-            ok, detail = counts(*run("adapters", [*command, "--", "--show-output", *threads], env))
-            row("adapter tests", verdict(ok), "; ".join([detail, *missing_languages()]), started)
+            env = {"CARGO_TARGET_DIR": str(TARGET / "cosim"), "PYTHON_FOR_BUILD_PY": sys.executable}
+            row("adapter tests", *counts(*run("adapters", [*command, "--", "--show-output", *threads], env)), started)
 
         started = time.monotonic()
         command = [sys.executable, "-B", "tests/truth/truth.py", "--work", str(LOGS / "truth"), str(sumac)]
@@ -278,11 +281,11 @@ def main():
     width = max(len(r[0]) for r in rows)
     print("\nsummary")
     for part, result, seconds, detail in rows:
-        print(f"  {part:{width}}  {result:7}  {seconds:>6}  {detail}")
+        print(f"  {part:{width}}  {result:7}  {seconds:>6}  " + detail.replace("\n", "\n" + " " * (width + 21)))
     failed = sum(r[1] == "FAIL" for r in rows)
     skipped = sum(r[1] == "skipped" for r in rows)
-    early = f"; {sum(EARLY)} tests returned early and tested nothing, see the table" if sum(EARLY) else ""
-    print(f"{'FAILED' if failed else 'OK'}: {failed} failed, {skipped} skipped, {len(rows)} parts{early}")
+    not_run = f"; {sum(NOT_RUN)} tests did not run, see the table" if sum(NOT_RUN) else ""
+    print(f"{'FAILED' if failed else 'OK'}: {failed} failed, {skipped} skipped, {len(rows)} parts{not_run}")
     return 1 if failed else 0
 
 

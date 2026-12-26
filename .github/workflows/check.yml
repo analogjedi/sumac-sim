@@ -1,8 +1,9 @@
 # What a user gets who does what the README says: tools/first-run --all, on GitHub's
 # machines. It builds, holds the examples to their numbers, downloads the SkyWater 130
 # models, builds ngspice 47, races it and runs the whole check. The report is on the
-# page of the run, also after a failure. A skipped part does not fail the run, so read
-# the report.
+# page of the run, also after a failure. What did not run does not fail the run, so read
+# the report: it begins with that. These machines have no Verilog simulator that will do,
+# so models in Verilog are for the second job.
 # Started by hand only, for now: "Run workflow" on the Actions page.
 name: check
 
@@ -31,7 +32,7 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - name: Packages
         # What tools/first-run asks for on a bare Ubuntu, and the headers of Python for its
-        # adapter tests. The image of macOS has a compiler and zstd, so nothing is installed.
+        # adapter tests. The image of macOS has all of that.
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y build-essential zstd python3-dev
       - name: First run
@@ -53,3 +54,35 @@ jobs:
           else
             echo "There is no report: tools/first-run did not get that far." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # Models in Verilog and in Python. On the Ubuntus that GitHub has, the packages of
+  # Verilator and Icarus are too old, and those of Debian unstable will do.
+  verilog:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    container: debian:sid-slim
+    timeout-minutes: 30
+    env:
+      # Whoever names them wants them tested: without them a test fails, and is not skipped.
+      VERILATOR: /usr/bin/verilator
+      IVERILOG: /usr/bin/iverilog
+      VVP: /usr/bin/vvp
+    steps:
+      - name: Packages
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cargo g++ make python3-dev verilator iverilog
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What is there
+        # It fails if one of the three is missing or too old.
+        run: |
+          verilator --version
+          iverilog -V | grep '^Icarus Verilog version'
+          python3 cosim/build.py check
+      - name: Adapter tests
+        run: cargo test --release --manifest-path cosim/host/Cargo.toml -- --test-threads=4

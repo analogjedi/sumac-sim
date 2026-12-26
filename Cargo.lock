@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "sumac"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-bsim4",
  "sumac-circuit",
@@ -18,7 +18,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-bsim4"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-circuit",
  "sumac-device",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-capi"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac",
  "sumac-num",
@@ -35,14 +35,14 @@ dependencies = [
 
 [[package]]
 name = "sumac-circuit"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-expr",
 ]
 
 [[package]]
 name = "sumac-cli"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac",
  "sumac-num",
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-cosim"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-circuit",
  "sumac-device",
@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-device"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-circuit",
  "sumac-expr",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-engine"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-circuit",
  "sumac-device",
@@ -81,14 +81,14 @@ dependencies = [
 
 [[package]]
 name = "sumac-expr"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-num",
 ]
 
 [[package]]
 name = "sumac-models"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-bsim4",
  "sumac-circuit",
@@ -99,7 +99,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-netlist"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-circuit",
  "sumac-expr",
@@ -108,11 +108,11 @@ dependencies = [
 
 [[package]]
 name = "sumac-num"
-version = "0.0.3"
+version = "0.0.4"
 
 [[package]]
 name = "sumac-sparse"
-version = "0.0.3"
+version = "0.0.4"
 dependencies = [
  "sumac-num",
 ]

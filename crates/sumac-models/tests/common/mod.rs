@@ -12,7 +12,7 @@ pub mod raw;
 
 use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, Source};
 use sumac_device::testing::{eval_with_memory, Evaluated};
-use sumac_device::{lower, EvalCx, Limiting, System, Unknown};
+use sumac_device::{lower, EvalCx, Limiting, NoiseSource, System, Unknown};
 use sumac_num::C64;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
@@ -317,6 +317,42 @@ pub fn ac(sys: &System, s: &Sums, f: f64) -> Vec<C64> {
 
 /// Noise voltage density at an unknown, in V/sqrt(Hz).
 pub fn noise(sys: &System, s: &Sums, x: &[f64], gmin: f64, f: f64, out: Unknown) -> f64 {
+    noise_with(sys, s, x, gmin, f, out, |n, _| n.white)
+}
+
+/// The same as ngspice has it. For the shot noise of a current it takes `2 q |i|`. But a current
+/// is the difference of two streams, one in each direction, and the noise goes with their sum.
+/// It also counts what flows through `gmin`, which is no part of the device. `current` gets the
+/// label of a generator and the internal values of its device. If it is one of that kind, it
+/// returns the `i` that ngspice takes, zero if ngspice does not have that generator.
+///
+/// So a comparison is about all the rest: the other generators, the flicker noise, and the way
+/// of each to the output. What the shot noise is, other tests hold against closed forms.
+pub fn noise_of_ngspice(
+    sys: &System,
+    s: &Sums,
+    x: &[f64],
+    gmin: f64,
+    f: f64,
+    out: Unknown,
+    current: impl Fn(&str, &dyn Fn(&str) -> f64) -> Option<f64>,
+) -> f64 {
+    noise_with(sys, s, x, gmin, f, out, |n, internal| {
+        current(n.label, internal).map_or(n.white, |i| 2.0 * 1.6021766208e-19 * i.abs())
+    })
+}
+
+/// Noise with a white part of each generator of a device that `white` makes from the generator
+/// and the internal values of the device.
+fn noise_with(
+    sys: &System,
+    s: &Sums,
+    x: &[f64],
+    gmin: f64,
+    f: f64,
+    out: Unknown,
+    white: impl Fn(&NoiseSource, &dyn Fn(&str) -> f64) -> f64,
+) -> f64 {
     let mut b = vec![C64::from(0.0); sys.len()];
     b[out as usize] = C64::from(1.0);
     let gain = solve(sys, s, f, true, b);
@@ -329,8 +365,11 @@ pub fn noise(sys: &System, s: &Sums, x: &[f64], gmin: f64, f: f64, out: Unknown)
             let mut found = Vec::new();
             b.noise(&cx, i, &mut found);
             let index = &t.index[i * t.n_local..][..t.n_local];
+            let mut values = vec![f64::NAN; b.internal_names().len()];
+            b.internals(&cx, i, &mut values);
+            let internal = |name: &str| values[b.internal_names().iter().position(|n| *n == name).unwrap()];
             for n in found {
-                let density = n.white + n.flicker / f.powf(n.exponent);
+                let density = white(&n, &internal) + n.flicker / f.powf(n.exponent);
                 sum += density * power(index[n.from as usize], index[n.to as usize]);
             }
         }

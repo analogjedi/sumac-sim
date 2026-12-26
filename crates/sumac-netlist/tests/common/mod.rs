@@ -21,7 +21,7 @@ pub fn sky130() -> Option<PathBuf> {
     if path.is_file() {
         return Some(path);
     }
-    println!("skipped: no SKY130 library at '{}', set SUMAC_SKY130", path.display());
+    println!("skipped: no SKY130 library; set SUMAC_SKY130 to its path");
     None
 }
 

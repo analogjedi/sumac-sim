@@ -12,9 +12,14 @@ python3 cosim/build.py python    --class Pwm -o libpwm.dylib cosim/examples/pwm.
 
 `-G NAME=VALUE` sets a parameter of the top module, `--phase clk=1` applies an
 input after the others that change at the same moment, `-D`, `-I` and
-`--pass=FLAG` go to the compiler. Verilator 5.046, Icarus 13.0 or a Python 3 with
-its shared library and headers has to be installed for the respective path;
-`python3 cosim/build.py check` says what is missing. On Linux the names end in `.so`.
+`--pass=FLAG` go to the compiler. On Linux the names end in `.so`.
+
+`python3 cosim/build.py check` says what is missing here. Verilog needs Verilator
+5.046 or Icarus 13.0, and up to 26.04 the packages of Ubuntu are older: the manual says
+[how to get them](../docs/manual.md#getting-verilator-and-icarus). A Python model
+runs in the Python of an activated virtual environment, of uv or of the system, and
+never in conda's by itself:
+[which one, and how it gets its packages](../docs/manual.md#which-python-a-model-runs-in).
 
 ## Examples
 
@@ -78,8 +83,8 @@ Icarus (`host/tests/adapters.rs`), with these exceptions:
 * A Verilator model may read any node with the DPI functions
   `sumac_probe_open` and `sumac_probe_read` (see `host/tests/models/probe.sv`).
 * Libraries made by the Icarus and Python paths refer to files by absolute path.
-* The Python library embeds the interpreter that ran `build.py`, or uses the one
-  already in the process.
+* A Python model runs in the Python for which it was built. If another version is in
+  the process already, it is refused.
 * Nothing here can save and restore its state.
 
 ## SystemC

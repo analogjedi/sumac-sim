@@ -574,8 +574,10 @@ impl<'d> Builder<'_, 'd> {
                 "temp" => live.temp = Some(p.formula),
                 "dtemp" => live.dtemp = Some(p.formula),
                 "noisy" => live.noisy = Some(p.formula),
-                // They only matter if no value is given.
-                "l" | "w" | "bv_max" => {}
+                // For flicker noise.
+                "l" => live.l = Some(p.formula),
+                "w" => live.w = Some(p.formula),
+                "bv_max" => {}
                 "scale" if p.formula.constant() == Some(1.0) => {}
                 other => return fault(p.formula.text, format!("'{name}' depends on voltages, so '{other}' is not supported")),
             }

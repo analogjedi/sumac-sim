@@ -95,6 +95,9 @@ impl DeviceBatch for Open {
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
         self.batch.noise(cx, instance, out)
     }
+    fn no_noise(&self, cx: &EvalCx<'_>, instance: usize) -> Option<&'static str> {
+        self.batch.no_noise(cx, instance)
+    }
     fn internal_names(&self) -> &[&'static str] {
         self.batch.internal_names()
     }

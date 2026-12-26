@@ -238,10 +238,6 @@ impl<'d> Elaborator<'d> {
                 self.circuit.analyses.push(a);
             }
         }
-        let noise = self.circuit.analyses.iter().any(|a| matches!(a, Analysis::Noise { .. }));
-        if noise && self.has_quiet_resistor {
-            self.scope.warn("", "resistors whose value depends on voltages have no noise, as in ngspice");
-        }
 
         for (keyword, rest) in &cards {
             if matches!(*keyword, ".save" | ".probe" | ".print" | ".plot") {

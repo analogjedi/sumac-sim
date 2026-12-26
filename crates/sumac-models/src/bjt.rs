@@ -4,7 +4,7 @@
 
 //! Bipolar transistor: the Gummel-Poon model, SPICE level 1.
 
-use crate::card::constants::{CELSIUS, K};
+use crate::card::constants::{CELSIUS, K, Q};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape, NOWHERE};
 use crate::junction::{self, at_temperature, critical_voltage, silicon_gap, thermal_voltage, Depletion};
@@ -506,6 +506,36 @@ fn crowding<L: Lane, const V: usize>(x: Dual<L, V>) -> Dual<L, V> {
     (constant(1.0) - r * s) * s * L::splat(3.0 / (PI * PI))
 }
 
+/// Current of a junction with the saturation current `is`, which may be missing.
+#[inline(always)]
+fn junction<L: LaneWith<Dual<L, V>>, const V: usize>(v: Dual<L, V>, is: L, vte: L) -> Dual<L, V> {
+    let zero = L::splat(0.0);
+    L::cond(is.is_gt(zero), || junction::ideal(v, vte) * is, || Dual::constant(zero))
+}
+
+/// What passes the base from the emitter and what passes it from the collector, less the
+/// saturation current each, and the charge that is in their way, relative to that at zero bias.
+#[inline(always)]
+fn through_the_base<L: LaneWith<Dual<L, V>>, const V: usize>(
+    p: &Params<L>,
+    vbe: Dual<L, V>,
+    vbc: Dual<L, V>,
+) -> [Dual<L, V>; 3] {
+    let one = L::splat(1.0);
+    let forward = junction(vbe, p.is_forward, p.vte_forward);
+    let reverse = junction(vbc, p.is_reverse, p.vte_reverse);
+    // A base that is about to be punched through is far outside what the model
+    // describes, but must not turn currents round.
+    let width = one - vbc * p.inv_early_forward - vbe * p.inv_early_reverse;
+    let width = width.max(Dual::constant(L::splat(1e-3))).recip();
+    let injected = (forward * p.inv_knee_forward + reverse * p.inv_knee_reverse) * L::splat(4.0) + one;
+    let injected = injected.max(Dual::constant(L::splat(1e-12)));
+    let half = L::splat(0.5);
+    let rolled =
+        L::cond(p.rolloff.is_lt(half).or(p.rolloff.is_gt(half)), || injected.powf(p.rolloff), || injected.sqrt());
+    [forward, reverse, width * (rolled + one) * half]
+}
+
 /// The equations between the inner terminals.
 struct Transistor {
     polarity: f64,
@@ -535,26 +565,11 @@ impl<const V: usize, const B: usize> Model<V, B, 2> for Transistor {
         let nothing = Dual::constant(zero);
         let (vbe, vbc, vsub, vbb) = (v[VBE], v[VBC], v[VSUB], v[VBB]);
         let gmin = p.multiplier * gmin;
-        let junction =
-            |v: Dual<L, V>, is: L, vte: L| L::cond(is.is_gt(zero), || junction::ideal(v, vte) * is, || nothing);
 
-        let forward = junction(vbe, p.is_forward, p.vte_forward);
-        let reverse = junction(vbc, p.is_reverse, p.vte_reverse);
+        let [forward, reverse, base_charge] = through_the_base(p, vbe, vbc);
         let i_be = forward * p.inv_beta_forward + junction(vbe, p.is_leak_e, p.vte_leak_e) + vbe * gmin;
         let i_bc = reverse * p.inv_beta_reverse + junction(vbc, p.is_leak_c, p.vte_leak_c) + vbc * gmin;
         let i_sub = junction(vsub, p.is_substrate, p.vte_substrate) + vsub * gmin;
-
-        // Charge in the base relative to that at zero bias. A base that is about
-        // to be punched through is far outside what the model describes, but
-        // must not turn currents round.
-        let width = one - vbc * p.inv_early_forward - vbe * p.inv_early_reverse;
-        let width = width.max(Dual::constant(L::splat(1e-3))).recip();
-        let injected = (forward * p.inv_knee_forward + reverse * p.inv_knee_reverse) * L::splat(4.0) + one;
-        let injected = injected.max(Dual::constant(L::splat(1e-12)));
-        let half = L::splat(0.5);
-        let rolled =
-            L::cond(p.rolloff.is_lt(half).or(p.rolloff.is_gt(half)), || injected.powf(p.rolloff), || injected.sqrt());
-        let base_charge = width * (rolled + one) * half;
 
         let arriving = forward / base_charge;
         let leaving = reverse / base_charge;
@@ -646,20 +661,28 @@ impl<const V: usize, const B: usize> Model<V, B, 2> for Transistor {
         p.four_kt
     }
 
-    fn noise<L: LaneWith<Dual<L, V>>>(&self, p: &Params<L>, _: &[L; V], flows: &[Flow<L, V>; B]) -> Vec<BranchNoise<L>> {
-        let collector = flows[TRANSPORT].i.v - flows[BASE_COLLECTOR].i.v;
+    fn noise<L: LaneWith<Dual<L, V>>>(&self, p: &Params<L>, v: &[L; V], flows: &[Flow<L, V>; B]) -> Vec<BranchNoise<L>> {
+        let white = |branch, white, label| BranchNoise {
+            branch,
+            white,
+            flicker: L::splat(0.0),
+            exponent: L::splat(1.0),
+            label,
+        };
+        // The base is passed from both ends, and each of the two streams is a noise of its own.
+        // Of the current, their difference, nothing may be left: a saturated transistor.
+        let [vbe, vbc] = [VBE, VBC].map(|k| Dual::constant(v[k]));
+        let [forward, reverse, base_charge]: [Dual<L, V>; 3] = through_the_base(p, vbe, vbc);
+        let streams = (forward.v + p.is_forward + reverse.v + p.is_reverse) / base_charge.v;
         let base = flows[BASE_EMITTER].i.v + flows[BASE_COLLECTOR].i.v;
-        let zero = L::splat(0.0);
+        let flicker = p.flicker * base.abs().powf(p.flicker_exponent);
+        let shot = |branch: usize, input, label| junction::noise(branch, &flows[branch], v, input, p.four_kt, label);
         vec![
-            BranchNoise {
-                branch: BASE,
-                white: flows[BASE].i.d[VBB] * p.four_kt,
-                flicker: zero,
-                exponent: L::splat(1.0),
-                label: "rb",
-            },
-            BranchNoise { label: "ic", ..junction::noise(TRANSPORT, collector, zero, p.flicker_exponent) },
-            BranchNoise { label: "ib", ..junction::noise(BASE_EMITTER, base, p.flicker, p.flicker_exponent) },
+            white(BASE, flows[BASE].i.d[VBB] * p.four_kt, "rb"),
+            white(TRANSPORT, streams * (2.0 * Q), "ic"),
+            BranchNoise { flicker, ..shot(BASE_EMITTER, VBE, "ib") },
+            shot(BASE_COLLECTOR, VBC, "ibc"),
+            shot(SUBSTRATE, VSUB, "is"),
         ]
     }
 

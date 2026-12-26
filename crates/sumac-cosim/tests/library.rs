@@ -363,6 +363,6 @@ fn the_header_and_the_loader_describe_the_same_layout() {
     if compiler().args(["-x", "c++", "-fsyntax-only"]).arg(&empty).output().unwrap().status.success() {
         check(["-x", "c++", "-std=c++11"]);
     } else {
-        println!("skipped the_header_and_the_loader_describe_the_same_layout: the C compiler cannot compile C++");
+        println!("in part the_header_and_the_loader_describe_the_same_layout: the C compiler cannot compile C++");
     }
 }

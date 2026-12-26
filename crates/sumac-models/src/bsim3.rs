@@ -4,11 +4,12 @@
 //! `capmod = 3` with 60 % of the channel charge at the source, and noise models 1
 //! and 2. A card that asks for anything else is refused. The equations, the
 //! constants and the order of the smoothing functions are those of version 3.2
-//! in ngspice (`bsim3v32`), with two exceptions:
+//! in ngspice (`bsim3v32`), with three exceptions:
 //!
 //! * ngspice multiplies the junction capacitances by their temperature factor
 //!   again in every analysis. Here they depend on the temperature alone.
 //! * Slopes are exact derivatives. The original leaves out some terms.
+//! * The junctions have shot noise. The original has none.
 //!
 //! `paramchk = 1` pulls a few parameters back into range, as the original does
 //! and as ngspice does unless its start file says `set ng_nomodcheck`. Every
@@ -25,7 +26,7 @@ use crate::junction::Depletion;
 use crate::{error, only};
 use sumac_bsim4::limiting;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
-use sumac_device::{BuildError, DeviceBuilder, System, UnknownKind};
+use sumac_device::{junction_noise, BuildError, DeviceBuilder, System, UnknownKind};
 use sumac_num::{Dual, Lane, LaneWith, MaskOps};
 use std::collections::{BTreeMap, HashSet};
 use std::f64::consts::PI;
@@ -1193,7 +1194,18 @@ impl Model<3, 4, 2> for Transistor {
             }
         };
         let white = white * p.four_kt;
-        vec![BranchNoise { branch: CHANNEL, white, flicker, exponent: p.ef, label: "id" }]
+        // Shot noise of the two junctions, which the reference leaves out.
+        let across = [Dual::input(v[VBS], 0), Dual::input(v[VBS] - v[VDS], 0)];
+        let shot = |branch, junction: &Junction<L>, v: Dual<L, 3>, label| {
+            let i = junction.current(v, 0.0) * p.multiplier;
+            let white = junction_noise(i.v, i.d[0], v.v, p.four_kt);
+            BranchNoise { branch, white, flicker: zero, exponent: k(1.0), label }
+        };
+        vec![
+            BranchNoise { branch: CHANNEL, white, flicker, exponent: p.ef, label: "id" },
+            shot(BODY_SOURCE, &p.source, across[0], "ibs"),
+            shot(BODY_DRAIN, &p.drain, across[1], "ibd"),
+        ]
     }
 
     fn internals<L: LaneWith<Dual<L, 3>>>(&self, p: &Params<L>, v: &[L; 3], flows: &[Flow<L, 3>; 4]) -> Vec<L> {

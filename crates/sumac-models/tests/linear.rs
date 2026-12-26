@@ -104,6 +104,45 @@ fn quiet_resistors_make_no_noise() {
     assert!(build(&c).noise.is_empty());
 }
 
+/// A size counts for flicker noise only. ngspice 47 has no number for the noise here.
+#[test]
+fn a_size_of_zero_does_not_spoil_thermal_noise() {
+    let mut c = Circuit::new("");
+    let r = resistor("r1", &mut c, 100.0).with("l", 0.0).with("w", 0.0);
+    c.add(r).unwrap();
+    let noise = build(&c).noise;
+    assert!(noise.len() == 1 && noise[0].white > 0.0 && noise[0].flicker == 0.0);
+}
+
+/// `noise` on a model card says whether its resistors have thermal and flicker
+/// noise, unless one of them says otherwise. So it is in ngspice 47 for all six.
+#[test]
+fn the_model_says_whether_there_is_noise() {
+    for (model, device, expected) in [
+        (Some(1.0), None, true),
+        (Some(0.0), None, false),
+        (Some(0.0), Some(1.0), true),
+        (Some(1.0), Some(0.0), false),
+        (None, None, true),
+        (None, Some(0.0), false),
+    ] {
+        for spelling in ["noise", "noisy"] {
+            let mut c = Circuit::new("");
+            let mut r = resistor("r1", &mut c, 100.0);
+            let params: Vec<(&str, f64)> = [("kf", 1e-20)].into_iter().chain(model.map(|v| (spelling, v))).collect();
+            let card = ModelCard { name: "x".into(), kind: ModelKind::R, params: params.into_iter().collect() };
+            r = r.with_model(c.add_model(card));
+            if let Some(v) = device {
+                r = r.with("noisy", v);
+            }
+            c.add(r).unwrap();
+            let noise = build(&c).noise;
+            assert_eq!(!noise.is_empty(), expected, "model {spelling}={model:?}, device {device:?}");
+            assert!(noise.iter().all(|n| n.white > 0.0 && n.flicker == 1e-20));
+        }
+    }
+}
+
 #[test]
 fn mistakes_name_the_culprit() {
     let card =
@@ -137,6 +176,7 @@ fn mistakes_name_the_culprit() {
         (on(Resistor), r(&[("bogus", 1.0)]), "e1: model 'x' has an unknown parameter 'bogus'"),
         (on(Resistor), r(&[("sw_et", 1.0)]), "e1: parameter 'sw_et' of model 'x': self-heating is not supported"),
         (on(Resistor), r(&[("rsh", f64::INFINITY)]), "e1: parameter 'rsh' of model 'x' is inf"),
+        (on(Resistor), r(&[("rsh", 1.0), ("noise", 0.5)]), "e1: 'noise' of model 'x' is 0.5, only 0 and 1 are supported"),
         (
             on(Resistor).with("w", 1e-6),
             r(&[("rsh", 1.0), ("dw", 0.5e-6)]),

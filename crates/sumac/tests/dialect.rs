@@ -14,7 +14,8 @@ use std::process::Command;
 fn ngspice(program: &Path, name: &str, deck: &str) -> Vec<Plot> {
     let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-dialect-{name}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(".spiceinit"), "set ngbehavior=hsa\n").unwrap();
+    // Without the second word a resistor whose value is an equation has no noise there.
+    std::fs::write(folder.join(".spiceinit"), "set ngbehavior=hsa\nset enable_noisy_r\n").unwrap();
     std::fs::write(folder.join("deck.cir"), deck).unwrap();
     let out = folder.join("out.raw");
     let run = Command::new(program).args(["-b", "-r", "out.raw", "deck.cir"]).current_dir(&folder).output().unwrap();
@@ -39,7 +40,7 @@ fn near(a: &[f64], b: &[f64], tolerance: f64) -> bool {
 /// Runs each deck, given without its title, and compares one signal at its last
 /// point with the value given by hand.
 fn check(test: &str, rows: &[(&str, &str, &[f64])]) {
-    let program = tools::ngspice(test);
+    let program = tools::ngspice_for_a_part(test);
     for (k, (deck, signal, by_hand)) in rows.iter().enumerate() {
         let deck = format!("title\n{deck}\n.end\n");
         let design = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap_or_else(|e| panic!("{deck}{e}"));
@@ -216,6 +217,98 @@ fn resistors_without_noise() {
             ("v1 a 0 1\nr1 a b 1k noise=0\nr2 b 0 1k\n.op", "b", &[0.5]),
         ],
     );
+}
+
+/// A resistor whose value is an equation of voltages. Its thermal noise is that of the
+/// resistance which the equation gives; the slope decides how much of it is seen.
+#[test]
+fn noise_of_resistors_with_an_equation() {
+    let four_kt: f64 = 4.0 * 1.380649e-23 * 300.15;
+    // 1 mA through 1 kohm and 500 ohm for each volt: 2 V, 2 kohm, and 4 kohm for small signals.
+    let deck = |r1: &str| format!("i1 0 a dc 1m ac 1\nr1 a 0 {r1}\n.noise v(a) i1 lin 1 1k 1k");
+    let loud = 4e3 * (four_kt / 2e3).sqrt();
+    let hot = loud * (400.0f64 / 300.15).sqrt();
+    // At 0 V the equation has a value like anywhere else, even if its slope has none.
+    let idle = |r1: &str| deck(r1).replace("dc 1m", "dc 0");
+    let small = (four_kt * 1e3).sqrt();
+    check(
+        "noise_of_resistors_with_an_equation",
+        &[
+            (&deck("r='1k+500*v(a)'"), "onoise_spectrum", &[loud]),
+            (&deck("r='1k+500*v(a)' noisy=0"), "onoise_spectrum", &[0.0]),
+            (&deck("r='1k+500*v(a)' noise=0"), "onoise_spectrum", &[0.0]),
+            (&deck("r='1k+500*v(a)' noisy=1"), "onoise_spectrum", &[loud]),
+            (&deck("r='1k+500*v(a)' l=0 w=0"), "onoise_spectrum", &[loud]),
+            (&format!(".temp 126.85\n{}", deck("r='1k+500*v(a)'")), "onoise_spectrum", &[hot]),
+            (&idle("r='1k+500*v(a)'"), "onoise_spectrum", &[small]),
+            (&idle("r='1k+500*sqrt(abs(v(a)))'"), "onoise_spectrum", &[small]),
+            // No other current that an expression gives has noise.
+            (&deck("1k noise=0\nb1 a 0 i='1m*v(a)'\ng1 a 0 cur='1m*v(a)'"), "onoise_spectrum", &[0.0]),
+        ],
+    );
+
+    // Two of them share the current: 2/3 V, 4/3 kohm, and for small signals 16/9 kohm each.
+    // They make twice the noise of one, but ngspice counts one. Nor does it look at the
+    // temperature on the line.
+    let two = |count: f64| 8e3 / 9.0 * (count * four_kt / (4e3 / 3.0)).sqrt();
+    // With a model, the card describes the noise. ngspice does not read it.
+    let flicker = 1e-22 * 1e-6 / (4e-6 * 2e-6) / 1e3;
+    let modelled = 4e3 * (four_kt / 2e3 + flicker).sqrt();
+    assert!(modelled > 1.4 * loud, "the flicker noise counts here");
+    let program = tools::ngspice("noise_of_resistors_with_an_equation");
+    for (k, (r1, by_hand, theirs)) in [
+        ("r='1k+500*v(a)' m=2", two(2.0), two(1.0)),
+        ("r='1k+500*v(a)' temp=126.85", hot, loud),
+        ("rm r='1k+500*v(a)' l=4u w=2u\n.model rm r noise=1 kf=1e-22 af=2", modelled, loud),
+        ("rm r='1k+500*v(a)' l=4u w=2u\n.model rm r noise=0 kf=1e-22 af=2", 0.0, loud),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let text = format!("title\n{}\n.end\n", deck(r1));
+        let run = Design::parse(&text, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert_eq!(run.warnings, [""; 0], "{r1}");
+        let ours = last(&run.plots, "onoise_spectrum");
+        assert!(near(&ours, &[by_hand], 1e-6), "{r1}: {ours:?}, by hand {by_hand}");
+        if let Some(program) = &program {
+            let found = last(&ngspice(program, &format!("equation{k}"), &text), "onoise_spectrum");
+            assert!(near(&found, &[theirs], 1e-5), "{r1}: ngspice has changed: {found:?} instead of {theirs}");
+        }
+    }
+}
+
+/// Nobody knows the thermal noise of a resistance of 0 or below, and the run says which
+/// resistor has one. `c` decides; the constant resistor beside them has noise as always.
+///
+/// The same holds for one that is given as a number. ngspice takes the noise of its opposite
+/// away from that of the others there, and has 4.07 nV where 500 ohm alone make 5.76 nV.
+#[test]
+fn a_resistance_below_zero_makes_no_thermal_noise() {
+    let four_kt: f64 = 4.0 * 1.380649e-23 * 300.15;
+    let message = "has a resistance of 0 or below at the operating point and makes no thermal noise";
+    for r2 in ["-1k", "r='-1k*(1+0*v(a))'", "1k ac=-1k"] {
+        let deck = format!("title\ni1 0 a dc 0 ac 1\nr1 a 0 500\nr2 a 0 {r2}\n.noise v(a) i1 lin 1 1k 1k\n.end\n");
+        let run = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert_eq!(run.warnings, [format!("noise: r2 {message}")], "{r2}");
+        let ours = last(&run.plots, "onoise_spectrum");
+        assert!(near(&ours, &[1e3 * (four_kt / 500.0).sqrt()], 1e-6), "{r2}: {ours:?}");
+    }
+    for (volts, gain, warnings) in [
+        (-3.0, 3e3, vec![format!("noise: x1.r1 {message} (and 1 more like it)")]),
+        (0.0, 0.0, vec![format!("noise: x1.r1 {message} (and 1 more like it)")]),
+        (6.0, 0.75e3, vec![]),
+    ] {
+        let deck = format!(
+            "title\ni1 0 a dc 0 ac 1\nr0 a 0 1k\nvc c 0 {volts}\nx1 a c pair\n.subckt pair a c\n\
+             r1 a 0 r='1k*v(c)'\nr2 a 0 r='1k*v(c)'\n.ends\n.noise v(a) i1 lin 1 1k 1k\n.end\n"
+        );
+        let run = Design::parse(&deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert_eq!(run.warnings, warnings, "{volts} V");
+        // What is there comes from 1 kohm, and from two times 6 kohm where they make noise.
+        let density = four_kt * if volts > 0.0 { 1e-3 + 2.0 / 6e3 } else { 1e-3 };
+        let ours = last(&run.plots, "onoise_spectrum");
+        assert!((ours[0] - gain * density.sqrt()).abs() < 1e-6 * gain * density.sqrt() + 1e-15, "{volts} V: {ours:?}");
+    }
 }
 
 /// The levels that exist are named with the one that does not.

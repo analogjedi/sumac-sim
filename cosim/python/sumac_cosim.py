@@ -30,7 +30,9 @@ drives one, ends the simulation.
 
 import ctypes as C
 import itertools
+import os
 import runpy
+import sys
 import traceback
 
 NEVER = 2 ** 64 - 1
@@ -38,7 +40,7 @@ ABI = 1
 OK, FINISHED, EUNSUPPORTED, EMODEL, EUSAGE = 0, 1, -1, -2, -3
 _IN, _OUT, _LOGIC, _REAL = 0, 1, 0, 1
 _CAPS = 1 | 2  # lookahead, resettable
-_ERROR = 2
+_WARNING, _ERROR = 1, 2
 
 
 def femtoseconds(seconds):
@@ -343,8 +345,9 @@ def _inputs(pointer, count):
     return [(c.id, c.logic, c.real) for c in pointer[:count]]
 
 
-def table_address(model_file, class_name):
-    """The address of a table of functions for this class. Called by the library."""
+def table_address(model_file, class_name, prefix):
+    """The address of a table of functions for this class. Called by the library, which was built for the
+    packages of the Python at `prefix`."""
     loaded = []
 
     def model_class():
@@ -354,6 +357,11 @@ def table_address(model_file, class_name):
 
     def create(host, config):
         try:
+            if not loaded and os.path.realpath(sys.prefix) != os.path.realpath(prefix):
+                # The first model of the process has started another one of the same version.
+                host[0].log(host[0].ctx, _WARNING, ("%s was built for the Python in %s and gets its packages from %s, which "
+                                                    "this process had started before" % (model_file, prefix, sys.prefix))
+                            .encode(errors="replace"))
             c = config[0]
             args = [c.argv[k].decode() for k in range(c.argc)]
             engine = _Engine(_Runner(model_class(), args, c.seed))

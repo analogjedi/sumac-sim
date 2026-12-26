@@ -14,19 +14,25 @@ named, one line each, and exits with 1 if there is anything. It exits with 3 if
 a simulator is installed and does not say which version it is: that one is not
 missing, it does not work.
 
+A model in Python runs in the first of these that has a shared library and
+Python.h: the one that the variable PYTHON names, and then no other; an activated
+virtual environment; the one of uv; /usr/bin/python3 on Linux; a python3 in PATH.
+conda's is taken only if PYTHON names it. Standard error says which one it is, if
+it is not the one that runs this script.
+
 All libraries export the interface of crates/sumac-cosim/include/sumac_cosim.h.
 Intermediate files go to <output>.build, which is removed first. The Icarus and
 Python libraries refer to files by absolute path, so they cannot be moved alone.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import sysconfig
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INCLUDE = os.path.join(HERE, "..", "crates", "sumac-cosim", "include")
@@ -36,6 +42,7 @@ LOGIC, REAL = 0, 1
 # The oldest versions that will do. Verilator: --sched-zero-delay is from 5.046.
 VERILATOR = (5, 46)
 ICARUS = (13, 0)
+HOW = '"Getting Verilator and Icarus" in docs/manual.md says how to get it'
 
 
 class Refused(Exception):
@@ -94,25 +101,29 @@ def lacking(language):
     if language == "verilator":
         program = found("VERILATOR", "verilator")
         if not program:
-            return "Verilator was not found; %d.%03d or later is needed" % VERILATOR
+            return "Verilator was not found; %d.%03d or later is needed. %s" % (*VERILATOR, HOW)
         have = version([program, "--version"], r"Verilator (\d+)\.(\d+)")
         if have < VERILATOR:
-            return "Verilator %d.%03d or later is needed, and this is %d.%03d" % (*VERILATOR, *have)
+            return "Verilator %d.%03d or later is needed, and this is %d.%03d. %s" % (*VERILATOR, *have, HOW)
         for what, variable, usual in (("a C++ compiler", "CXX", "c++"), ("make", "MAKE", "make")):
             if not found(variable, usual):
                 return "%s was not found, which Verilator needs" % what
     elif language == "icarus":
         program = found("IVERILOG", "iverilog")
         if not program or not found("VVP", "vvp"):
-            return "Icarus Verilog was not found; %d.%d or later is needed" % ICARUS
+            return "Icarus Verilog was not found; %d.%d or later is needed. %s" % (*ICARUS, HOW)
         have = version([program, "-V"], r"Icarus Verilog version (\d+)\.(\d+)")
         if have < ICARUS:
-            return "Icarus Verilog %d.%d or later is needed, and this is %d.%d" % (*ICARUS, *have)
+            return "Icarus Verilog %d.%d or later is needed, and this is %d.%d. %s" % (*ICARUS, *have, HOW)
     else:
-        library, header = python_library(), os.path.join(sysconfig.get_path("include"), "Python.h")
-        for place in (library, header):
-            if not os.path.exists(place):
-                return "this Python (%s) has no %s; Debian has it in the package python3-dev" % (sys.executable, place)
+        its, passed = chosen_python()
+        if not its and os.environ.get("PYTHON"):
+            return ("%s. While it is set no other is looked at: unset it, or let it name another. The system's on Debian "
+                    "and Ubuntu needs the package python3-dev" % passed[0])
+        if not its:
+            return ("no Python was found that has a shared library and Python.h and is not conda's: %s. Either of these "
+                    "brings one: 'uv python install 3.13', which needs no root (https://docs.astral.sh/uv), or 'sudo "
+                    "apt-get install python3-dev' for the system's on Debian and Ubuntu" % "; ".join(passed))
     return None
 
 
@@ -404,9 +415,98 @@ def icarus(options, build):
 # ------------------------------------------------------------------- Python
 
 
-def python_library():
-    var = sysconfig.get_config_var
-    return os.path.join(var("PYTHONFRAMEWORKPREFIX") or var("LIBDIR"), var("LDLIBRARY"))
+# Any Python runs this script. The one in which a model runs has to have a shared library
+# and Python.h, and it brings the packages that the model imports. Only a Python itself
+# knows where its things are, and even that is not always true: conda's names a static
+# library that it does not have, and does not name the shared one, which it has.
+QUESTION = """
+import json, os, sys, sysconfig
+v = sysconfig.get_config_var
+names = ["libpython%s%s" % (v("LDVERSION"), end) for end in (".so", ".so.1.0", ".dylib")]
+if not (v("LDLIBRARY") or ".a").endswith(".a"):
+    names.insert(0, v("LDLIBRARY"))
+folders = [f for f in (v("PYTHONFRAMEWORKPREFIX"), v("LIBDIR"), sys.base_prefix + "/lib") if f]
+headers = [f for f in (sysconfig.get_path("include"), v("INCLUDEPY")) if f]
+json.dump({"program": sys.executable, "prefix": sys.prefix, "version": sys.version.split()[0],
+           "fit": sys.implementation.name == "cpython" and sys.version_info >= (3, 9),
+           "conda": os.path.isdir(sys.base_prefix + "/conda-meta"),
+           "library": next(((f, n) for n in names for f in folders if os.path.exists(f + "/" + n)), None),
+           "headers": next((f for f in headers if os.path.exists(f + "/Python.h")), None)}, sys.stdout)
+"""
+SYSTEM = ["/usr/bin/python3"] if sys.platform.startswith("linux") else []  # elsewhere the first in PATH
+
+
+def examined(program, named=False):
+    """What a Python says of itself, or None, and what speaks against it."""
+    command = [program, "-I", "-c", QUESTION]
+    try:
+        its = json.loads(subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout)
+    except FileNotFoundError:
+        return None, "%s is not there" % program
+    except (OSError, ValueError):
+        return None, "%s does not answer" % program
+    for wrong, why in ((its["conda"] and not named, "is conda's"), (not its["fit"], "is not CPython 3.9 or later"),
+                       (not its["library"], "has no shared library"), (not its["headers"], "has no Python.h")):
+        if wrong:
+            return None, "%s (%s) %s" % (program, its["version"], why)
+    return its, None
+
+
+def why_none(said):
+    """Why uv has named no Python, from what it said."""
+    said = re.sub(r"\033\[[\d;]*m", "", said).strip()  # FORCE_COLOR colors it.
+    if "No interpreter found" in said:
+        return "uv has no Python of its own"
+    if "unexpected argument" in said:
+        return "uv is too old to be asked for its own Python, which takes 0.6.8 or later"
+    return "uv names none and says '%s'" % said.partition("\n")[0]
+
+
+@functools.lru_cache(maxsize=None)
+def chosen_python():
+    """The Python in which models run here, or None, and what speaks against those that were passed over."""
+    named = os.environ.get("PYTHON")
+    if named:
+        program = shutil.which(named)
+        its, why = examined(program, named=True) if program else (None, "there is no such program")
+        return its, ["PYTHON is '%s', and %s" % (named, why)] if why else []
+    programs, passed = [], []
+    if os.environ.get("VIRTUAL_ENV"):
+        programs.append(os.path.join(os.environ["VIRTUAL_ENV"], "bin", "python3"))
+    # A shell that was open when uv was installed does not have it in its PATH.
+    uv = shutil.which("uv") or shutil.which("uv", path=os.path.expanduser("~/.local/bin"))
+    # Without --system it also gives an environment that is active, conda's too, or that is in this folder.
+    only = ["--system", "--managed-python", "--no-python-downloads", "--no-project", "--no-config"]
+    done = uv and subprocess.run([uv, "python", "find", *only], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if done and done.returncode == 0:
+        programs.append(done.stdout.strip())
+    else:
+        passed.append(why_none(done.stderr) if uv else "uv is not installed")
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    programs += SYSTEM + [os.path.join(folder, "python3") for folder in folders if os.path.isabs(folder)]
+    # Many systems have one folder as /bin and as /usr/bin. The program itself is a link in an environment.
+    programs = [os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)) for p in programs]
+    for program in dict.fromkeys(programs):
+        if os.access(program, os.X_OK):
+            its, why = examined(program)
+            if its:
+                return its, passed
+            passed.append(why)
+    return None, passed
+
+
+def say_which_python():
+    its, _ = chosen_python()
+    active, over = os.environ.get("VIRTUAL_ENV"), None
+    if active and not os.environ.get("PYTHON"):
+        # The first to be looked at. Whoever has activated it expects a model to find its packages.
+        _, over = examined(os.path.join(active, "bin", "python3"))
+    if its["program"] != sys.executable or over:
+        print("build.py: models in Python run in %s (%s)" % (its["program"], its["version"]), file=sys.stderr)
+    if its["conda"]:
+        print("build.py: that Python is conda's, with which Sumac is not tested", file=sys.stderr)
+    if over:
+        print("build.py: the active virtual environment is passed over: %s" % over, file=sys.stderr)
 
 
 def python(options, build):
@@ -415,15 +515,21 @@ def python(options, build):
     if options.param or options.phase or options.define or options.include or options.allow_z:
         raise Refused("-D, -I, -G, --phase and --allow-z are for HDL sources; set these in the model")
     model = os.path.abspath(options.sources[0])
-    with open(model) as f:
-        compile(f.read(), model, "exec")
-    library = python_library()
+    its, _ = chosen_python()
+    say_which_python()
+    # The one that runs this script may know another syntax.
+    look = "import sys; sys.tracebacklimit = 0; name = sys.argv[1]; compile(open(name, 'rb').read(), name, 'exec')"
+    run([its["program"], "-c", look, model])
+    folder, name = its["library"]
+    library = os.path.join(folder, name)
     defines = {"SUMAC_PY_DIR": os.path.join(HERE, "python"), "SUMAC_PY_MODEL": model,
-               "SUMAC_PY_CLASS": options.cls, "SUMAC_PY_LIBRARY": library}
+               "SUMAC_PY_CLASS": options.cls, "SUMAC_PY_LIBRARY": library,
+               "CHOSEN_PYTHON": its["program"], "CHOSEN_PREFIX": its["prefix"]}
     run([cc()] + shared_flags() + ["-D%s=%s" % (k, c_string(v)) for k, v in defines.items()]
-        + ["-I" + sysconfig.get_path("include"), "-o", options.output,
-           os.path.join(HERE, "python", "embed.c"), library, "-Wl,-rpath," + os.path.dirname(library)]
-        + (["-ldl"] if sys.platform != "darwin" else []))
+        + ["-I" + its["headers"], "-o", options.output, os.path.join(HERE, "python", "embed.c"),
+           library, "-Wl,-rpath," + folder]
+        # The old kind of rpath, so that LD_LIBRARY_PATH does not lead to the library of another Python.
+        + (["-Wl,--disable-new-dtags", "-ldl"] if sys.platform != "darwin" else []))
 
 
 LANGUAGES = {"verilator": verilator, "icarus": icarus, "python": python}
@@ -442,6 +548,8 @@ def check(languages):
         if why:
             print("%s: %s" % (language, why))
             status = max(status, 1)
+        elif language == "python":
+            say_which_python()
     return status
 
 

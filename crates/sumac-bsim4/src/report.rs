@@ -9,7 +9,7 @@ use crate::batch::{evaluate, Batch, State, MAX_LOCAL};
 use crate::card::Card;
 use crate::equations::{gate_conductance, Gdb, Real};
 use crate::setup::{Channel, Drawn, Edges, BOLTZMANN, CHARGE, EPSSI};
-use sumac_device::{EvalCx, NoiseSource};
+use sumac_device::{junction_noise, EvalCx, NoiseSource};
 use sumac_num::math::ln;
 
 /// Names of internal values, the ones ngspice uses. Like there,
@@ -43,7 +43,6 @@ pub(crate) struct NoiseParameters {
     tnoib: f64,
     rnoia: f64,
     rnoib: f64,
-    version_46: bool,
 }
 
 impl NoiseParameters {
@@ -61,7 +60,6 @@ impl NoiseParameters {
             tnoib: p.tnoib,
             rnoia: p.rnoia,
             rnoib: p.rnoib,
-            version_46: card.options.version_46,
         }
     }
 }
@@ -147,23 +145,37 @@ pub(crate) fn noise<L: Real>(batch: &Batch<L>, cx: &EvalCx<'_>, instance: usize,
     let core = &state.core;
     let r = &e.resistors;
     let [gm, gds, gmbs] = core.id.d.map(|g| g * c.nf);
-    let ids_per_vds = core.ids.v.max(1e-9) * c.nf;
+    let vds_per_ids = if core.ids.v == 0.0 { 0.0 } else { 1.0 / (core.ids.v * c.nf) };
 
-    // Channel thermal noise, partly seen as noise of the source resistance.
+    // Channel thermal noise, equations 9.2.3 to 9.2.6 of the manual of BSIM4.3.0. The part
+    // `theta` of it is a noise voltage in series with the source, for the noise that a channel
+    // induces in the gate. At the drain both together are `4 k T vds_per_ids whole^2`,
+    // whatever `theta` is.
     let saturation = (core.vgsteff / core.esat_l).powi(2);
     let beta = p.rnoia * (1.0 + saturation * p.tnoia * c.leff);
     let theta = p.rnoib * (1.0 + saturation * p.tnoib * c.leff);
-    let theta = if p.version_46 { theta.min(0.9).min(0.9 * beta) } else { theta };
-    let from_source = theta * theta / ids_per_vds;
-    let channel = (beta * (gm + gmbs) + gds).powi(2) / ids_per_vds - from_source * (gm + gmbs + gds).powi(2);
-    add(n.di, n.si, p.four_kt * m * channel.max(0.0), 0.0, 1.0, "id");
+    let (whole, slopes) = (beta * (gm + gmbs) + gds, gm + gmbs + gds);
+    // So that something is left for the channel. The first two limits are those of version 4.6;
+    // the third is tighter only if a slope is negative.
+    let theta = theta.min(0.9).min(0.9 * beta).min(0.9 * (whole / slopes).abs());
+    // Below threshold the noise in the gate goes away with the charge of the channel. The
+    // voltage alone would grow without end, and it shakes the overlap and the junction, too: a
+    // transistor that is off would be the loudest of all. ngspice stops it at 1 nS a finger.
+    let theta = theta * (core.vgsteff / (2.0 * c.vtm)).min(1.0);
+    // Nor is there any of it without a voltage along the channel. That is a resistor in
+    // equilibrium then, and by the equations of the model its gate has no loss that could make a
+    // noise. A voltage in series with one end alone would shake the gate and the body from there,
+    // the more the longer the channel, and it would matter which end is called the source.
+    let theta = theta * (one.v[n.di].abs() / core.vdsat).min(1.0);
+    let from_source = theta * theta * vds_per_ids;
+    let channel = whole * whole * vds_per_ids - from_source * slopes * slopes;
+    add(n.di, n.si, p.four_kt * m * channel, 0.0, 1.0, "id");
     let (mut gd, mut gs) =
         if shape.external_rds { (state.external[0].v, state.external[1].v) } else { (r.drain, r.source) };
     let acting = if state.forward { &mut gs } else { &mut gd };
-    // The channel's share is a noise voltage in series with the resistance, so it
-    // adds to the noise current. Version 4.5 has the correction upside down.
-    let more = 1.0 + from_source * *acting;
-    *acting = if p.version_46 { *acting * more } else { *acting / more };
+    // The channel's share is a noise voltage in series with the resistance, so it adds to the
+    // noise current. The code of version 4.5 divides by this, against its own manual.
+    *acting *= 1.0 + from_source * *acting;
     add(n.d, n.di, p.four_kt * m * gd, 0.0, 1.0, "rd");
     add(n.s, n.si, p.four_kt * m * gs, 0.0, 1.0, "rs");
 
@@ -185,9 +197,12 @@ pub(crate) fn noise<L: Real>(batch: &Batch<L>, cx: &EvalCx<'_>, instance: usize,
     }
 
     // Shot noise of the junctions, which the reference leaves out.
-    let [i_d, i_s] = one.junction_currents();
-    add(n.db, n.di, 2.0 * CHARGE * i_d.abs(), 0.0, 1.0, "ibd");
-    add(n.sb, n.si, 2.0 * CHARGE * i_s.abs(), 0.0, 1.0, "ibs");
+    let v = &one.v;
+    for (k, body, inner, label) in [(0, n.db, n.di, "ibd"), (1, n.sb, n.si, "ibs")] {
+        let slope = state.junction[k].d[0] * m;
+        let white = junction_noise(one.junction_currents()[k], slope, v[body] - v[inner], p.four_kt);
+        add(body, inner, white, 0.0, 1.0, label);
+    }
 }
 
 /// Numerator of the flicker noise density, which falls with frequency to the
@@ -207,9 +222,10 @@ fn flicker(p: &NoiseParameters, c: &Channel<f64>, state: &State<f64>, vds: f64) 
     };
     let l2 = p.leff * p.leff;
     let n_star = c.vtm / 1.60219e-19 * (c.coxe + EPSSI / core.xdep + c.cit);
-    // Carriers per area at the source and at the drain end.
+    // Carriers per area at the source and at the drain end, where there are never more. With
+    // no voltage along the channel `vdseff` can be a rounding error below zero.
     let n0 = c.coxe * core.vgsteff / CHARGE;
-    let nl = n0 * (1.0 - core.abulk / (core.vgsteff + 2.0 * c.vtm) * core.vdseff);
+    let nl = (n0 * (1.0 - core.abulk / (core.vgsteff + 2.0 * c.vtm) * core.vdseff)).min(n0);
     let traps = p.noia * ln(((n0 + n_star) / (nl + n_star)).max(TINY))
         + p.noib * (n0 - nl)
         + p.noic * 0.5 * (n0 * n0 - nl * nl);

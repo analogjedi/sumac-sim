@@ -220,6 +220,7 @@ fn the_python_package_names_the_version_of_another_library() {
             .args(["-B", "-c", "import sumac"])
             .current_dir(manifest().join("../../python"))
             .env("SUMAC_LIBRARY", &library)
+            .env("PYTHON_COLORS", "0") // FORCE_COLOR would color what it says.
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&done.stderr);

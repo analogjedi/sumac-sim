@@ -431,8 +431,9 @@ impl Model<1, 1, 1> for Junction {
         p.four_kt
     }
 
-    fn noise<L: LaneWith<Dual<L, 1>>>(&self, p: &Params<L>, _: &[L; 1], [junction]: &[Flow<L, 1>; 1]) -> Vec<BranchNoise<L>> {
-        vec![junction::noise(0, junction.i.v, p.flicker, p.flicker_exponent)]
+    fn noise<L: LaneWith<Dual<L, 1>>>(&self, p: &Params<L>, v: &[L; 1], [junction]: &[Flow<L, 1>; 1]) -> Vec<BranchNoise<L>> {
+        let flicker = p.flicker * junction.i.v.abs().powf(p.flicker_exponent);
+        vec![BranchNoise { flicker, ..junction::noise(0, junction, v, 0, p.four_kt, "id") }]
     }
 
     fn internals<L: LaneWith<Dual<L, 1>>>(&self, _: &Params<L>, v: &[L; 1], [junction]: &[Flow<L, 1>; 1]) -> Vec<L> {

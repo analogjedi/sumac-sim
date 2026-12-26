@@ -39,7 +39,7 @@ use equations::Equations;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Options, Sweep, SweepScale, SweepTarget};
 use sumac_device::{lower, DeviceBuilder, System};
 use sumac_num::C64;
-use noise::{area, Generators};
+use noise::{Density, Generators, Sum};
 use op::Dc;
 use pool::Pool;
 use tran::Stepper;
@@ -98,7 +98,7 @@ pub(crate) struct Core {
     pool: Pool,
     stats: Stats,
     cancel: Cancel,
-    /// What the user should know about the transient analysis.
+    /// What the user should know about the transient analysis, or a noise analysis.
     warnings: Vec<String>,
 }
 
@@ -158,7 +158,9 @@ impl Simulator {
         self.core.stats
     }
     /// What the user should know about the present transient analysis: initial
-    /// conditions that contradict each other, and the first jump.
+    /// conditions that contradict each other, and the first jump. A noise analysis
+    /// adds what makes no noise although one would expect it to, and whether its
+    /// sums may be wrong.
     pub fn warnings(&self) -> &[String] {
         &self.core.warnings
     }
@@ -371,8 +373,9 @@ impl Simulator {
     }
 
     /// Noise of the voltage `output.0 - output.1`, also referred to the
-    /// independent source `input`. `each` receives every frequency. The operating
-    /// point is the one [`Simulator::ac`] uses.
+    /// independent source `input`. `each` receives every frequency of the sweep.
+    /// The report has the sums from `start` to `stop`, whatever the steps are. The
+    /// operating point is the one [`Simulator::ac`] uses.
     #[allow(clippy::too_many_arguments)]
     pub fn noise(
         &mut self,
@@ -398,13 +401,14 @@ impl Simulator {
         self.core.drive.dc(&mut b);
         let mut s = ac::SmallSignal::new(&mut self.core, &self.x, &b);
         let sources = Generators::new(&self.core, &self.x)?;
-        let zero = || vec![0.0; sources.origins.len()];
-        let (mut parts, mut before, mut last) = (zero(), zero(), None);
-        let mut report = NoiseReport { parts: zero(), ..Default::default() };
-        for f in list {
+        if let Some(note) = sources.note.as_ref().filter(|n| !self.core.warnings.contains(n)) {
+            self.core.warnings.push(note.clone());
+        }
+        let mut ask = |f: f64| {
             self.core.cancel.check()?;
             s.set_frequency(&self.core.eq, f)?;
             s.influence(&self.core.eq, output, &mut y, &mut self.core.stats)?;
+            let mut parts = vec![0.0; sources.origins.len()];
             sources.parts(&y, f, &mut parts);
             if let Some(k) = parts.iter().position(|p| !p.is_finite()) {
                 let device = &self.circuit.devices[sources.origins[k].device as usize].name;
@@ -414,20 +418,32 @@ impl Simulator {
                 });
             }
             let gain = rows.iter().fold(C64::ZERO, |h, &(row, weight)| h + y[row as usize] * weight).abs();
-            each(NoisePoint { frequency: f, output: parts.iter().sum(), gain, parts: &parts });
-            if let Some((f0, gain0)) = last {
-                let (up0, up) = (1.0 / (gain0 * gain0), 1.0 / (gain * gain));
-                for ((sum, &s0), &s1) in report.parts.iter_mut().zip(&before).zip(&parts) {
-                    *sum += area(f0, s0, f, s1);
-                    // What makes no noise has no equivalent at the input, even
-                    // if nothing gets from there to the output.
-                    if s0 + s1 > 0.0 {
-                        report.input += area(f0, s0 * up0, f, s1 * up);
-                    }
-                }
+            Ok(Density { f, output: parts.iter().sum(), gain, parts })
+        };
+        let report = NoiseReport { parts: vec![0.0; sources.origins.len()], ..Default::default() };
+        let mut sum = Sum { report, ask: &mut ask, spare: 10_000, short: false };
+        // The steps of the sweep need not end at `stop`, but the sums do.
+        let steps = list.len();
+        let rest = (list[steps - 1] < stop * (1.0 - 1e-9)).then_some(stop);
+        let mut known: Vec<Density> = Vec::with_capacity(5);
+        for (k, f) in list.into_iter().chain(rest).enumerate() {
+            let at = (sum.ask)(f)?;
+            if k < steps {
+                each(NoisePoint { frequency: f, output: at.output, gain: at.gain, parts: &at.parts });
             }
-            last = Some((f, gain));
-            std::mem::swap(&mut before, &mut parts);
+            known.push(at);
+            if let [a, b, c, d, e] = &known[..] {
+                sum.collect([a, b, c, d, e])?;
+                known.drain(..4);
+            }
+        }
+        for two in known.windows(2) {
+            sum.collect_between(&two[0], &two[1])?;
+        }
+        let Sum { mut report, short, .. } = sum;
+        let message = "more resonances than could be followed: the totals may be wrong, unless the sweep gets more points";
+        if short && !self.core.warnings.iter().any(|w| w == message) {
+            self.core.warnings.push(message.into());
         }
         report.output = report.parts.iter().sum();
         report.origins = sources.origins;

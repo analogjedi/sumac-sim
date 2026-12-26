@@ -26,6 +26,7 @@
 #include <spawn.h>
 #include <stdio.h>
 #include <sys/wait.h>
+#include <time.h>
 
 extern char **environ;
 
@@ -61,16 +62,25 @@ static int too_slow(engine *e, const char *what) {
     return FC_EMODEL;
 }
 
+static double seconds(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec;
+}
+
 /* Wait for the simulator to exit; returns its status, or -1 if it had to be
  * killed. */
 static int reap(engine *e, int force) {
-    int status = 0, tries;
+    int status = 0;
+    /* By the clock: how long a sleep of 1 ms really takes is up to the system. */
+    double end = seconds() + e->timeout_ms / 1000.0;
     if (e->child <= 0) return -1;
-    for (tries = 0; !force && tries < e->timeout_ms; tries++) {
+    while (!force) {
         if (waitpid(e->child, &status, WNOHANG) == e->child) {
             e->child = 0;
             return status;
         }
+        if (seconds() >= end) break;
         usleep(1000);
     }
     kill(e->child, SIGKILL);

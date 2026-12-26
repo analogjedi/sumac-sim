@@ -22,7 +22,8 @@ import cases
 import rawfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path(os.environ.get("SUMAC_REFEREE_ROOT", HERE.parents[2]))
+# Every run has a folder of its own, so a path from here would not do.
+ROOT = Path(os.environ.get("SUMAC_REFEREE_ROOT") or HERE.parents[2]).absolute()
 WORK = Path(os.environ.get("SUMAC_REFEREE_WORK", HERE / "_work"))
 PDK = ROOT / "deps/open_pdks-sky130A/sky130A/libs.tech"
 NGSPICE = {"fast": ROOT / "install/ngspice-fast/bin/ngspice", "std": ROOT / "install/ngspice/bin/ngspice"}

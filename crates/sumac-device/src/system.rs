@@ -44,7 +44,8 @@ pub struct SourceStamp {
 /// Noise of a linear element, which belongs to no batch: a noise current between
 /// two unknowns with power spectral density
 /// `white + flicker |i|^current_exponent / f^exponent` in A^2/Hz, where `i` is
-/// the current `conductance (x[from] - x[to])` at the operating point.
+/// the current `conductance (x[from] - x[to])` at the operating point. `white` is
+/// 0 for a resistance below 0, of whose thermal noise nothing is known.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LinearNoise {
     pub device: DeviceId,
@@ -57,7 +58,14 @@ pub struct LinearNoise {
     pub conductance: f64,
 }
 
+/// Of a resistance of 0 or below, see [`crate::DeviceBatch::no_noise`].
+pub const NO_THERMAL_NOISE: &str = "has a resistance of 0 or below at the operating point and makes no thermal noise";
+
 impl LinearNoise {
+    /// Like [`crate::DeviceBatch::no_noise`].
+    pub fn no_noise(&self) -> Option<&'static str> {
+        (self.white == 0.0).then_some(NO_THERMAL_NOISE)
+    }
     /// Power spectral density in A^2/Hz at frequency `f` for the operating
     /// point `x`.
     pub fn density(&self, x: &[f64], f: f64) -> f64 {

@@ -5,7 +5,8 @@
 //! The p-n junction: what diodes and bipolar transistors have in common.
 
 use crate::card::constants::{K, Q, REFERENCE};
-use crate::compact::{parameters, BranchNoise};
+use crate::compact::{parameters, BranchNoise, Flow};
+use sumac_device::junction_noise;
 use sumac_num::{math, Dual, Lane, LaneWith, MaskOps};
 use std::f64::consts::{E, SQRT_2};
 
@@ -173,10 +174,18 @@ pub(crate) fn limit<L: Lane>(v: L, old: L, vte: L, critical: L) -> L {
     L::cond(far, || from + vte * ((step - 1.0).ln() + 2.0), || v)
 }
 
-/// Shot noise of a junction current, and flicker noise as the usual power of it.
-pub(crate) fn noise<L: Lane>(branch: usize, i: L, flicker: L, exponent: L) -> BranchNoise<L> {
-    let flicker = flicker * i.abs().powf(exponent);
-    BranchNoise { branch, white: i.abs() * (2.0 * Q), flicker, exponent: L::splat(1.0), label: "id" }
+/// Shot noise of the junction in a branch whose current is `flow`, with the controlling voltage
+/// `input` across it.
+pub(crate) fn noise<L: Lane, const V: usize>(
+    branch: usize,
+    flow: &Flow<L, V>,
+    v: &[L; V],
+    input: usize,
+    four_kt: L,
+    label: &'static str,
+) -> BranchNoise<L> {
+    let white = junction_noise(flow.i.v, flow.i.d[input], v[input], four_kt);
+    BranchNoise { branch, white, flicker: L::splat(0.0), exponent: L::splat(1.0), label }
 }
 
 #[cfg(test)]

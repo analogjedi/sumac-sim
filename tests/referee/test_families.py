@@ -15,6 +15,8 @@ looks at several things gets a record for each in which that thing alone is wron
 import functools
 import itertools
 import math
+import os
+import subprocess
 import sys
 import unittest
 from bisect import bisect_left
@@ -1182,6 +1184,27 @@ class Families(unittest.TestCase):
         self.assertEqual(outcome(t, [1.0] * len(t)), "WRONG")
         for honest, verdict in ((True, "stop"), (False, "CRASH")):
             self.assertEqual(families.judge(case, mock.Mock(side_effect=families.Stopped("why", honest))), (verdict, "why"))
+
+    def python(self, *arguments, **variables):
+        """What a Python says that is started in the folder of families.py."""
+        env = {k: v for k, v in os.environ.items() if not k.startswith("SUMAC_")}
+        env["PYTHON_COLORS"] = "0"  # FORCE_COLOR would color what it says.
+        return subprocess.run([sys.executable, "-B", *arguments], cwd=families.HERE, env=dict(env, **variables),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+
+    def test_without_a_program_it_says_what_it_wants(self):
+        done = self.python("families.py")
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("usage: families.py ", done.stderr)
+        self.assertIn("name a program, as in --check target/release/sumac", done.stderr)
+
+    def test_paths_that_are_given_from_here(self):
+        # Every run has a folder of its own. From there they led nowhere, and right circuits were called worse.
+        where = "import families; print(families.simulators.PDK, families.NGSPICE, families.KIT, sep='\\n')"
+        found = self.python("-c", where, SUMAC_REFEREE_ROOT="some/where").stdout
+        self.assertEqual(found.count(f"{families.HERE}/some/where/"), 3, found)
+        named = self.python("-c", where, SUMAC_NGSPICE="ngspice", SUMAC_SKY130="kit.lib").stdout.splitlines()
+        self.assertEqual(named[1:], [f"{families.HERE}/ngspice", f"{families.HERE}/kit.lib"])
 
     def test_tools(self):
         self.assertEqual(families.crossings([0, 1, 2, 3], [0, 2, 0, 2], 1.0), [0.5, 2.5])

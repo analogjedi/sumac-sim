@@ -525,14 +525,18 @@ fn a_model_gets_time_to_finish() {
     if lacks("a_model_gets_time_to_finish", &["icarus"]) {
         return;
     }
-    let path = library("icarus", "slow_end.sv", &["--top", "slow_end", "-G", "LOOPS=10000000"]);
-    for (args, enough) in [(vec!["timeout=1"], false), (vec![], true)] {
-        let mut e = open(&path, &args);
+    // Work for hours and work for a moment, however fast the machine is.
+    for (work, args, enough) in [("MILLIONS=1000000", vec!["timeout=1"], false), ("MILLIONS=1", vec![], true)] {
+        let mut e = open(&library("icarus", "slow_end.sv", &["--top", "slow_end", "-G", work]), &args);
         e.start(&[Change::logic(0, false)], &mut Vec::new()).unwrap();
+        let started = std::time::Instant::now();
         match e.finish() {
             Ok(()) => assert!(enough),
             Err(why) => assert!(!enough && why.to_string().contains("timeout="), "{why}"),
         }
+        // The engine waits for the end of the process that it kills, so that one is gone by now.
+        let waited = started.elapsed().as_secs_f64();
+        assert!(enough || (0.9..60.0).contains(&waited), "{waited} s");
     }
 }
 
@@ -704,7 +708,7 @@ fn a_clone_in_a_folder_with_a_blank_builds_models() {
         ("python", "cosim/examples/pwm.py", ["--class", "Pwm"]),
     ] {
         let output = clone.join(format!("{language} {}{}", class[1], std::env::consts::DLL_SUFFIX));
-        let done = std::process::Command::new(std::env::var("PYTHON").unwrap_or_else(|_| "python3".into()))
+        let done = std::process::Command::new(python())
             .arg(clone.join("cosim/build.py"))
             .arg(language)
             .args(class)
@@ -726,11 +730,10 @@ fn a_clone_in_a_folder_with_a_blank_builds_models() {
 /// nothing of a version when it cannot write to TMPDIR.
 #[test]
 fn a_simulator_that_does_not_say_its_version_is_not_taken_for_a_missing_one() {
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
     // It prints its arguments, and there is no version among them.
     let mute = "/bin/echo";
     for (language, variables) in [("verilator", &["VERILATOR"][..]), ("icarus", &["IVERILOG", "VVP"])] {
-        let mut check = std::process::Command::new(&python);
+        let mut check = std::process::Command::new(python());
         check.arg(root().join("build.py")).args(["check", language]);
         for variable in variables {
             check.env(variable, mute);

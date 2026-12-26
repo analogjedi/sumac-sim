@@ -5,13 +5,16 @@
 //! Resistors with another value for small signals, `ac=`.
 //!
 //! What ngspice 47 does was found by experiment. The gain of an AC analysis and
-//! the way of the noise to the output go through the `ac=` value; the thermal
-//! noise current itself is that of the DC resistance, `4 k T / r`.
+//! the way of the noise to the output go through the `ac=` value. So does the
+//! thermal noise itself here, `4 k T / ac`. In ngspice it is that of the DC
+//! resistance: 1 kohm with `ac=1meg` leaves 2 mV on 1 pF there, not the 64 uV of
+//! `sqrt(kT/C)`, and a resistor that opens a loop for small signals drowns it.
 
 use sumac::{Design, LoadOptions, Run};
 use std::path::Path;
 
-const FOUR_KT: f64 = 4.0 * 1.380649e-23 * 300.15;
+/// With the Boltzmann constant of ngspice, which is older and also the simulator's.
+const FOUR_KT: f64 = 4.0 * 1.38064852e-23 * 300.15;
 
 fn run(deck: &str) -> Run {
     let run = Design::parse(deck, Path::new("test.cir"), &LoadOptions::default()).unwrap().run().unwrap();
@@ -109,21 +112,37 @@ fn a_filter_has_its_corner_where_the_small_signal_value_puts_it() {
     close(out[1], -w / (1.0 + w * w), 1e-12, "imaginary part");
 }
 
+/// ngspice 47 has 8.31 and 9.20 nV here, for 1 kohm instead of 10 kohm.
 #[test]
-fn noise_takes_the_current_of_the_dc_value_through_the_small_signal_value() {
-    // m, and what ngspice 47 prints for the output and the input density.
-    for (m, output, input) in [(1.0, 8.310652333782e-09, 4.986391400269e-08), (2.0, 9.196290881388e-09, f64::NAN)] {
+fn noise_is_that_of_the_small_signal_value() {
+    for m in [1.0, 2.0] {
         let run = run(&format!(
             "noise\nv1 in 0 dc 2 ac 1\nr1 in a 1k ac=10k m={m}\nr2 a 0 2k\n.noise v(a) v1 lin 2 1k 2k\n.end\n"
         ));
         let resistance = 1.0 / (m / 10e3 + 1.0 / 2e3);
-        let exact = (FOUR_KT * (m / 1e3 + 1.0 / 2e3)).sqrt() * resistance;
-        let got = first(&run, 0, "onoise_spectrum");
-        // The simulator uses the Boltzmann constant of ngspice, which is older.
-        close(got, exact, 1e-6, "closed form");
-        close(got, output, 1e-10, "ngspice");
-        if !input.is_nan() {
-            close(first(&run, 0, "inoise_spectrum"), input, 1e-10, "ngspice, input");
-        }
+        let exact = (FOUR_KT * resistance).sqrt();
+        close(first(&run, 0, "onoise_spectrum"), exact, 1e-10, "output");
+        close(first(&run, 0, "inoise_spectrum"), exact / (resistance * m / 10e3), 1e-10, "input");
     }
+}
+
+/// Whatever the resistance, `sqrt(kT/C)` stays on a capacitor, 64.4 uV on 1 pF.
+#[test]
+fn a_capacitor_gets_no_more_noise_than_it_can_have() {
+    for (dc, ac, corner) in [(1e3, 1e6, 1.6e5), (1e6, 1e3, 1.6e8), (1e-3, 1e4, 1.6e7)] {
+        let run = run(&format!(
+            "filter\nv1 in 0 ac 1\nr1 in out {dc:e} ac={ac:e}\nc1 out 0 1p\n.noise v(out) v1 dec 50 1 {:e}\n.end\n",
+            1e4 * corner
+        ));
+        close(first(&run, 1, "v(onoise_total)"), (0.25 * FOUR_KT / 1e-12f64).sqrt(), 2e-3, &format!("{dc:e} ohm, ac={ac:e}"));
+    }
+}
+
+/// The usual reason for `ac=`: a loop that is closed for the operating point and open for
+/// small signals. What is seen at its open end is the divider alone, 5 kohm.
+#[test]
+fn a_resistor_that_opens_a_loop_is_not_heard() {
+    let run = run("loop\nv1 inp 0 dc 0.6 ac 1\ne1 out 0 inp inn 1000\nrf out fb 10k\nrg fb 0 10k\n\
+        r1 fb inn 1m ac=1e9\nc1 inn 0 1\n.noise v(fb) v1 lin 1 1k 1k\n.end\n");
+    close(first(&run, 0, "onoise_spectrum"), (FOUR_KT * 5e3).sqrt(), 1e-5, "at the divider");
 }

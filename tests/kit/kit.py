@@ -621,16 +621,20 @@ def verdict(row):
 
 
 def report(rows, skipped, args):
-    bad = len(skipped)
+    bad = without = 0
     for r in rows:
         problem = verdict(r)
         bad += bool(problem)
+        without += bool(r.ngspice) and not problem  # It was compared with nothing, so it has not passed.
         if problem or args.verbose:
             values = f"DC {r.dc.value:.1e}, AC {r.ac.value:.1e} ({r.ac.where})" if r.dc else "no reference"
             print(f"{r.corner} {r.temp:g} C {r.device.name.replace(PREFIX, '')}: {problem or values}")
     for d in skipped:
         print(f"not tested: {d.name}: {d.note}")
-    print(f"{len(rows)} checks, {bad} bad")
+    passed = len(rows) - bad - without
+    bad += len(skipped)
+    print(f"{passed} of {len(rows)} checks pass" + (f", {bad} bad" if bad else "")
+          + (f", {without} without a reference" if without else ""))
     if args.table:
         args.table.write_text(table(rows))
     return 1 if bad else 0

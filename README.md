@@ -35,11 +35,11 @@ my system, show me the command and wait for my yes. At the end, explain the repo
 ```
 
 It builds Sumac, checks four circuits against known answers, races ngspice on SkyWater transistors and runs
-[the check](docs/manual.md#the-check), which takes half an hour and no hands. (The wrong answers that we know of are not
-in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays on
-your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
+[the check](docs/manual.md#the-check), which takes 10 to 30 minutes and no hands. (The wrong answers that we know of are
+not in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays
+on your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
 
-> **Status: early (0.0.3).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.0.4).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -114,7 +114,8 @@ has no edges it does not, and can make it worse. So do not trust an efficiency y
 
 [`tests/families/expected.txt`](tests/families/expected.txt) lists every case by name, with ngspice's verdict beside
 ours, and `families.py` next to it runs them again. (Seven of the 66 families want ngspice or the SkyWater kit, and are
-skipped without.) We publish our wrong answers as a test that you can run. Ask your vendor for theirs.
+skipped without. The numbers are a Mac's. On Linux one case more is wrong, `sky: coil n=0.01 0.01`.) We publish our
+wrong answers as a test that you can run. Ask your vendor for theirs.
 
 ## How we check it
 
@@ -165,8 +166,8 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 | Platform | State |
 |---|---|
 | macOS on Apple silicon | Where it is developed. The full check passes. |
-| Linux, arm64 | The check passes in a container. |
-| Linux, x86-64 | On GitHub's Ubuntu 24.04 machines, without the transistor kit, the tests of the workspace passed with 0.0.2 and those of the co-simulation failed, which 0.0.3 mends. With the kit the check passes under QEMU, without Verilator and Icarus. Needs AVX2 and FMA. |
+| Linux, arm64 | The full check passes in a container. On GitHub's Ubuntu 24.04 machines it passes without models in Verilog and without every kit device against ngspice. |
+| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.3 passed it without these two. The errors that our race reaches on the Intel PC are those of an ARM machine in every printed digit. Needs AVX2 and FMA. |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 

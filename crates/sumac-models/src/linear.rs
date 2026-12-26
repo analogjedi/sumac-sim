@@ -43,9 +43,18 @@ pub(crate) const RESISTOR: Names = Names {
     kinds: &[ModelKind::R],
     what: "resistor",
     known: &[
-        "r", "rsh", "narrow", "short", "defw", "l", "tc1", "tc2", "tce", "tnom", "kf", "af", "ef", "lf", "wf", "bv_max",
+        "r", "rsh", "narrow", "short", "defw", "l", "tc1", "tc2", "tce", "tnom", "kf", "af", "ef", "lf", "wf", "noisy",
+        "bv_max",
     ],
-    aliases: &[("res", "r"), ("dw", "narrow"), ("dlr", "short"), ("w", "defw"), ("tc1r", "tc1"), ("tc2r", "tc2")],
+    aliases: &[
+        ("res", "r"),
+        ("dw", "narrow"),
+        ("dlr", "short"),
+        ("w", "defw"),
+        ("tc1r", "tc1"),
+        ("tc2r", "tc2"),
+        ("noise", "noisy"),
+    ],
     unsupported: &[("sw_et", "self-heating")],
     // Spectre's switch for noise and its coefficients for a resistance that
     // depends on the voltage. The netlist reader warns about them.
@@ -99,6 +108,61 @@ fn branch(c: &Circuit, id: DeviceId, s: &mut System, p: Unknown, n: Unknown) -> 
     i
 }
 
+/// Effective length and width of a resistor, and whether its line says either.
+fn resistor_size(d: &Device, card: Option<&Card>) -> (f64, f64, bool) {
+    let model = |name: &str| card.and_then(|k| k.get(name));
+    let size = |name: &str, default: &str, less: &str| {
+        d.params.get(name).or(model(default)).unwrap_or(10e-6) - 2.0 * model(less).unwrap_or(0.0)
+    };
+    let drawn = d.params.get("l").or(d.params.get("w")).is_some();
+    (size("l", "l", "short"), size("w", "defw", "narrow"), drawn)
+}
+
+/// Noise of a resistor, apart from what its resistance and its current make of it.
+#[derive(Clone, Copy)]
+pub(crate) struct ResistorNoise {
+    /// `4 k T`: thermal noise times the resistance.
+    pub four_kt: f64,
+    /// Times a power of the current, of all copies together.
+    pub flicker: f64,
+    pub current_exponent: f64,
+    /// Of the frequency.
+    pub exponent: f64,
+}
+
+/// The noise of `m` equal resistors in parallel, or `None` if it is switched off.
+pub(crate) fn resistor_noise(
+    c: &Circuit,
+    d: &Device,
+    card: Option<&Card>,
+    m: f64,
+) -> Result<Option<ResistorNoise>, BuildError> {
+    let model = |name: &str| card.and_then(|k| k.get(name));
+    // `noise` of a model is a switch in ngspice, for the thermal and the flicker
+    // noise, and a factor for the noise in simulators that follow HSPICE. The two
+    // agree for 0 and 1.
+    if let (Some(v), Some(k)) = (model("noisy").filter(|v| *v != 0.0 && *v != 1.0), card) {
+        return Err(error(d, format!("'noise' of model '{}' is {v}, only 0 and 1 are supported", k.name)));
+    }
+    // What the device says comes first. ngspice rounds it, a half upwards: -0.5 is 0.
+    let noisy = d.params.get("noisy").or(model("noisy")).unwrap_or(1.0);
+    if (noisy + 0.5).floor() == 0.0 {
+        return Ok(None);
+    }
+    let (kf, af) = (model("kf").unwrap_or(0.0), model("af").unwrap_or(1.0));
+    let power = |name: &str| model(name).unwrap_or(1.0);
+    let (length, width, drawn) = resistor_size(d, card);
+    let area = if drawn { length.powf(power("lf")) * width.powf(power("wf")) } else { 1.0 };
+    Ok(Some(ResistorNoise {
+        four_kt: 4.0 * K * temperature(c, d)?,
+        // Of `m` resistors, each with its share of the current. Without a coefficient the
+        // size does not count, and it may be 0.
+        flicker: if kf == 0.0 { 0.0 } else { kf * m.powf(1.0 - af) / area },
+        current_exponent: af,
+        exponent: power("ef"),
+    }))
+}
+
 /// Above this conductance (siemens), rounding errors of the node voltages make
 /// the element's current uncertain by more than SPICE's usual 1 pA.
 const STIFF: f64 = 1e3;
@@ -117,10 +181,7 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
     }
 
     let model = |name: &str| card.and_then(|k| k.get(name));
-    let size = |name: &str, default: &str, less: &str| {
-        d.params.get(name).or(model(default)).unwrap_or(10e-6) - 2.0 * model(less).unwrap_or(0.0)
-    };
-    let (length, width) = (size("l", "l", "short"), size("w", "defw", "narrow"));
+    let (length, width, _) = resistor_size(d, card);
     let nominal = match (d.params.get("r"), card) {
         (Some(r), _) => r,
         (None, None) => need(d, "r")?,
@@ -178,21 +239,18 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
         }
     }
 
-    // ngspice rounds it, a half upwards: -0.5 is 0.
-    if (d.params.get_or("noisy", 1.0) + 0.5).floor() != 0.0 {
-        let (kf, af) = (model("kf").unwrap_or(0.0), model("af").unwrap_or(1.0));
-        let drawn = d.params.get("l").or(d.params.get("w")).is_some();
-        let power = |name: &str| model(name).unwrap_or(1.0);
-        let area = if drawn { length.powf(power("lf")) * width.powf(power("wf")) } else { 1.0 };
+    if let Some(noise) = resistor_noise(c, d, card, m)? {
         s.noise.push(LinearNoise {
             device: id,
             from: p,
             to: n,
-            white: 4.0 * K * temperature(c, d)? / r.abs(),
-            // Of `m` resistors, each with its share of the current.
-            flicker: kf * m.powf(1.0 - af) / area,
-            current_exponent: af,
-            exponent: power("ef"),
+            // Of the value for small signals, which noise is. No other is in equilibrium with
+            // the circuit around it, and the first one may only set the operating point, as
+            // where `ac=1e9` opens a loop. Of a value below 0 nothing is known.
+            white: if r_ac > 0.0 { noise.four_kt / r_ac } else { 0.0 },
+            flicker: noise.flicker,
+            current_exponent: noise.current_exponent,
+            exponent: noise.exponent,
             conductance: 1.0 / r,
         });
     }

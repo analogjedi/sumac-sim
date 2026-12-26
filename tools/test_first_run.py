@@ -116,9 +116,26 @@ logs = os.environ["CARGO_TARGET_DIR"] + "/check/"
 print(f"== build: running, log in {logs}build.log\\n== tests: running, log in {logs}tests.log")
 if bad:
     print("-- failed in tests:\\n   tran::rings\\n-- end of the log:\\ntest result: FAILED")
-print("\\nsummary\\n  release build        pass       37 s  \\n  workspace tests      " + ("FAIL" if bad else "pass") + "      392 s  763 passed")
-print(f"{'FAILED' if bad else 'OK'}: {int(bad)} failed, 0 skipped, 2 parts")
+print("\\nsummary\\n  release build        pass       37 s  \\n  workspace tests      " + ("FAIL" if bad else "pass")
+      + "      392 s  763 ran and passed, 6 ignored")
+print("  adapter tests        pass       19 s  8 ran and passed, 22 did not run\\n" + 41 * " " + "- verilator: Verilator was not found")
+print("  kit devices          skipped           it needs the kit and ngspice")
+print(f"{'FAILED' if bad else 'OK'}: {int(bad)} failed, 1 skipped, 4 parts; 22 tests did not run, see the table")
 sys.exit(bad)
+"""
+# What the report sends somebody to. It says how it was called: "there" for a file that is, and so for the kit and ngspice.
+REST = """\
+import os, sys
+from pathlib import Path
+root = os.environ["SUMAC_REFEREE_ROOT"]
+needs = [root + "/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice/sky130.lib.spice", root + "/install/ngspice/bin/ngspice"]
+print(Path(sys.argv[0]).name, *(("there" if Path(a).exists() else a) if "/" in a else a for a in [*sys.argv[1:], *needs]))
+"""
+BUILD = """\
+import os, sys
+if "models" in os.environ.get("FAKE_FAIL", ""):
+    sys.exit(print(f"python: no Python was found: {os.environ['HOME']}/miniconda3/bin/python3 (3.11.4) is conda's") or 1)
+print("build.py: models in Python run in /usr/bin/python3 (3.10.12)", file=sys.stderr)
 """
 
 
@@ -147,6 +164,7 @@ class Whole(unittest.TestCase):
         self.put(self.repo / "Cargo.toml", '[workspace.package]\nrust-version = "1.89"\n')
         self.put(self.repo / "tools/wp.py", WP.format(race=json.dumps(RACE)))
         self.put(self.repo / "tools/check", CHECK)
+        self.put(self.repo / "cosim/build.py", BUILD)
         self.path.mkdir()
 
     def put(self, path, text):
@@ -199,10 +217,46 @@ class Whole(unittest.TestCase):
                          dict.fromkeys(["build", "examples", "transistor models", "ngspice", "race", "whole check"], "right"))
         self.assertIn("| ring.cir | ring oscillator, period | 399.4 ps | 399.4 ps |", report)
         self.assertIn("| clocked comparator, 8 decisions | 19.7 ms | 47.8 ms | Sumac, 2.4 times |", report)
-        self.assertIn("OK: 0 failed, 0 skipped, 2 parts\n```\n\nNot in here: ", report)
+        self.assertIn("OK: 0 failed, 1 skipped, 4 parts; 22 tests did not run, see the table\n```\n", report)
         self.assertIn("from files without a commit.", report)
-        self.assertIn("half an hour", output)
+        self.assertIn("10 to 30 minutes", output)
         self.assertRegex(output, r"OK, after \d+ s\. The report is ")
+
+    def test_the_report_begins_with_what_was_not_tested(self):
+        self.everything()
+        beginning = "\n\nNot tested on this machine:\n\n"
+        devices = "- every device of the kit against ngspice, and the rest of the check with it: "
+        rows = "- adapter tests: 8 ran and passed, 22 did not run\n  - verilator: Verilator was not found\n"
+        for options, gaps in (("--all",), rows + "- kit devices: it needs the kit and ngspice\n"), \
+                (("--quick",), "- time and error on transistors: `tools/first-run` without `--quick`\n"
+                               "- the tests of this repository: `tools/first-run --check`, 10 to 30 minutes\n"):
+            self.assertIn(beginning + gaps + devices, self.run_it(*options)[2])
+        report = self.run_it("--all", fail="build")[2]
+        self.assertIn(beginning + "- examples: because of the build\n", report)
+        self.assertLess(report.index(beginning), report.index("| Processor |"))
+
+    def test_what_the_report_sends_somebody_to_runs_as_it_stands(self):
+        self.everything()
+        for name in ("tools/check", "tests/families/families.py"):
+            self.program(self.repo / name, REST)
+        for target in (None, str(self.home / "else where")):
+            env = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
+            env.update({"CARGO_TARGET_DIR": target} if target else {})
+            # Before the kit and ngspice are there both commands would test next to nothing, and end well.
+            report = self.run_it("--quick", target=target)[2]
+            self.assertEqual(report.count(": first `tools/first-run --ngspice`, then `SUMAC_REFEREE_ROOT="), 2, report)
+            report = self.run_it("--ngspice", "--jobs", "3", target=target)[2]
+            said = [subprocess.run(["sh", "-c", command], cwd=str(self.repo), env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, encoding="utf-8").stdout
+                    for command in re.findall("^- .*: `(SUMAC_REFEREE_ROOT=[^`]+)`", report, re.M)]
+            self.assertEqual(said, ["check --kit --jobs 3 there there\n", "families.py --check there there there\n"], report)
+
+    def test_the_python_of_the_models(self):
+        # It need not be the one that runs this.
+        self.everything()
+        self.assertIn("| Python for models | /usr/bin/python3 (3.10.12) |\n", self.run_it("--quick")[2])
+        self.assertIn("| Python for models | no Python was found: ~/miniconda3/bin/python3 (3.11.4) is conda's |\n",
+                      self.run_it("--quick", fail="models")[2])
 
     def test_all_that_is_missing_is_named_at_once(self):
         status, output, report = self.run_it("--all", path="")
@@ -252,7 +306,7 @@ class Whole(unittest.TestCase):
         # The logs of what failed are named: .github/workflows/check.yml prints them.
         self.assertIn("target/check/tests.log\n-- failed in tests:\n   tran::rings\n", report)
         self.assertNotIn("target/check/build.log", report)
-        self.assertIn("FAILED: 1 failed, 0 skipped, 2 parts\n```\n", report)
+        self.assertIn("FAILED: 1 failed, 1 skipped, 4 parts; 22 tests did not run, see the table\n```\n", report)
         self.assertIn("FAILED: examples, race, whole check, after ", output)
 
     def test_the_report_names_nobody(self):
@@ -340,9 +394,29 @@ class Parts(unittest.TestCase):
                 self.assertIn(said, self.tool.kit(mock.Mock())[0])
             self.assertEqual((self.tool.ROOT / self.tool.KIT / self.tool.LIBRARY).read_text(), "models")
 
+    def test_what_is_known_of_the_families_on_linux(self):
+        for system, known in (("linux", True), ("darwin", False)):
+            with mock.patch.object(sys, "platform", system):
+                text = "\n".join(self.tool.untested(mock.Mock(quick=False, check=False, jobs=None), []))
+            told = re.findall(r'(`[^`]+`), worse than expected and ends with exit status 1: "(.+)" in (\S+\.md) says why', text)
+            self.assertEqual(len(told), known, text)
+            for case, title, manual in told:
+                self.assertIn(case, (REPO / manual).read_text(encoding="utf-8").partition(f"\n## {title}\n")[2])
+
     def test_no_more_jobs_than_the_memory_holds(self):
         for memory, threads, jobs in ((15.5, 20, 10), (31.1, 20, 20), (7.6, 16, 5), (62, 8, 8), (0.9, 4, 1)):
             self.assertEqual(self.tool.jobs_for(memory, threads), jobs)
+
+    def test_what_a_container_may_use(self):
+        self.tool.LIMITS = self.folder
+        whole = self.tool.memory()
+        with mock.patch.object(os, "cpu_count", return_value=16):
+            self.assertEqual(self.tool.threads(), 16)  # Not every system has these files.
+            for processors, memory, threads, most in (("400000 100000\n", "1073741824\n", 4, 1), ("150000 100000\n", "max\n", 2, whole),
+                                                      ("max 100000\n", "max\n", 16, whole), ("3200000 100000\n", "max\n", 16, whole)):
+                (self.folder / "cpu.max").write_text(processors)
+                (self.folder / "memory.max").write_text(memory)
+                self.assertEqual((self.tool.threads(), self.tool.memory()), (threads, min(most, whole)))
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -415,8 +489,10 @@ class Parts(unittest.TestCase):
                 mock.patch.object(tempfile, "tempdir", str(temporary)), \
                 mock.patch.multiple(self.tool, NGSPICE_FROM=[self.site.as_uri() + "/"],
                                     NGSPICE_FILE={archive.name: hashlib.sha256(archive.read_bytes()).hexdigest()}):
-            self.assertEqual(self.tool.ngspice(options)[0], "ngspice 47, built from its source with -O2")
+            said = self.tool.ngspice(options)[0]
             self.assertEqual(self.tool.ngspice(options)[0], "ngspice 47, there from before")
+        self.assertEqual(said, f"ngspice 47, built from its source with -O2, and is in {own.resolve().parents[1]}, "
+                               "because the path of target has a blank or the like in it")
         self.assertEqual(own.resolve().parents[3], temporary)
         self.assertEqual([p.name for p in own.resolve().parents[2].iterdir()], ["ngspice"])
         self.assertFalse((self.tool.WORK / "ngspice-build-1").exists())

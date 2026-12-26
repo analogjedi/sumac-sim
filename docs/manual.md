@@ -41,9 +41,10 @@ mkdir -p "$W"
 
 **With one command:** `python3 tools/first-run` does what this section and the last one say, checks the numbers,
 downloads the models of the SkyWater 130 kit and times five of the circuits of our benchmark, in a few minutes. With
-`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it half an hour. It
-installs nothing, names what is missing, keeps to `target`, and ends with a report in `target/first-run`. The rest of
-this section goes by hand.
+`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it 10 to 30 minutes. It
+installs nothing, names what is missing, keeps to `target` (but for ngspice, where the path has a blank in it), and ends
+with a report in `target/first-run`, whose first lines say what was not tested here. The rest of this section goes by
+hand.
 
 Four netlists in [`examples/`](../examples) need no foundry kit. Each begins with a comment that says what to look for
 and which number comes out. `examples/look.py` shows a raw file without a viewer: as a table, as a picture in letters,
@@ -202,7 +203,7 @@ run.
 
 | Element | Notes |
 |---|---|
-| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`; on R also `tc=a b` and `noise=0`. Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
+| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`; on R also `tc=a b` and `noise=0`, on the line or in the model, and `ac=`, another value for `.ac` and `.noise` (refused next to an expression with a voltage or a current in it). Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. A resistor makes noise however its value is given. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
 | V, I | DC, AC, `pulse`, `sin`, `exp`, `pwl`, `sffm`, `am`, `external` (driven by the program). `dc` without a value is 0, with a warning. Refused: `pwl file=`, `trnoise`, `trrandom` |
 | E, F, G, H | linear, `poly` (several coefficients without the word are read as `poly(1)`, with a warning), `table` (also between two nodes), `value=`. On G these take `m=`; on E they do not, because any number of copies give the same voltage. Refused by name: `laplace`, the gates and any other form |
 | B | behavioral `v=` and `i=`; `time` works, and so does `ddt` in a current. Refused: `idt`, `ddt` in a voltage, `laplace` |
@@ -232,6 +233,31 @@ so is an unknown parameter on a subcircuit call (`x1 a b sub frob=2`), which ngs
 subcircuit has parameters. What the symbols of a kit hand to every device only gives a warning, if the subcircuit has
 parameters at all: the sizes `w l nf ad as pd ps nrd nrs sa sb sd`, and `mf` or `mult` equal to 1 or to `m`. A net that
 no device is on is left out, as in ngspice.
+
+**What makes noise in `.noise`**, each at the temperature of its device and for all of its `m` copies:
+
+| Device | Noise |
+|---|---|
+| R | `4kT/R` with the resistance at the operating point, a number or an equation, or with that of `ac=`. No thermal noise if it is 0 or below, and a warning says so. Flicker noise with `kf` and `af` in its model |
+| S, W | `4kT` times the conductance of the state that the switch is in |
+| D, Q | shot noise of each junction and, in Q, of the current through the base; flicker noise with `kf` and `af`; the series resistances |
+| M | thermal and flicker noise of the channel by the equations of its model; the resistances that the model puts at drain, source, gate and body; shot noise of the two junctions |
+
+Sources, controlled ones included, `gmin` and `rshunt` make none. But `rshunt` is a resistor for `.ac`, so with
+`rshunt=1e6` a node of 1 megohm has half of its noise power. BSIM4 transistors have more thermal noise than in ngspice,
+and there is [a table](#before-comparing-with-ngspice) of how much.
+
+**Shot noise** counts both directions. A current through a junction is the difference of two streams, and the noise is
+`2q` times their sum. From some tenths of a volt on that is `2q|I|`. At 0 V, where the current is nothing, it is `4kT`
+times the conductance, as in a resistor. In a bipolar transistor the same holds for what crosses the base.
+
+**The totals** `onoise_total` and `inoise_total` are the noise from the start to the stop frequency. The steps decide
+which frequencies are printed, not how well the noise is added up: where the spectrum bends, or has a peak between two
+points, Sumac looks at more frequencies there. A smooth spectrum with 20 points a decade needs none, one with 10 some
+15 % more. The result is right to half a percent. Up to 10,000 more are tried. If that is not enough, a warning speaks
+of `more resonances than could be followed`. Give the sweep more points then.
+
+Where the noise is off, and by how much, stands among the [known limits](#where-noise-is-off).
 
 ## Time steps and tolerances
 
@@ -310,6 +336,39 @@ steps, until the run stops with [`too many points`](#stops-although-there-is-an-
 hysteresis in a loop chatters, as an ideal one must: a sigma-delta modulator without a clock wrote 1,700 to 17,000 rows
 for each microsecond. Ctrl-C ends that. 10 mV of hysteresis made the rows eighty times fewer. An RC of 100 ns behind the
 comparator helps too, one of 1 ns makes it worse.
+
+**An operating point that no supply explains.** The kit's equation for the resistor `res_xhigh_po` turns negative at
+several hundred volts, so the equations of a circuit can have a second solution, exact and nonsense. In a 3.3 V bias
+generator of a public design `.op` finds that one: -693 V at a node, with exit code 0 and no warning, where ngspice finds
+0.59 V. If a node lies far outside the supplies, do not use the result, nor what `.ac`, `.noise` or `.tran` make of it.
+Let the supplies rise from 0 in a `.tran` instead: there the same circuit settles where it should. A `.nodeset` on two of
+its nodes did not help.
+
+### Where noise is off
+
+Without a current a transistor is a resistor. Its noise should be `4kT` times its conductance, and as a closed switch
+it should leave `sqrt(kT/C)` on a capacitor, whatever its size: 64.4 uV on 1 pF at 27 C. In weak inversion, with a
+voltage across it, it should have the shot noise of its current, `2qI`. The models come near that, each in its own way.
+Sumac computes what they say, without a message. The numbers are for the noise power; the voltage is off by the square
+root of that.
+
+| Where | Noise power, compared with what it should be |
+|---|---|
+| BSIM4, closed switch | `Vdsat/(Vdsat+delta)`. `.save @m1[vdsat]` records the first, `delta` is in the card. We asked every BSIM4 transistor of the SkyWater kit, in five corners from -40 to 125 C. Fully on it is 0.93 to 1.00 for `pfet_01v8_lvt`, 0.86 to 0.99 for the RF ones and 0.94 to 1.00 for all others. Below the threshold it is less, down to a quarter, and to a sixth in one of the 20 V transistors |
+| BSIM4, weak inversion | It depends on `rnoia` in the card. In the typical corner of the kit at 27 C, for lengths of 1 and 8 um and 5 nA or less, it is 1.9 to 2.6 for `nfet_01v8` and `nfet_01v8_lvt`, 0.7 to 2.2 for `nfet_g5v0d10v5`, 0.8 to 1.6 for the 1.8 V p-channel ones and 0.6 to 0.7 for `pfet_g5v0d10v5` |
+| BSIM3, closed switch | 0.17 to 1.7 when it is fully on, for the five transistors of the kit with such cards: `special_nfet_latch`, `special_nfet_pass`, `special_nfet_pass_flash`, `special_pfet_latch`, `special_pfet_pass`. ngspice has the same numbers |
+| BSIM3, below the threshold | **Up to many thousand times too much.** An open `special_nfet_pass` leaves 9 mV on 1 pF and 165 mV on 5 fF, where `sqrt(kT/C)` is 64 uV and 0.9 mV. The model takes the noise from a charge there that has little to do with its current. ngspice has the same numbers |
+| BSIM3 and BSIM4, currents into the body by impact ionization (`isub`) and by leakage under the gate (`igidl`, `igisl`) | None of their shot noise, as in ngspice. An `nfet_g5v0d10v5` 1/0.5 with 5 V at its drain and 2 V at its gate sends 6.6 uA into its body, with 0.10 pA per root of a hertz where `2qI` is 1.45 pA. At its drain that is 15 % of the power, and 0.1 % with 3.3 V and 1.5 V |
+| Bipolar transistor, saturated, as a closed switch | 0.69 to 1.17 with the cards of the kit, because the emission coefficients `nf` and `nr` are not 1 there. With both at 1 it is right |
+
+Two more limits have nothing to do with the bias:
+
+- **A resonance can hide between the points of the sweep.** It is found by its flanks. If they make less than 1 % of the
+  noise power at the frequencies around it, it can be missed in the totals. In a trial over eight decades that hid up to
+  2.5 % of the total voltage at a quality factor of 1000, and up to 60 % at 100,000. More points find it.
+- **The two ends of a long closed switch are not quite alike** at frequencies at which the channel itself is a
+  capacitor, because the capacitances of BSIM4 4.5 are not. A `pfet_g5v0d10v5` 5/20 at -1.25 V leaves 60.7 uV on 1 pF at
+  one end and 59.8 uV at the other, and `.ac` differs in the same way.
 
 ### Measure charge in the netlist
 
@@ -672,13 +731,103 @@ Digital models run in Verilator (5.046 or later) or Icarus Verilog (13.0 or late
 keeps them in step with the analog side, and never hands them a voltage that it might have to take back.
 [`cosim/README.md`](../cosim/README.md) compares the three and has the examples: a SAR converter, a PLL and a digital
 pulse-width modulator. Today this is driven from Rust only. The host has a cargo workspace of its own, so give it a
-target folder of its own. This block needs both Verilog simulators, a C++ compiler, and Python with its shared library
-and headers:
+target folder of its own. This block needs both Verilog simulators and a C++ compiler:
 
 ```sh
 CARGO_TARGET_DIR="$T/cosim" cargo run --release --manifest-path cosim/host/Cargo.toml -- sar verilator
 CARGO_TARGET_DIR="$T/cosim" cargo run --release --manifest-path cosim/host/Cargo.toml -- sar icarus
 ```
+
+`python3 cosim/build.py check` says what is missing here for each of the three. The variables `VERILATOR`, `IVERILOG`
+and `VVP` name the programs of the simulators, if they are not in the `PATH`. Whoever sets one of them wants it tested,
+so the tests that need it fail then where they would be skipped otherwise.
+
+### Which Python a model runs in
+
+Our tools need nothing but the standard library, and any Python from 3.9 on runs them. A model runs inside the process
+of the simulator. That takes a Python with a shared library and `Python.h`, and with the packages that the model
+imports. `build.py` takes the first of these that has the first two:
+
+1. the one that the variable `PYTHON` names, and then no other;
+2. the virtual environment that is activated;
+3. the one that [uv](https://docs.astral.sh/uv), 0.6.8 or later, has installed;
+4. on Linux the system's, `/usr/bin/python3`. On Debian and Ubuntu it needs the package `python3-dev`;
+5. a `python3` in the `PATH`.
+
+It says which one that is, if it is not the one that runs it, and why it passes over an environment that is activated. If
+none will do, it says why not. The model keeps to its Python, with its standard library and its packages, whatever is
+first in the `PATH` later.
+
+**Packages** go into a virtual environment, and not into the system's Python. With uv, which needs no root:
+
+```text
+uv python install 3.13
+uv venv --managed-python .venv
+. .venv/bin/activate
+uv pip install numpy
+```
+
+Activate it before you install anything: otherwise uv may take an environment of conda's that is active. With the
+system's Python, for which Debian and Ubuntu want the package `python3-venv` as well:
+
+```text
+/usr/bin/python3 -m venv .venv
+. .venv/bin/activate
+pip install numpy
+```
+
+Build the model while it is active. Or name it: `PYTHON=.venv/bin/python3 python3 cosim/build.py ...`.
+
+**conda's Python is not taken** unless `PYTHON` names it, and we do not test it. It names a library that is not there,
+it stands first in the `PATH` of whoever has conda, and its libraries get mixed with those of the system. What
+`python3 -m venv` makes is an environment of the Python that runs it: where that is conda's, so is the environment, and
+it is passed over as well.
+
+**One process holds one Python.** A second model that was built for another version is refused, and the message names
+both. Build all models of a simulation with the same one.
+
+### Getting Verilator and Icarus
+
+Homebrew has both in versions that will do, and so have Debian unstable and Ubuntu from 26.10 on. There this is all:
+
+```text
+sudo apt-get install -y build-essential python3-dev verilator iverilog
+```
+
+Up to 26.04 Ubuntu's own packages are too old, and `build.py` refuses them ([why](#linux)): 22.04 has Verilator 4.038
+and Icarus 11.0, 24.04 has 5.020 and 12.0, 26.04 has 5.032 and 12.0. There they are built from their sources, and not
+taken from conda. What that needs comes from Ubuntu, and this step takes root:
+
+```text
+sudo apt-get update
+sudo apt-get install -y build-essential git autoconf flex bison gperf help2man perl python3-dev zlib1g-dev libfl-dev
+```
+
+The rest does not. The sources come from the two projects' own pages on GitHub, and everything stays in one folder:
+
+```text
+V="$HOME/verilog"
+mkdir -p "$V/src"
+git clone --depth 1 -b v13_0 https://github.com/steveicarus/iverilog.git "$V/src/iverilog"
+(cd "$V/src/iverilog" && sh autoconf.sh && ./configure --prefix="$V" && make -j4 && make install)
+git clone --depth 1 -b v5.054 https://github.com/verilator/verilator.git "$V/src/verilator"
+(cd "$V/src/verilator" && autoconf && ./configure --prefix="$V" && make -j4 && make install)
+```
+
+Then say where they are, in every shell from which `build.py`, the tests or the examples are to find them, and test:
+
+```text
+export VERILATOR="$V/bin/verilator" IVERILOG="$V/bin/iverilog" VVP="$V/bin/vvp"
+python3 cosim/build.py check &&
+CARGO_TARGET_DIR="$PWD/target/cosim" cargo test --release --manifest-path cosim/host/Cargo.toml -- --test-threads=4
+```
+
+The tests start only if nothing is missing, because cargo calls a test `ok` that found something missing and did not
+run. `tools/check` counts those apart.
+
+Building both took four minutes with four processors of a busy Apple M3 Max, in a container of Ubuntu 24.04. The folder
+grows to 2.9 GB. The programs do not need `"$V/src"`, which is 2.5 GB of that, and `rm -rf "$V"` removes all but the
+packages of the first step.
 
 ## Coming from ngspice
 
@@ -721,6 +870,61 @@ to 0.60 mV: they are all the p transistors 0.5 um long, and that length is such 
 kind: a deck with `.tran .noise .dc .ac .op` gives AC, DC, operating point, transient, noise. The names are the same as
 in the raw file of ngspice, so choose by name, not by position. ngspice's short names (`tran1`, `ac1`) do not exist.
 
+**Noise.** These parts are different in ngspice 47, and in Sumac up to version 0.0.3 unless it says otherwise:
+
+- A resistor whose value is an expression with a voltage in it, like the precision resistors of the SkyWater kit, makes
+  thermal noise in ngspice only if `.spiceinit` says `set enable_noisy_r`, and the flicker noise of its model is left
+  out even then.
+- A junction has `2q|I|` there, also where the current is the small difference of two streams. So a diode at 0 V is
+  silent, and a saturated bipolar transistor nearly so: `pnp_05v5_W3p40L3p40` with 1 uA in its base leaves 9.9 uV on
+  1 pF, and 64.2 uV in Sumac. The junctions of a MOSFET have no noise at all. (Sumac 0.0.3 had it for BSIM4 only.)
+- What flows through `gmin` counts as shot noise there: a diode at 5 V reverse with 1e-16 A has the noise of 5 pA.
+- A resistor with `ac=` has the noise current of its DC value there, at the impedance of the other: `1k ac=1meg` leaves
+  2 mV on 1 pF instead of 64 uV. A number below 0 takes noise power away there. Sumac gives it none, and gave it that
+  of the positive number up to version 0.0.3.
+- The totals are the area between the printed points there. With `dec 5 1 20k` the last of them is at 15.8 kHz, and a
+  tank with a quality factor of 100 comes out as twice its noise with 10 points a decade.
+
+**The thermal noise of transistors is larger than in ngspice, and your earlier results with the SkyWater kit were too
+good.** Nearly all of its cards are BSIM4 of version 4.5. The code of that version loses a part of the channel's noise,
+by a slip that contradicts its own manual. ngspice runs that code, and Sumac up to version 0.0.3 had the same slip. A
+transistor in saturation lacks `(rnoib/rnoia)^2` of the power of its white noise, two numbers of its card, and less when
+the gate is driven far up. We measured this at 27 C, with the gate at 35 to 60 % of the supply, lengths from the
+shortest to 8 um and more than 1 nS in the channel. The numbers are those of Sumac 0.0.3, and ngspice had the same at
+the ten points that we ran in both:
+
+| Transistor | White noise power missing in ngspice 47 | Multiply the white noise voltage that you had by |
+|---|---|---|
+| `nfet_01v8`, `nfet_01v8_lvt` | 4 to 8 % | 1.02 to 1.04 |
+| `pfet_01v8`, `pfet_01v8_lvt` | 18 to 24 % | 1.10 to 1.15 |
+| `pfet_01v8_hvt` | 38 to 41 % | 1.27 to 1.30 |
+| `nfet_g5v0d10v5` | 23 % | 1.14 |
+| `pfet_g5v0d10v5` | 36 to 41 % | 1.25 to 1.30 |
+
+Flicker noise is the same in both. As an example of a whole circuit, the error amplifier of an LDO in our corpus
+(`ldo12-ea`) has 523 uV of output noise from 1 Hz to 1 MHz. Sumac 0.0.3 said 459 uV, and a tenth of the difference is
+the noise of its resistors.
+
+A closed switch can lose all of its noise. This is what one leaves on 1 pF, up to 1 THz at 27 C:
+
+| Closed switch, gate voltage | must be | Sumac | Sumac up to 0.0.3 | ngspice 47 | Xyce 7.10 |
+|---|---|---|---|---|---|
+| `nfet_g5v0d10v5` 1/0.5, 5 V | 64.4 uV | 63.8 uV | 0.1 uV | NaN | 154.7 uV |
+| the same, 3.3 V | 64.4 uV | 63.5 uV | 0.1 uV | NaN | 78.6 uV |
+| the same, 1.8 V | 64.4 uV | 62.9 uV | 48.9 uV | 48.9 uV | 48.8 uV |
+| `nfet_01v8` 1/0.15, 1.8 V | 64.4 uV | 63.5 uV | 58.6 uV | 58.6 uV | 57.9 uV |
+| `nfet_01v8_lvt` 1/0.15, 1.8 V | 64.4 uV | 63.4 uV | 55.3 uV | 55.3 uV | 54.8 uV |
+| `pfet_01v8` 1/0.15, -1.8 V | 64.4 uV | 63.9 uV | 60.1 uV | 60.1 uV | 59.3 uV |
+| `pfet_g5v0d10v5` 1/0.5, -5 V | 64.4 uV | 64.2 uV | 59.6 uV | 59.6 uV | 58.9 uV |
+
+Two more things differ. Below 1 nS for each finger, that is below some 50 pA, ngspice makes the white noise of a BSIM4
+channel too small whatever its version: at 7 pA an `nfet_01v8` 1/8 has 14 % of it. And with a card of version 4.6, which
+is that of `pfet_20v0` in this kit, a transistor without current is far too loud in ngspice at high frequencies, whether
+it is off or a long closed switch or a capacitor. The reasons are in [ngspice-numerics.md](spec/ngspice-numerics.md),
+section 10.6.
+
+**All other differences** that are meant are in [ngspice-numerics.md](spec/ngspice-numerics.md), section 10.6.
+
 **Saved device values** have the names and, in `.op` and `.dc`, for MOSFETs also the values of ngspice. They differ on
 purpose here:
 
@@ -749,49 +953,51 @@ against stored converged references, and two target circuits. `--kit` adds every
 ngspice. `--jobs N` limits build jobs and test threads. When a part fails, the names of what failed in it are printed,
 and the exit status is 1.
 
-**Read the table, not only the exit status.** A part that was skipped does not fail the check, and several tests return
-early (and count as passed) where the kit or ngspice is missing; the table and the last line say how many.
+**Read the table, not only the exit status.** What cannot run here fails nothing, and has not passed either. The table
+counts the tests that did not run apart from those that ran and passed, with a line for each thing that was missing. A
+part in which nothing ran is `skipped`. The last line has the sum.
 
 What it uses beyond Rust and Python 3, and what it skips without them:
 
 | Missing | Skipped |
 |---|---|
-| a C or a C++ compiler | all adapter tests |
-| Verilator 5.046 or later, Icarus Verilog 13.0 or later, a Python with its shared library and headers | the adapter tests of that language; the table says which version is wanted |
+| a C or a C++ compiler | all 30 adapter tests |
+| Verilator 5.046 or later, Icarus Verilog 13.0 or later ([how to get them](#getting-verilator-and-icarus)) | 22 of them |
+| a Python in which [a model can run](#which-python-a-model-runs-in) | 9 of them |
 | the SkyWater 130 kit | the benchmark, the target circuits, the kit devices |
 | ngspice 47 | the kit devices, and some comparisons inside the workspace tests |
 
 It looks for the kit and for ngspice in the folder that `SUMAC_REFEREE_ROOT` names, by default the one that holds the
 clone: the kit at `deps/open_pdks-sky130A/sky130A/`, ngspice at `install/ngspice/bin/ngspice`. Links will do. For the
 tests and for `--kit`, `SUMAC_SKY130` (the file `sky130.lib.spice`) and `SUMAC_NGSPICE` (the program) override both
-places.
+places. `tools/first-run --ngspice` makes such a folder, and with it this is the whole check:
 
 ```text
-SUMAC_REFEREE_ROOT=/path/to/that/folder tools/check --kit
+SUMAC_REFEREE_ROOT="$PWD/target/first-run/root" tools/check --kit
 ```
 
 On an Apple M3 Max, with everything installed, this ends in
 
 ```text
 summary
-  release build        pass       37 s
-  workspace tests      pass      392 s  763 passed, 0 failed, 6 ignored
-  Python tests         pass        3 s  30 run
-  judge's own tests    pass       10 s  113 run
-  corpus tools' tests  pass        0 s  30 run
-  tools' own tests     pass       10 s  69 run
-  targets' own tests   pass        0 s  51 run
-  adapter tests        pass       57 s  27 passed, 0 failed, 0 ignored
+  release build        pass       30 s
+  workspace tests      pass      390 s  795 ran and passed, 6 ignored
+  Python tests         pass        3 s  30 ran and passed
+  judge's own tests    pass       11 s  117 ran and passed
+  corpus tools' tests  pass        0 s  30 ran and passed
+  tools' own tests     pass       47 s  111 ran and passed
+  targets' own tests   pass        0 s  51 ran and passed
+  adapter tests        pass       75 s  30 ran and passed
   known answers        pass        1 s  3 of 3 checks pass
-  benchmark check      pass       68 s  32 of 32 checks pass
-  target circuits      pass      147 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  kit devices          pass     1315 s  1256 checks, 0 bad
+  benchmark check      pass       70 s  32 of 32 checks pass
+  target circuits      pass      150 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  kit devices          pass       22 s  1249 of 1256 checks pass, 7 without a reference
 OK: 0 failed, 0 skipped, 12 parts
 ```
 
-The machine was busy with other work, so take the times for their proportions. The workspace tests spent five of their
-six and a half minutes on building. The last part waited for 231 runs of ngspice. Their results are kept in `$T/check`,
-and the next time it takes less than a minute.
+The machine was busy with other work, so take the times for their proportions. The first two contain the building of
+Sumac and of its test programs. The results of ngspice for the last part were there from before: they are kept in
+`$T/check`. The first time that part waits for 231 runs of ngspice, which took 21 minutes on this machine.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
@@ -823,9 +1029,14 @@ python3 -B tests/families/families.py --check "$F"
 It runs all 66 families, compares every verdict with `expected.txt`, names what is worse and what is better, and exits
 with 1 if anything is worse. The references that ngspice computes are kept in the folder that `SUMAC_FAMILIES_WORK`
 names, so the first run takes about five minutes and later ones about one. Families that need ngspice or the kit are
-skipped by name where there is none. `expected.txt` was made with our own build of ngspice 47 on macOS. With Debian's
-build one case, `sky: coil n=0.01 0.01`, is reported as worse. Sumac's result is the same there to the last bit, but
-the reference moves by a few picoseconds, and one row lies on a steep edge.
+skipped by name where there is none; `SUMAC_REFEREE_ROOT` says where both are, as for [the check](#the-check).
+
+**On Linux it reports one case as worse and ends with exit status 1**: `sky: coil n=0.01 0.01`. That is known, and any
+other is news to us. `expected.txt` was made with our own build of ngspice 47 on macOS. The case has come out worse on
+each Linux that we tried: on arm64 with Debian's build of ngspice and with the one that `tools/first-run` makes, and on
+the Intel PC under [Linux](#linux). With Debian's build Sumac's result was the same to the last bit, but the reference
+had moved by a few picoseconds, and one row lies on a steep edge. There the recorded current of a diode is 12 % off on
+the Mac, 33 % on arm64 with our ngspice and 36 % on the PC, and 20 % are allowed.
 
 One family, here the charge pumps, with every setting printed:
 
@@ -911,11 +1122,12 @@ more.
 
 So the lowest versions seen to work are those of the fourth line. The adapters want newer ones:
 
-* **Verilator 5.046** is the first with `--sched-zero-delay`; Debian 12 has 5.006, Debian 13 has 5.032, Ubuntu 24.04 has
-  5.020.
-* **Icarus 13.0**: 12.0 (Debian 13, Ubuntu 24.04) and 11.0 (Debian 12) do not report that an output goes from Z to 1, so `build.py`
-  refuses them. Neither may be let through for the models that do work: the waveform would be wrong without an error.
-* **Python** needs `libpython3.*.so` and `Python.h`, in Debian the package `python3-dev`.
+* **Verilator 5.046** is the first with `--sched-zero-delay`. Debian 12 has 5.006, Debian 13 and Ubuntu 26.04 have
+  5.032, and Ubuntu 26.10 has 5.048 ([what to do before that](#getting-verilator-and-icarus)).
+* **Icarus 13.0**: 12.0 (Debian 13, Ubuntu 24.04 and 26.04) and 11.0 (Debian 12, Ubuntu 22.04) do not report that an
+  output goes from Z to 1, so `build.py` refuses them. Neither may be let through for the models that do work: the
+  waveform would be wrong without an error.
+* **Python** needs a shared library and `Python.h`: [which one is taken](#which-python-a-model-runs-in).
 * **glibc 2.34** is needed for a simulator process to be shielded from files that the program around it has open. With
   an older one it inherits them, and the test for that cannot pass. There, a C program also needs `-ldl` to link.
 
@@ -931,13 +1143,23 @@ and the last one with
 tools/linux-check --platform linux/amd64 --image rust:1.100-slim-bookworm --install "git python3 python3-dev g++ make"
 ```
 
-**On x86-64 processors of its own** it was run on GitHub's machines with Ubuntu 24.04, without the kit: all 763 tests of
-the workspace of version 0.0.2 pass there. The check as a whole failed, there and on their arm64 machines with Ubuntu,
-in the adapter tests: two threads started Python at the same moment, which 0.0.3 has mended. With the kit it has run
-under emulation only. On an arm64 machine the last command gives only the compilers to what Docker uses there, and all
-that is tested to QEMU, because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes
-39 minutes that way, so `tools/check` allows more time when it tests through an emulator. If you have a real one, you
-will know more than we do: [tell us](#reporting-a-finding).
+On an arm64 machine that command gives only the compilers to what Docker uses there, and all that is tested to QEMU,
+because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so
+`tools/check` allows more time when it tests through an emulator.
+
+**Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit, has passed on
+these machines:
+
+* version 0.0.4 on a PC with an Intel Core i7-13700KF and Ubuntu 22.04, with conda first in the `PATH`;
+* version 0.0.3 on GitHub's x86-64 machine with an AMD EPYC 9V74 and Ubuntu 24.04, and on its arm64 machines with
+  Ubuntu 24.04 (Neoverse-N2) and with macOS 15 (Apple M1).
+
+That leaves out `--kit`, and none of them had a Verilog simulator that will do. The PC has made up for both: all 30
+adapter tests of 0.0.4 pass there with Verilator 5.054, Icarus 13.0 and Ubuntu's Python, and none of the 1256 checks of
+kit devices against ngspice 47 is bad. Seven of these have no reference, there as everywhere, because ngspice cannot read
+one device of the kit. The [circuit families](#circuit-families) have the verdicts of the Mac there, but for the one case
+that is named in that section. The smallest errors that Sumac reaches in the race of `first-run` on the PC are those of
+an arm64 machine, in every printed digit.
 
 **Also tried**, on Debian unstable with everything installed: a clone that cannot be written to, in a folder with a
 blank in its name, with the build elsewhere (`CARGO_TARGET_DIR`); a user that `/etc/passwd` does not know; `TMPDIR` not
@@ -950,12 +1172,13 @@ tests, one test of the command and `iverilog` need a temporary folder.
 
 **`tools/first-run`** was tried on bare arm64 containers of Ubuntu 22.04, 24.04 and 26.04, which have Python 3.10, 3.12
 and 3.14 but neither a compiler nor Rust. The commands that it prints were all they needed, and `--all` ends well on
-each of them; on macOS 26 `--ngspice` does. On 24.04 it was also tried without git and `lscpu`, from an unpacked archive
-in a folder with a blank in its name, with `CARGO_TARGET_DIR` relative and `LANG` set to `de_DE.UTF-8`, beside Ubuntu's
-own older Rust and ngspice, and by an agent that had nothing but the prompt in the README. Killed in the middle of a
-download, of unpacking or of building ngspice it goes on when it is started again, and without a network it still builds
-Sumac and runs the examples. On x86-64 it has run in a container of Debian 12 under QEMU, without `--ngspice` and
-`--check`.
+each of them; on macOS 26 `--ngspice` does. On 22.04 `--all` was also tried with conda first in the `PATH`: models in
+Python then run in Ubuntu's own. The two commands that its report names for the rest were run there too: no check of a
+kit device is bad, and the families end with the one case that is [known on Linux](#circuit-families). On 24.04 it was
+also tried without git and `lscpu`, from an unpacked archive in a folder with a blank in its name, with
+`CARGO_TARGET_DIR` relative and `LANG` set to `de_DE.UTF-8`, beside Ubuntu's own older Rust and ngspice, and by an agent
+that had nothing but the prompt in the README. Killed in the middle of a download, of unpacking or of building ngspice
+it goes on when it is started again, and without a network it still builds Sumac and runs the examples.
 
 **The same bits?** On one machine, yes: 1, 4 and 8 threads and the default give the same results to the last bit, on
 macOS and on Linux. (The raw files differ in the line with the date.) Between machines, nearly:

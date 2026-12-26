@@ -53,8 +53,6 @@ pub(crate) struct Elaborator<'d> {
     pub initial: Vec<Initial<'d>>,
     /// Sources inserted to measure the current of other devices.
     meters: HashMap<DeviceId, DeviceId>,
-    /// Whether some resistor became a behavioural source, which has no noise.
-    pub has_quiet_resistor: bool,
 }
 
 /// A reference that is looked up when all devices and nodes exist.
@@ -127,7 +125,6 @@ impl<'d> Elaborator<'d> {
             postponed: Vec::new(),
             initial: Vec::new(),
             meters: HashMap::new(),
-            has_quiet_resistor: false,
         }
     }
 

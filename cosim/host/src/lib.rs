@@ -18,10 +18,16 @@ pub fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+/// The Python that runs `build.py`. Any will do, and `tools/check` names its own, because there may be
+/// no `python3` in the `PATH`. Which one a model runs in is for `build.py` to choose.
+pub fn python() -> String {
+    let named = |name| std::env::var(name).ok().filter(|program| !program.is_empty());
+    named("PYTHON").or_else(|| named("PYTHON_FOR_BUILD_PY")).unwrap_or_else(|| "python3".into())
+}
+
 /// Run `build.py LANGUAGE ARGS -o OUTPUT`. On failure the error is what it said.
 pub fn build(language: &str, args: &[&str], sources: &[&Path], output: &Path) -> Result<(), String> {
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
-    let done = Command::new(python)
+    let done = Command::new(python())
         .arg(root().join("build.py"))
         .arg(language)
         .args(args)
@@ -30,10 +36,13 @@ pub fn build(language: &str, args: &[&str], sources: &[&Path], output: &Path) ->
         .arg(output)
         .output()
         .map_err(|e| e.to_string())?;
+    let said = String::from_utf8_lossy(&done.stderr);
     if done.status.success() {
+        // Such as which Python it chose.
+        eprint!("{said}");
         Ok(())
     } else {
-        Err(String::from_utf8_lossy(&done.stderr).into_owned())
+        Err(said.into_owned())
     }
 }
 
@@ -42,7 +51,7 @@ pub fn build(language: &str, args: &[&str], sources: &[&Path], output: &Path) ->
 /// A simulator that is installed and does not work is no reason to skip: then the
 /// test fails here, with what `build.py check` said.
 pub fn lacks(test: &str, languages: &[&str]) -> bool {
-    let python = std::env::var("PYTHON").unwrap_or_else(|_| "python3".into());
+    let python = python();
     let done = Command::new(&python).arg(root().join("build.py")).arg("check").args(languages).output();
     let done = done.unwrap_or_else(|e| panic!("{python}: {e}"));
     if done.status.success() {
@@ -55,7 +64,9 @@ pub fn lacks(test: &str, languages: &[&str]) -> bool {
     for (variable, language) in [("VERILATOR", "verilator: "), ("IVERILOG", "icarus: "), ("VVP", "icarus: ")] {
         assert!(std::env::var_os(variable).is_none() || !why.contains(language), "{variable} is set, but {why}");
     }
-    println!("skipped {test}: {}", why.trim().replace('\n', "; "));
+    for language in why.lines() {
+        println!("skipped {test}: {language}");
+    }
     true
 }
 

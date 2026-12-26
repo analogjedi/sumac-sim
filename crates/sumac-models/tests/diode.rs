@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{ac, assert_close, circuit, driven_system, noise, operating_point, raw, scatter, sums, system};
+use common::{ac, assert_close, circuit, driven_system, noise_of_ngspice, operating_point, raw, scatter, sums, system};
 use common::{unknown, voltages};
 use sumac_circuit::Circuit;
 use sumac_device::testing::{check_batch, check_limiting, eval_all, Checks};
@@ -116,7 +116,8 @@ fn small_signals_and_noise_equal_ngspice() {
             assert_close(v.im, im, 1e-10, 1e-10 * size, &format!("imaginary part at {f} Hz, {temp} C"));
         }
         for (f, seen) in noisy.real("frequency").into_iter().zip(noisy.real("onoise_spectrum")) {
-            let v = noise(&sys, &s, &x, GMIN, f, out);
+            let current = |label: &str, internal: &dyn Fn(&str) -> f64| (label == "id").then(|| internal("id"));
+            let v = noise_of_ngspice(&sys, &s, &x, GMIN, f, out, current);
             assert_close(v, seen, 1e-10, 0.0, &format!("noise at {f} Hz, {temp} C"));
         }
     }

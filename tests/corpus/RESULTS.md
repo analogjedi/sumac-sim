@@ -381,8 +381,13 @@ function named are where the behavior came from on 2026-12-23.
 
 ## Not compared
 
-- Noise: one row (`ldo12-ea`), which agrees within 4e-6 at all 121
-  frequencies. The other noise analyses belong to
+- Noise: one row (`ldo12-ea`), which agreed within 4e-6 at all 121
+  frequencies. It no longer does, on purpose. Sumac now has the noise of
+  transistors and of resistors with an equation that ngspice leaves out
+  (`docs/spec/ngspice-numerics.md`, section 10.6), and its noise voltage in
+  this row is up to 21 percent larger. With `version = 4.62` instead of 4.5 in
+  the cards of the kit and `set enable_noisy_r` in `.spiceinit`, ngspice agrees
+  with it within 2e-6. The other noise analyses belong to
   `efx-biasgen-noise`, which fails in both simulators because the cell
   library the harness builds has no `sky130_fd_sc_hd__diode_2`.
 - `hdx-pll` reached the 300 s limit in ngspice, in Sumac and in the old

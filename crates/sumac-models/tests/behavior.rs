@@ -7,7 +7,7 @@
 mod common;
 
 use common::{assert_close, build, internals, operating_point, scatter, sums, sums_after, unknown};
-use sumac_circuit::{Behavior, Circuit, Device, DeviceId, Kind, Quantity, Source};
+use sumac_circuit::{Behavior, Circuit, Device, DeviceId, Kind, ModelCard, ModelKind, Quantity, Source};
 use sumac_device::testing::{check_batch, eval_all, eval_with_memory, Checks};
 use sumac_device::{lower, EvalCx, Limiting, Unnoticed};
 use sumac_expr::{BinOp, Expr, Func, Program};
@@ -40,7 +40,7 @@ impl From<E> for Value {
 
 fn behavioral(name: &str, kind: Kind, nodes: &[u32], expr: E, inputs: &[Quantity]) -> Device {
     let mut d = Device::new(name, kind, nodes);
-    d.behavior = Some(Behavior { program: Program::new(expr, inputs.len()), inputs: inputs.to_vec() });
+    d.behavior = Some(Behavior { program: Program::new(expr, inputs.len()), inputs: inputs.to_vec(), resistance: None });
     d
 }
 
@@ -203,6 +203,118 @@ fn finds_an_operating_point() {
     assert_close(again.f[b as usize], 0.0, 0.0, 1e-12, "current");
 }
 
+/// The noise of a resistor between `a` and `b` at 10 Hz with these voltages, thermal and
+/// flicker. Its value is the expression, in ohms, of the voltage across it, or a number.
+/// Not a number stands for thermal noise that is missing and has been reported.
+fn noise_of_resistor(ohms: Result<E, f64>, model: Option<&[(&str, f64)]>, params: &[(&str, f64)], v: [f64; 2]) -> [f64; 2] {
+    let mut c = Circuit::new("");
+    let (a, b) = (c.node("a"), c.node("b"));
+    let m = params.iter().find(|p| p.0 == "m").map_or(1.0, |p| p.1);
+    let mut d = match ohms {
+        Ok(r) => {
+            let r = times(1.0 / m, r);
+            let i = Expr::bin(BinOp::Div, minus(input(0), input(1)), r.clone());
+            let mut d = behavioral("r1", Kind::BehavioralI, &[a, b], i, &[Quantity::Voltage(a), Quantity::Voltage(b)]);
+            d.behavior.as_mut().unwrap().resistance = Some(Program::new(r, 2));
+            d
+        }
+        Err(r) => Device::new("r1", Kind::Resistor, &[a, b]).with("r", r),
+    };
+    let copies = if d.behavior.is_some() { "copies" } else { "m" };
+    for (name, v) in params {
+        d = d.with(if *name == "m" { copies } else { name }, *v);
+    }
+    if let Some(card) = model {
+        let params = card.iter().copied().collect();
+        d = d.with_model(c.add_model(ModelCard { name: "x".into(), kind: ModelKind::R, params }));
+    }
+    c.add(d).unwrap();
+    let sys = build(&c);
+    let x = [0.0, v[0], v[1]];
+    let mut found = [0.0; 2];
+    for n in &sys.noise {
+        found[0] += n.white;
+        found[1] += n.density(&x, 10.0) - n.white;
+    }
+    let mut sources = Vec::new();
+    for batch in &sys.batches {
+        let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+        batch.noise(&cx, 0, &mut sources);
+        if let Some(why) = batch.no_noise(&cx, 0) {
+            assert_eq!(why, sumac_device::NO_THERMAL_NOISE);
+            assert!(sources.iter().all(|s| s.label != "thermal"));
+            found[0] = f64::NAN;
+        }
+    }
+    for s in sources {
+        assert_eq!((s.from, s.to, s.white == 0.0), (0, 1, s.label == "flicker"));
+        found[0] += s.white;
+        found[1] += s.flicker / 10f64.powf(s.exponent);
+    }
+    found
+}
+
+/// A resistor whose value is an equation has the noise of one with that value, whatever
+/// decides about it: the card, the size, the temperature, the number of copies.
+#[test]
+fn a_resistance_by_expression_is_as_noisy_as_a_resistor() {
+    let near = |a: [f64; 2], b: [f64; 2], what: &str| {
+        for (a, b) in a.iter().zip(b) {
+            assert_close(*a, b, 1e-12, 0.0, what);
+        }
+    };
+    let card = [("kf", 3e-24), ("af", 1.7), ("ef", 0.9), ("noise", 1.0), ("narrow", 0.1e-6), ("lf", 1.1)];
+    let size = [("l", 5e-6), ("w", 2e-6)];
+    // 1 kohm and 200 ohm for each volt across it.
+    let across = || minus(input(0), input(1));
+    let bent = || plus(Expr::Num(1e3), times(200.0, Expr::Call(Func::Abs, vec![across()])));
+    for v in [[2.0, 0.5], [0.5, 2.0], [0.0, -0.3], [0.7, 0.7], [0.0, 0.0]] {
+        let r = 1e3 + 200.0 * f64::abs(v[0] - v[1]);
+        for more in [&[][..], &[("m", 3.0)], &[("temp", 125.0)], &[("dtemp", -60.0), ("m", 0.5)]] {
+            let params = [&size[..], more].concat();
+            let expected = noise_of_resistor(Err(r), Some(&card), &params, v);
+            assert!(expected[0] > 0.0 && (expected[1] > 0.0) == (v[0] != v[1]));
+            near(noise_of_resistor(Ok(bent()), Some(&card), &params, v), expected, &format!("{v:?} {more:?}"));
+        }
+    }
+    // Without a model it has thermal noise. What is said about it alone goes before the card.
+    let v = [2.0, 0.5];
+    let thermal = [noise_of_resistor(Err(1300.0), None, &[], v)[0], 0.0];
+    for (model, params, expected) in [
+        (None, &[][..], thermal),
+        (None, &[("noisy", 0.0)], [0.0; 2]),
+        (None, &[("noisy", 1.0)], thermal),
+        (Some(&[][..]), &[], thermal),
+        (Some(&[("noise", 0.0), ("kf", 1e-20)]), &[], [0.0; 2]),
+        (Some(&[("noise", 0.0)]), &[("noisy", 1.0)], thermal),
+        (Some(&card[..]), &[("noisy", 0.0)], [0.0; 2]),
+    ] {
+        near(noise_of_resistor(Ok(bent()), model, params, v), expected, &format!("{model:?} {params:?}"));
+    }
+    // The value counts, not the slope, which has no limit here at 0 V.
+    let root = plus(Expr::Num(1e3), times(200.0, Expr::Call(Func::Sqrt, vec![Expr::Call(Func::Abs, vec![across()])])));
+    let expected = noise_of_resistor(Err(1e3), None, &[], [0.7, 0.7]);
+    near(noise_of_resistor(Ok(root), None, &[], [0.7, 0.7]), expected, "a root of the voltage");
+    // Nothing is known of the noise of a resistance of 0 or below, and it is said. The flicker
+    // noise is that of the current.
+    for r in [0.0, -1300.0] {
+        let known = noise_of_resistor(Err(1300.0), Some(&card), &size, v);
+        let found = noise_of_resistor(Ok(plus(Expr::Num(r), times(0.0, across()))), Some(&card), &size, v);
+        assert!(found[0].is_nan(), "{r}");
+        assert!(r == 0.0 || (found[1] / known[1] - 1.0).abs() < 1e-12, "{r}: {found:?}");
+        assert_eq!(noise_of_resistor(Ok(Expr::Num(r)), None, &[("noisy", 0.0)], v), [0.0; 2]);
+    }
+    // Any other current has no noise.
+    let mut c = nonlinear();
+    c.devices[1].params.set("m", 2.0);
+    let mut sources = Vec::new();
+    for b in &build(&c).batches {
+        let cx = EvalCx { x: &[0.5; 5], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
+        b.noise(&cx, 0, &mut sources);
+    }
+    assert!(sources.is_empty());
+}
+
 #[test]
 fn problems_are_named() {
     let refused = |edit: &dyn Fn(&mut Circuit)| {
@@ -212,7 +324,22 @@ fn problems_are_named() {
     };
     assert_eq!(refused(&|c| c.devices[0].params.set("m", 2.0)), "v1: unknown parameter 'm'");
     assert_eq!(refused(&|c| c.devices[1].params.set("tc1", 2.0)), "i1: unknown parameter 'tc1'");
+    // Only a resistor has noise to speak of.
+    assert_eq!(refused(&|c| c.devices[1].params.set("noisy", 1.0)), "i1: unknown parameter 'noisy'");
     assert_eq!(refused(&|c| c.devices[1].behavior = None), "i1: has no expression");
+    let resistor = |c: &mut Circuit, inputs: usize| {
+        c.devices[1].behavior.as_mut().unwrap().resistance = Some(Program::new(Expr::Num(1e3), inputs));
+    };
+    assert_eq!(refused(&|c| resistor(c, 1)), "i1: gives 2 of 1 inputs");
+    let of_model = |kind: ModelKind, name: &'static str, value: f64| {
+        refused(&move |c: &mut Circuit| {
+            let params = [(name, value)].into_iter().collect();
+            resistor(c, 2);
+            c.devices[1].model = Some(c.add_model(ModelCard { name: "x".into(), kind, params }));
+        })
+    };
+    assert_eq!(of_model(ModelKind::R, "noise", 2.0), "i1: 'noise' of model 'x' is 2, only 0 and 1 are supported");
+    assert_eq!(of_model(ModelKind::R, "bogus", 2.0), "i1: model 'x' has an unknown parameter 'bogus'");
     assert_eq!(refused(&|c| c.devices[1].behavior.as_mut().unwrap().inputs.truncate(1)), "i1: gives 1 of 2 inputs");
     assert_eq!(refused(&|c| c.devices[1].nodes.truncate(1)), "i1: needs 2 nodes, has 1");
     assert_eq!(
@@ -224,7 +351,7 @@ fn problems_are_named() {
     let inputs = vec![Quantity::Voltage(1); many];
     let program = Program::new(sum, many);
     assert_eq!(
-        refused(&|c| c.devices[1].behavior = Some(Behavior { program: program.clone(), inputs: inputs.clone() })),
+        refused(&|c| c.devices[1].behavior = Some(Behavior { program: program.clone(), inputs: inputs.clone(), resistance: None })),
         "i1: depends on 251 quantities, at most 250 are supported"
     );
 }

@@ -12,10 +12,10 @@ use crate::elaborate::{Elaborator, Wanted};
 use crate::elements::{Body, Element, NodeRef};
 use crate::elaborate::single_voltage;
 use crate::expr::{fault, Res};
-use crate::models::ModelRef;
+use crate::models::{ModelRef, Size};
 use crate::number::show;
 use crate::scope::{Formula, Scope, Var};
-use sumac_circuit::{Behavior, Device, Kind, Quantity, Source, GROUND};
+use sumac_circuit::{Behavior, Device, DeviceId, Kind, Quantity, Source, GROUND};
 use sumac_expr::{BinOp, Expr, Func, Program};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -38,8 +38,11 @@ pub(crate) struct Live<'d> {
     pub nodes: [NodeRef; 2],
     pub formula: Rc<Formula<'d>>,
     pub m: Option<Rc<Formula<'d>>>,
-    /// Resistors and capacitors can take temperature coefficients from it.
+    /// Resistors and capacitors can take temperature coefficients from it, and
+    /// resistors their noise.
     pub model: Option<Rc<ModelRef<'d>>>,
+    pub l: Option<Rc<Formula<'d>>>,
+    pub w: Option<Rc<Formula<'d>>>,
     pub tc1: Option<Rc<Formula<'d>>>,
     pub tc2: Option<Rc<Formula<'d>>>,
     pub tce: Option<Rc<Formula<'d>>>,
@@ -50,7 +53,21 @@ pub(crate) struct Live<'d> {
 
 impl<'d> Live<'d> {
     pub fn new(gives: Gives, nodes: [NodeRef; 2], formula: Rc<Formula<'d>>) -> Self {
-        Live { gives, nodes, formula, m: None, model: None, tc1: None, tc2: None, tce: None, temp: None, dtemp: None, noisy: None }
+        Live {
+            gives,
+            nodes,
+            formula,
+            m: None,
+            model: None,
+            l: None,
+            w: None,
+            tc1: None,
+            tc2: None,
+            tce: None,
+            temp: None,
+            dtemp: None,
+            noisy: None,
+        }
     }
 }
 
@@ -412,7 +429,7 @@ impl<'d> Elaborator<'d> {
         if !(factor.is_finite() && (factor * m).is_finite()) {
             return fault(e.line, format!("the value of '{}' is too large for its temperature and multiplier", e.name));
         }
-        if let Some(noisy) = &l.noisy {
+        if let Some(noisy) = l.noisy.as_ref().filter(|_| l.gives != Gives::Resistance) {
             if self.scope.eval(noisy)? != 0.0 {
                 self.scope.warn(noisy.text, "the noise of elements described by expressions is not simulated");
             }
@@ -434,19 +451,26 @@ impl<'d> Elaborator<'d> {
                 single_voltage(e, own)?;
                 let v = times(low.lower(&l.formula.expr)?, factor);
                 let inputs = low.inputs;
-                self.behavioral(e, e.name, Kind::BehavioralV, nodes, v, inputs)
+                self.behavioral(e, e.name, Kind::BehavioralV, nodes, v, inputs)?;
+                Ok(())
             }
             Gives::Charge => {
                 let q = times(low.lower(&l.formula.expr)?, factor * m);
                 let inputs = low.inputs;
-                self.behavioral(e, e.name, Kind::BehavioralQ, nodes, q, inputs)
+                self.behavioral(e, e.name, Kind::BehavioralQ, nodes, q, inputs)?;
+                Ok(())
             }
             Gives::Resistance => {
                 let r = times(low.lower(&l.formula.expr)?, factor / m);
-                let i = Expr::bin(BinOp::Div, across(&mut low), r);
+                let i = Expr::bin(BinOp::Div, across(&mut low), r.clone());
                 let inputs = low.inputs;
-                self.has_quiet_resistor = true;
-                self.behavioral(e, e.name, Kind::BehavioralI, nodes, if m == 0.0 { Expr::Num(0.0) } else { i }, inputs)
+                if m == 0.0 {
+                    self.behavioral(e, e.name, Kind::BehavioralI, nodes, Expr::Num(0.0), inputs)?;
+                    return Ok(());
+                }
+                let r = self.programs.get(r, inputs.len());
+                let id = self.behavioral(e, e.name, Kind::BehavioralI, nodes, i, inputs)?;
+                self.resistor_noise(e, l, id, r, m)
             }
             Gives::Current => {
                 let (rest, charge) = split(l.formula.expr.clone(), text)?;
@@ -474,6 +498,42 @@ impl<'d> Elaborator<'d> {
         }
     }
 
+    /// Gives the source `id` the noise of the resistor that it stands for: `m` in
+    /// parallel, which have the resistance `r` together.
+    ///
+    /// It is the noise of every other resistor with that value: thermal noise, and what a
+    /// model says about it. ngspice has thermal noise alone, and only if the line says
+    /// `noisy=1` or its variable `enable_noisy_r` is set; it forgets model, temperature
+    /// and `m` there. But the precision resistors of SKY130 and GF180 are made like this,
+    /// and without their noise a filter or a bandgap looks quieter than it is. The
+    /// foundry's own results for GF180 have it.
+    fn resistor_noise(&mut self, e: &Element<'d>, l: &Live<'d>, id: DeviceId, r: Program, m: f64) -> Res<'d, ()> {
+        let value = |f: &Option<Rc<Formula<'d>>>| f.as_ref().map(|f| self.scope.eval(f)).transpose();
+        let length = |v: Option<f64>| v.map(|v| v * self.scale);
+        let (long, wide) = (value(&l.l)?, value(&l.w)?);
+        let params = [
+            ("noisy", value(&l.noisy)?),
+            ("l", length(long)),
+            ("w", length(wide)),
+            ("temp", value(&l.temp)?),
+            ("dtemp", value(&l.dtemp)?),
+            ("copies", Some(m).filter(|m| *m != 1.0)),
+        ];
+        if let Some(model) = &l.model {
+            let size =
+                Size { l: long, w: wide, nf: 1.0, scale: self.scale, per_finger: false, hspice: false };
+            self.circuit.devices[id as usize].model = Some(self.model(model, e.line, &size)?);
+        }
+        let device = &mut self.circuit.devices[id as usize];
+        device.behavior.as_mut().expect("it has a current").resistance = Some(r);
+        for (name, v) in params {
+            if let Some(v) = v {
+                device.params.set(name, v);
+            }
+        }
+        Ok(())
+    }
+
     /// `i = c dv/dt`. A capacitor of 1 pF between two nodes of its own sees the
     /// same voltage and so provides the derivative.
     fn capacitance(
@@ -494,7 +554,8 @@ impl<'d> Elaborator<'d> {
         self.add(e, Device::new(format!("{name}#c"), Kind::Capacitor, &[plate, GROUND]).with("c", REFERENCE))?;
         inputs.push(Input::Known(Quantity::Current(sense)));
         let rate = Expr::bin(BinOp::Div, Expr::Var(inputs.len() - 1), Expr::Num(REFERENCE));
-        self.behavioral(e, e.name, Kind::BehavioralI, nodes, Expr::bin(BinOp::Mul, c, rate), inputs)
+        self.behavioral(e, e.name, Kind::BehavioralI, nodes, Expr::bin(BinOp::Mul, c, rate), inputs)?;
+        Ok(())
     }
 
     fn behavioral(
@@ -505,7 +566,7 @@ impl<'d> Elaborator<'d> {
         nodes: [sumac_circuit::NodeId; 2],
         value: Expr<usize>,
         inputs: Vec<Input<'d>>,
-    ) -> Res<'d, ()> {
+    ) -> Res<'d, DeviceId> {
         let program = self.programs.get(value, inputs.len());
         let mut later = Vec::new();
         let quantities = inputs.iter().enumerate().map(|(k, input)| match *input {
@@ -519,13 +580,13 @@ impl<'d> Elaborator<'d> {
                 Quantity::Current(0)
             }
         });
-        let behavior = Behavior { program, inputs: quantities.collect() };
+        let behavior = Behavior { program, inputs: quantities.collect(), resistance: None };
         let mut d = Device::new(format!("{}{name}", self.scope.frame().path), kind, &nodes);
         d.behavior = Some(behavior);
         let id = self.add(e, d)?;
         for (wanted, name) in later {
             self.postpone(id, wanted, name);
         }
-        Ok(())
+        Ok(id)
     }
 }

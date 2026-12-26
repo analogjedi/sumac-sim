@@ -46,8 +46,10 @@ mod system;
 pub mod testing;
 
 pub use batch::{
-    first_change, DeviceBatch, EvalCx, EvalFlags, EvalOut, Jumps, Layout, Limiting, NoiseSource, Topology, Unnoticed,
+    first_change, junction_noise, DeviceBatch, EvalCx, EvalFlags, EvalOut, Jumps, Layout, Limiting, NoiseSource,
+    Topology, Unnoticed,
 };
 pub use system::{
     lower, BuildError, DeviceBuilder, LinearNoise, SourceStamp, Stamp, System, Unknown, UnknownKind, GROUND_UNKNOWN,
+    NO_THERMAL_NOISE,
 };

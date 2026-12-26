@@ -8,19 +8,21 @@
     python3 tools/first-run --all      also build ngspice 47 to race against, and run the whole check
     python3 tools/first-run --quick    only build it and run the examples
 
-The first takes a few minutes, --all about half an hour and 2 GB of disk. It installs nothing and
+The first takes a few minutes, --all 10 to 30 minutes and 2 GB of disk. It installs nothing and
 needs no special rights. What is missing it names, with the command that brings it, and ends with
 exit status 2: install that and start it again. A second run keeps what the first one downloaded
 and built, also if that one was interrupted.
 
 Everything it makes is in target (or CARGO_TARGET_DIR), its own things in target/first-run, and may
-be deleted. Only ngspice cannot be built in a folder with a blank in its name, and then goes to the
-system's folder for temporary files. It downloads the models of the open SkyWater 130 nm kit
-(21 MB), unless they are where tools/check looks for them, and with --all or --ngspice the source of
-ngspice 47 (13 MB), unless there is one. Both must have the SHA-256 that is written down in this file.
+be deleted. Only ngspice cannot be built where the path has a blank in it: then it goes to the
+system's folder for temporary files, and the report says where. It downloads the models of the open
+SkyWater 130 nm kit (21 MB), unless they are where tools/check looks for them, and with --all or
+--ngspice the source of ngspice 47 (13 MB), unless there is one. Both must have the SHA-256 that is
+written down in this file.
 
-The report is target/first-run/REPORT.md. It names the processor and the system, and leaves out the
-user, the computer and where the folders are. It goes nowhere unless you send it: read it before.
+The report is target/first-run/REPORT.md. It begins with what was not tested here, and what that
+takes. It names the processor and the system, and leaves out the user, the computer and where the
+folders are. It goes nowhere unless you send it: read it before.
 The report of an earlier run stays beside it, with its date in the name.
 
 Exit status: 0 all that ran is right, 1 something failed, 2 something is missing, more than 128
@@ -33,6 +35,7 @@ import getpass
 import hashlib
 import http.client
 import json
+import math
 import os
 import platform
 import re
@@ -74,6 +77,8 @@ RACES = [("strongarm,dickson,sc_integrator,ring31", "1e-3,1e-4", 3), ("adder_100
 # differs by that much from run to run. Sumac was never more than 1 % off in these runs, so one that is, is
 # a finding.
 NEAR, TIE, EVER = 0.02, 1.1, 0.01
+# Here Linux says what a container may use.
+LIMITS = Path("/sys/fs/cgroup")
 
 
 class Missing(Exception):
@@ -98,8 +103,20 @@ def jobs_for(memory, threads):
     return min(threads, max(1, int(memory / 1.5)))
 
 
+def limit(name):
+    try:
+        most, *period = (LIMITS / name).read_text().split()
+        return int(most) / int(*period or "1")
+    except (OSError, ValueError):  # There is no such file, or it says "max".
+        return math.inf
+
+
+def threads():
+    return math.ceil(min(os.cpu_count(), limit("cpu.max")))
+
+
 def memory():
-    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    return min(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"), limit("memory.max")) / 2**30
 
 
 def lasted(seconds):
@@ -192,14 +209,22 @@ def system():
     return f"{name}, kernel {platform.release()}"
 
 
+def python_for_models():
+    """The one that cosim/build.py takes, or why there is none."""
+    said = output(sys.executable, "-B", "cosim/build.py", "check", "python") or "the same"
+    return private(re.sub(r"^(?:python|build\.py): (?:models in Python run in )?", "", said, flags=re.M).replace("\n", "; "))
+
+
 def machine():
     first = lambda text: private(text.splitlines()[0]) if text else "none"
-    return [("Processor", f"{processor()}, {platform.machine()}, {os.cpu_count()} threads"),
+    fewer = f", of which {threads()} may be used here" if threads() < os.cpu_count() else ""
+    return [("Processor", f"{processor()}, {platform.machine()}, {os.cpu_count()} threads{fewer}"),
             ("Memory", f"{memory():.0f} GB"),
             ("System", system()),
             ("Rust", first(output("rustc", "--version"))),
             ("C compiler", first(output("cc", "--version"))),
             ("Python", platform.python_version()),
+            ("Python for models", python_for_models()),
             ("Load at the start", f"{os.getloadavg()[0]:.1f}")]
 
 
@@ -455,14 +480,15 @@ def ngspice(options):
     logged("ngspice-configure", ["./configure", f"--prefix={prefix}", "--disable-debug", "--with-x=no",
                                  "--with-readline=no", *(["--disable-openmp"] if sys.platform == "darwin" else []), "CFLAGS=-O2"],
            cwd=source, CC="cc", CXX="c++")  # Another one that the user prefers may have no OpenMP.
-    logged("ngspice-make", ["make", f"-j{options.jobs or os.cpu_count()}"], cwd=source)
+    logged("ngspice-make", ["make", f"-j{options.jobs or threads()}"], cwd=source)
     logged("ngspice-install", ["make", "install"], cwd=source)
     shutil.rmtree(source.parent)
     if not is_47(prefix / "bin/ngspice"):
         raise Failed("ngspice was built, but does not say that it is version 47")
     # Last of all, so that an interrupted run leaves no half of an ngspice where we look for one.
     link(own, prefix / "bin/ngspice")
-    return "ngspice 47, built from its source with -O2", []
+    where = "" if place == WORK else f", and is in {private(str(prefix))}, because the path of target has a blank or the like in it"
+    return f"ngspice 47, built from its source with -O2{where}", []
 
 
 def percent(error):
@@ -602,9 +628,7 @@ def check(options):
         raise failed or Failed("it printed no table", text[-3000:])
     table = text[text.index("\nsummary\n") + 1:].strip().splitlines()
     lines, line = ["```text", *table, "```"], re.sub(r"^(OK|FAILED): ", "", table[-1])
-    lines += ["", "Not in here: every device of the kit against ngspice (`tools/check --kit`), and the cases that were built to "
-              "make Sumac lie (`tests/families/families.py`). Some of those are known to come out wrong with exit code 0. "
-              "\"The record\" in README.md says how many, and what that means for a circuit of yours."]
+    options.gaps = gaps(table)
     if failed:
         # Each failed part: where its log is, the names of what failed in it, and how the log ends.
         parts = re.findall(r"^== .*: running, log in (.*)\n((?:-- failed in .*\n(?:   .*\n)*)?)-- end of the log:\n", text, re.M)
@@ -612,11 +636,47 @@ def check(options):
     return line, lines
 
 
+def gaps(table):
+    """The rows of tools/check of which not all ran, each with what was missing."""
+    found = []
+    for line in table[1:-1]:
+        row = re.match(r"  (\S.*?)\s+(pass|FAIL|skipped)\s+(?:\d+ s\s+)?(.*)", line)
+        if not row:
+            found.append("  " + line.strip())  # What was missing stands below its row.
+        elif row[2] == "skipped" or re.search("did not run|in part", row[3]):
+            found.append(f"- {row[1]}: {row[3]}")
+    return found
+
+
 # ---- the whole
 
 
-def report(command, facts, parts):
+def untested(options, parts):
+    """What the report says nothing about, and what that takes. It comes first: a pass is a pass of the rest.
+    The commands run as they stand, at the root of this repository."""
+    lines = [f"- {name}: {line}" for name, verdict, line, *_ in parts if verdict == "not run"]
+    if options.quick:
+        lines.append("- time and error on transistors: `tools/first-run` without `--quick`")
+    lines += options.gaps if options.check else ["- the tests of this repository: `tools/first-run --check`, 10 to 30 minutes"]
+    # Without the kit and ngspice both commands leave out what they are named for, and end well.
+    brought = (ROOT / KIT / LIBRARY).exists() and (ROOT / NGSPICE).exists()
+    first = "" if brought else "first `tools/first-run --ngspice`, then "
+    target = "$PWD/target" if TARGET == (REPO / "target").resolve() else "$CARGO_TARGET_DIR"
+    root = f'SUMAC_REFEREE_ROOT="{target}/first-run/root"'
+    jobs = f" --jobs {options.jobs}" if options.jobs else ""
+    linux = (". On Linux it calls one of them, `sky: coil n=0.01 0.01`, worse than expected and ends with exit status 1: "
+             "\"Circuit families\" in docs/manual.md says why") if sys.platform == "linux" else ""
+    return ["Not tested on this machine:", "", *lines,
+            "- every device of the kit against ngspice, and the rest of the check with it: "
+            f"{first}`{root} tools/check --kit{jobs}`, 10 to 45 minutes",
+            f"- the circuits that were built to make Sumac lie: {first}`{root} python3 -B tests/families/families.py --check "
+            f"\"{target}/release/sumac\"`, a few minutes. Some of them are known to come out wrong with exit code 0: \"The record\" "
+            f"in README.md says how many, and what that means for a circuit of yours{linux}", ""]
+
+
+def report(command, options, facts, parts):
     lines = ["# Sumac on this machine", "", f"Made by `{command}` on {datetime.date.today()}, from {made_from()}.", "",
+             *untested(options, parts),
              "| | |", "|---|---|", *(f"| {name} | {value} |" for name, value in facts), "",
              "| Part | Result | | Time |", "|---|---|---|---|"]
     for name, verdict, line, _, _, seconds in parts:
@@ -642,7 +702,7 @@ def main():
     options = ap.parse_args()
     options.ngspice |= options.all
     options.check |= options.all
-    options.built = 0
+    options.built, options.gaps = 0, []
 
     wanted = [("build", build, "a minute or two"), ("examples", examples, "seconds; four circuits with known answers")]
     if not options.quick:
@@ -681,7 +741,7 @@ def main():
         if signal.getsignal(number) != signal.SIG_IGN:  # as under nohup
             signal.signal(number, stop)
 
-    say("This takes " + ("about half an hour" if options.check else "about ten minutes" if options.ngspice else "a few minutes")
+    say("This takes " + ("10 to 30 minutes" if options.check else "about ten minutes" if options.ngspice else "a few minutes")
         + ", and less the second time. What comes:")
     for name, _, what in wanted:
         say(f"  {name:19}{what}")
@@ -692,9 +752,10 @@ def main():
     say("This machine:")
     for name, value in facts:
         say(f"  {name:19}{value}")
-    if options.jobs is None and jobs_for(memory(), os.cpu_count()) < os.cpu_count():
-        options.jobs = jobs_for(memory(), os.cpu_count())
-        say(f"It builds {options.jobs} things at a time, for more the memory may be short. --jobs N changes that.")
+    if options.jobs is None and jobs_for(memory(), threads()) < os.cpu_count():
+        options.jobs = jobs_for(memory(), threads())
+        say(f"It builds {options.jobs} things at a time: more would want more memory or processors than it may use here. "
+            "--jobs N changes that.")
     command = " ".join(["tools/first-run", *sys.argv[1:]])
     for name, part, _ in wanted:
         lacks = next((n for n, verdict, *_ in parts if verdict != "right"
@@ -717,10 +778,11 @@ def main():
         options.built += seconds if part in (build, ngspice) else 0
         parts.append((name, verdict, line, more, table, seconds))
         # Until they have run: nobody must take the report of a run that was ended for that of a whole one.
-        report(command, facts, parts + [(n, "not run", "this run has not got there", "", [], 0) for n, *_ in wanted[len(parts):]])
+        report(command, options, facts,
+               parts + [(n, "not run", "this run has not got there", "", [], 0) for n, *_ in wanted[len(parts):]])
         say(f"   {verdict}: {line}" + "".join(f"\n   | {each}" for each in more.splitlines()))
         say(f"   {lasted(seconds)}")
-    report(command, facts, parts)
+    report(command, options, facts, parts)
     bad = [name for name, verdict, *_ in parts if verdict == "FAILED"]
     say(f"{'FAILED: ' + ', '.join(bad) if bad else 'OK'}, after {lasted(sum(p[-1] for p in parts))}. "
         f"The report is {WORK / 'REPORT.md'}")

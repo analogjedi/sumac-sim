@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::{ac, assert_close, build, circuit, internals, noise, operating_point, raw, read, scatter};
+use common::{ac, assert_close, build, circuit, internals, noise_of_ngspice, operating_point, raw, read, scatter};
 use common::{sums, system, unknown, voltages, Sums};
 use sumac_circuit::{Circuit, ModelKind};
 use sumac_device::testing::{check_batch, check_limiting, eval_all, Checks};
@@ -165,6 +165,20 @@ fn assert_same_response(sys: &System, s: &Sums, plot: &raw::Plot, k: usize, out:
     assert_close(v.im, im, 0.0, allowed, &format!("imaginary part of {out} at {f} Hz"));
 }
 
+/// The two currents whose shot noise ngspice gives a transistor, see [`noise_of_ngspice`]: that
+/// of the collector and that of the base, without what flows to the substrate. In the amplifier
+/// that comes from the collector of the NPN transistors and from the base of the PNP ones.
+fn shots(label: &str, internal: &dyn Fn(&str) -> f64) -> Option<f64> {
+    let [ic, ib, is] = ["ic", "ib", "is"].map(internal);
+    let (from_collector, from_base) = if ic > 0.0 { (is, 0.0) } else { (0.0, is) };
+    match label {
+        "ic" => Some(ic + from_collector),
+        "ib" => Some(ib + from_base),
+        "ibc" | "is" => Some(0.0),
+        _ => None,
+    }
+}
+
 #[test]
 fn small_signals_and_noise_equal_ngspice() {
     for (four, temp) in plots()[3..].chunks(4).zip(TEMPERATURES) {
@@ -174,7 +188,7 @@ fn small_signals_and_noise_equal_ngspice() {
             assert_same_response(&sys, &s, small, k, "out", 1e-8);
         }
         for (f, seen) in noisy.real("frequency").into_iter().zip(noisy.real("onoise_spectrum")) {
-            let v = noise(&sys, &s, &x, GMIN, f, unknown(&sys, "out"));
+            let v = noise_of_ngspice(&sys, &s, &x, GMIN, f, unknown(&sys, "out"), shots);
             assert_close(v, seen, 1e-8, 0.0, &format!("noise at {f} Hz, {temp} C"));
         }
     }
@@ -220,7 +234,7 @@ fn excess_phase_is_that_of_ngspice() {
             assert_same_response(&sys, &filtered, small, k, "out2", 1e-8 + 0.01 * w + w * w / 4.0);
         }
         for (f, seen) in noisy.real("frequency").into_iter().zip(noisy.real("onoise_spectrum")) {
-            let v = noise(&sys, &delayed(f), &x, GMIN, f, unknown(&sys, "out2"));
+            let v = noise_of_ngspice(&sys, &delayed(f), &x, GMIN, f, unknown(&sys, "out2"), shots);
             assert_close(v, seen, 1e-8, 0.0, &format!("noise at {f} Hz, {temp} C"));
         }
     }

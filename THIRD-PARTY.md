@@ -56,11 +56,12 @@ it draws a conclusion, it says "our reading", and that is the reading of enginee
   - `crates/sumac-bsim4/tests/reference/log-limiting.patch`
 
 The equations, the parameters with their defaults, the checks of `paramchk` and the noise are translated:
-`equations.rs`, `setup.rs`, `card.rs`, `geometry.rs`, `report.rs`. The structure around them is Sumac's own
-(`batch.rs`, `stamp.rs`, `lib.rs`), but which nodes and matrix entries a transistor has is prescribed by the
-original, so no line can be drawn through these files and the notice covers them all. The three `values_*.rs`
-are generated from them by `crates/sumac-bsim4/make_values.py`. The two patches are changes to
-`bsim4v5/b4v5ld.c` of ngspice and quote lines of it.
+`equations.rs`, `setup.rs`, `card.rs`, `geometry.rs`, `report.rs`. The thermal noise of the channel departs from the
+original on purpose, and the junctions have a shot noise that is not in it; the head of `lib.rs` says how. The
+structure around them is Sumac's own (`batch.rs`, `stamp.rs`, `lib.rs`), but which nodes and matrix entries a
+transistor has is prescribed by the original, so no line can be drawn through these files and the notice covers them
+all. The three `values_*.rs` are generated from them by `crates/sumac-bsim4/make_values.py`. The two patches are
+changes to `bsim4v5/b4v5ld.c` of ngspice and quote lines of it.
 
 ngspice's own file `COPYING` says that its "Modified BSD" license "is adopted for all of its source code, test
 and example files except for the files listed below", and the BSIM4 folders are not in that list; each of them

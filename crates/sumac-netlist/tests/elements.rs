@@ -42,10 +42,40 @@ fn other_spellings_for_resistors() {
         ("c1 a 0 1p tc=1m 2u", "test.cir:2: unexpected '2u' in the description of 'c1'"),
         ("r1 a 0 1k tc=1m x", "test.cir:2: unexpected 'x' in the description of 'r1'"),
     ]);
-    // A resistance that depends on voltages never makes noise.
+    // Of the elements described by expressions, only resistors make noise.
     let live = "test.cir:2: the noise of elements described by expressions is not simulated";
-    check_warnings(&[("r1 a 0 r='1k+v(a)' noise=1", live)]);
-    assert_eq!(circuit("r1 a 0 r='1k+v(a)' noise=0").warnings, [""; 0]);
+    check_warnings(&[("b1 a 0 i='1m*v(a)' noisy=1", live)]);
+}
+
+/// A resistor whose value is an equation of voltages is a source for the simulator. Its
+/// noise needs the resistance, the model if there is one, and what the line says.
+#[test]
+fn noise_of_resistors_with_an_equation() {
+    let given = |cards: &str| -> Vec<(String, f64)> {
+        let c = circuit(&format!("v1 a 0 1\n.noise v(a) v1 dec 1 1 10\n{cards}"));
+        assert_eq!(c.warnings, [""; 0], "{cards}");
+        let d = device(&c, "r1");
+        assert_eq!((d.kind, d.model.is_some()), (Kind::BehavioralI, cards.contains("rm")), "{cards}");
+        // All copies together, at 0 V as well.
+        let ohms = d.behavior.as_ref().unwrap().resistance.as_ref().unwrap();
+        for v in [0.0, 2.0] {
+            close!(ohms.value(&[v]), (1e3 + v) / d.params.get_or("copies", 1.0));
+        }
+        d.params.iter().map(|(n, v)| (n.to_string(), v)).collect()
+    };
+    let list = |l: &[(&str, f64)]| -> Vec<(String, f64)> { l.iter().map(|(n, v)| (n.to_string(), *v)).collect() };
+    assert_eq!(given("r1 a 0 r='1k+v(a)'"), []);
+    assert_eq!(given("r1 a 0 r='1k+v(a)' noisy=0 l=1u"), list(&[("noisy", 0.0), ("l", 1e-6)]));
+    assert_eq!(given("r1 a 0 r='1k+v(a)' noise=1"), list(&[("noisy", 1.0)]));
+    let card = ".model rm r noise=1 kf=1e-20\n.option scale=1u";
+    let all = given(&format!("r1 a 0 rm r='1k+v(a)' l=2 w=1 dtemp=5 m=3\n{card}"));
+    assert_eq!(all, list(&[("l", 2e-6), ("w", 1e-6), ("dtemp", 5.0), ("copies", 3.0)]));
+    assert_eq!(given(&format!("r1 a 0 rm r='1k+v(a)' noise=0 temp=50\n{card}")), list(&[("noisy", 0.0), ("temp", 50.0)]));
+    // No copies, no noise. Nor do other elements make any that have an equation.
+    for line in ["r1 a 0 rm r='1k+v(a)' m=0", "g1 a 0 cur='1m*v(a)'", "b1 a 0 i='1m*v(a)'", "e1 a 0 vol='2*v(a)'", "c1 a 0 q='1p*v(a)'"] {
+        let c = circuit(&format!("{line}\n{card}"));
+        assert!(c.devices[0].behavior.as_ref().unwrap().resistance.is_none() && c.devices[0].model.is_none(), "{line}");
+    }
 }
 
 #[test]

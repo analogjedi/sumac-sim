@@ -100,7 +100,7 @@ pub(crate) trait Model<const V: usize, const B: usize, const R: usize>: Send + S
     /// Four times the thermal energy kT, which sets the noise of resistances.
     fn four_kt<L: Lane>(&self, p: &Self::Params<L>) -> L;
 
-    /// `v` are the controlling voltages.
+    /// `v` are the controlling voltages and `flows` what they drive, without `gmin`.
     fn noise<L: LaneWith<Dual<L, V>>>(
         &self,
         p: &Self::Params<L>,
@@ -414,8 +414,9 @@ where
         }
     }
 
+    /// `gmin` is there for the solver and no part of the device, so it makes no noise.
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
-        let (p, v, flows) = self.inspect(cx, instance);
+        let (p, v, flows) = self.inspect(&EvalCx { gmin: 0.0, ..*cx }, instance);
         let lane = instance % W;
         let mut add = |(from, to): (u8, u8), white: f64, flicker: f64, exponent: f64, label| {
             if white != 0.0 || flicker != 0.0 {

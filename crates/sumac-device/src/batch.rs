@@ -4,6 +4,7 @@
 
 use crate::system::Unknown;
 use sumac_circuit::DeviceId;
+use sumac_num::Lane;
 use std::ops::Range;
 
 /// Where a batch keeps field `f` of instance `i` in its state and output
@@ -163,6 +164,24 @@ pub struct NoiseSource {
     pub label: &'static str,
 }
 
+/// Noise of the current `i` through a junction with the voltage `v` across it, in A^2/Hz.
+/// `slope` is `di/dv` and `four_kt` four times the thermal energy.
+///
+/// Carriers cross a junction in both directions, each at a time of its own. The current is the
+/// difference of the two streams and the noise goes with their sum. Whatever makes them, in
+/// equilibrium they are equal, and a voltage makes the ratio `e^(q|v|/kT)` of them. So the noise
+/// is `2 q |i| coth(q |v| / 2 k T)`: from some tenths of a volt on the shot noise `2 q |i|`, and
+/// at 0 V, where no current is left, that of a resistor, `4 k T` times the slope.
+pub fn junction_noise<L: Lane>(i: L, slope: L, v: L, four_kt: L) -> L {
+    const CHARGE: f64 = 1.6021766208e-19;
+    let one = L::splat(1.0);
+    let back = (v.abs() * (-4.0 * CHARGE) / four_kt).exp();
+    let streams = i.abs() * (2.0 * CHARGE) * ((one + back) / (one - back));
+    // Next to 0 V the quotient of two small numbers has no digits. What is best there is good to
+    // 1e-8, as is the quotient from there on.
+    L::select(back.is_lt(L::splat(1.0 - 1e-8)), streams, slope.abs() * four_kt)
+}
+
 /// Whether a device has states between which its equations jump, such as a switch
 /// that is open or closed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -305,6 +324,11 @@ pub trait DeviceBatch: Send + Sync {
     /// analysis solves that point for itself, with nothing to remember, so a
     /// device with a memory takes the state it has there when its memory is empty.
     fn noise(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut Vec<NoiseSource>) {}
+    /// What a user should know about a source that `noise` leaves out at `cx.x`, although
+    /// one would expect it: the end of a sentence that begins with the device's name.
+    fn no_noise(&self, _cx: &EvalCx<'_>, _instance: usize) -> Option<&'static str> {
+        None
+    }
 
     /// Names of the internal values [`DeviceBatch::internals`] reports.
     fn internal_names(&self) -> &[&'static str] {

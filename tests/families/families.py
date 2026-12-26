@@ -128,8 +128,8 @@ sys.path.insert(0, str(HERE.parent / "referee"))
 import rawfile  # noqa: E402
 import simulators  # noqa: E402
 
-NGSPICE = Path(os.environ.get("SUMAC_NGSPICE") or simulators.NGSPICE["std"])
-KIT = Path(os.environ.get("SUMAC_SKY130") or simulators.library("ng"))
+NGSPICE = Path(os.environ.get("SUMAC_NGSPICE") or simulators.NGSPICE["std"]).absolute()
+KIT = Path(os.environ.get("SUMAC_SKY130") or simulators.library("ng")).absolute()
 WORK = Path(os.environ.get("SUMAC_FAMILIES_WORK", Path(tempfile.gettempdir()) / "sumac-families"))
 VT = 8.617333262e-5 * 300.15
 TIGHT = "reltol=1e-6 abstol=1e-13 vntol=1e-7 chgtol=1e-16 trtol=1"
@@ -3224,6 +3224,8 @@ def main():
     programs = dict(p.split("=", 1) for p in a.programs) | ({"sumac": a.check} if a.check else {})
     programs = {name: str(Path(exe).resolve()) for name, exe in programs.items()}
     names = list(programs) + (["ngspice"] if a.ngspice else [])
+    if not names:
+        ap.error("name a program, as in --check target/release/sumac")
     WORK.mkdir(parents=True, exist_ok=True)
 
     def one(job):

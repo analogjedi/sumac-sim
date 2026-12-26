@@ -67,7 +67,10 @@ pub enum Kind {
     Ccvs,
     /// `[p, n]`, `behavior` set: voltage defined by an expression.
     BehavioralV,
-    /// `[p, n]`, `behavior` set: current defined by an expression.
+    /// `[p, n]`, `behavior` set: current defined by an expression. If `behavior`
+    /// has a resistance as well, it is the current of a resistor and has the noise
+    /// of one: `noisy l w copies temp dtemp`; model kind `R` optional. Both
+    /// expressions stand for all `copies` together.
     BehavioralI,
     /// `[p, n]`, `behavior` set: charge stored on p (and its opposite on n)
     /// defined by an expression. The current is its time derivative.
@@ -151,6 +154,9 @@ pub enum Quantity {
 pub struct Behavior {
     pub program: Program,
     pub inputs: Vec<Quantity>,
+    /// Of a resistor whose value is an expression: that value in ohms, from the same
+    /// inputs. `program` gives its current, and this its noise.
+    pub resistance: Option<Program>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
