@@ -215,6 +215,17 @@ const BJT: Table = {
         ("dtemp", "dtemp", AsIs),
     ]
 };
+const VDMOS: Table = {
+    use Rule::*;
+    &[
+        ("icvds", "icvds", AsIs),
+        ("icvgs", "icvgs", AsIs),
+        ("off", "off", AsIs),
+        ("temp", "temp", AsIs),
+        ("dtemp", "dtemp", AsIs),
+    ]
+};
+
 const MOSFET: Table = {
     use Rule::*;
     &[
@@ -315,7 +326,7 @@ pub(crate) struct Builder<'s, 'd> {
     /// Many elements share few models.
     models: HashMap<&'d str, Rc<ModelRef<'d>>>,
     /// Identifies the element being read in random functions.
-    key: u64,
+    pub key: u64,
     /// Values for the element being read, instead of those on its line.
     new: Vec<NewValue<'d>>,
 }
@@ -892,6 +903,9 @@ impl<'d> Builder<'_, 'd> {
             *end = at;
         }
         let name = words[0];
+        if let Some(e) = self.laplace_source(line, words, ends)? {
+            return Ok(Some(e));
+        }
         controlled::check_form(line, name, words[3], ends[3])?;
         let between_nodes = words[5] == "table" && words[3] != "table";
         if !name.starts_with(['e', 'g']) || !(between_nodes || words[3] == "table") {
@@ -962,6 +976,68 @@ impl<'d> Builder<'_, 'd> {
         Ok(Some(Element { name, line, form: Form::Live(live) }))
     }
 
+    /// `e1 p n laplace {x} = {H}`, or with two nodes in place of `x`, `e1 p n a b laplace=H`.
+    /// `words` are the first ones of the line, and `ends` says where they end.
+    fn laplace_source(&mut self, line: &'d str, words: [&'d str; 6], ends: [usize; 6]) -> Res<'d, Option<Element<'d>>> {
+        let (b, name) = (line.as_bytes(), words[0]);
+        let next = |k: usize| b.get(skip_blanks(line, ends[k])).copied().unwrap_or(b' ');
+        let says_so = |k: usize| words[k] == "laplace" && matches!(next(k), b'=' | b'{' | b'\'' | b'"' | b'(');
+        // Coefficients after the inputs are HSPICE's form.
+        let between_nodes = says_so(5) && words[3] != "laplace";
+        if !name.starts_with(['e', 'g']) || !(between_nodes || says_so(3)) {
+            return Ok(None);
+        }
+        const EXAMPLE: &str = "as in laplace {v(in)} = {1/(1+s*1m)}";
+        self.key = random::key(ELEMENT, name);
+        let nodes = [self.node(words[1])?, self.node(words[2])?];
+        let skip_equals = |at: usize| match skip_blanks(line, at) {
+            at if b.get(at) == Some(&b'=') => skip_blanks(line, at + 1),
+            at => at,
+        };
+        let (keyword, start) = if between_nodes { (words[5], skip_equals(ends[5])) } else { (words[3], skip_equals(ends[3])) };
+        let (x, at) = if between_nodes {
+            let inputs = [words[3], words[4]];
+            inputs.iter().try_for_each(|n| self.node(n).map(|_| ()))?;
+            (behavior::between(line, inputs), start)
+        } else {
+            let end = matches!(b.get(start), Some(b'{' | b'\'' | b'"' | b'(')).then(|| skip_group(line, start)).flatten();
+            let Some(end) = end else {
+                return fault(keyword, format!("'{name}': expected an expression after 'laplace', {EXAMPLE}"));
+            };
+            let x = self.scope.behavior(self.ctx, &line[start..end], random::key(self.key, "laplace"))?;
+            (x, skip_equals(end))
+        };
+        let end = expr::extent(line, at)?;
+        if end == at {
+            return fault(keyword, format!("'{name}': expected a transfer function, {EXAMPLE}"));
+        }
+        let transfer = self.scope.transfer(self.ctx, &line[at..end], random::key(self.key, "s"))?;
+        let mut m = None;
+        let mut at = skip_blanks(line, end);
+        while at < b.len() {
+            let word = at + b[at..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count();
+            let from = skip_equals(word);
+            if word == at || b.get(skip_blanks(line, word)) != Some(&b'=') {
+                let end = (at..b.len()).find(|&k| is_blank(b[k])).unwrap_or(b.len());
+                return fault(&line[at..end], format!("unexpected '{}' after the transfer function of '{name}'", &line[at..end]));
+            }
+            let param = &line[at..word];
+            if param != "m" {
+                return fault(param, format!("'{name}' has no parameter '{param}'"));
+            }
+            let to = expr::extent(line, from)?;
+            if to == from {
+                return fault(param, "expected a value after 'm='");
+            }
+            m = Some(self.formula(&line[from..to], "m")?);
+            at = skip_blanks(line, to);
+        }
+        let gives = if name.starts_with('e') { Gives::Voltage } else { Gives::Current };
+        let mut live = Live::new(gives, nodes, x);
+        (live.transfer, live.m) = (Some(transfer), m);
+        Ok(Some(Element { name, line, form: Form::Live(live) }))
+    }
+
     /// The expression after `table`, and where it ends.
     fn table_input(&self, line: &'d str, keyword: &'d str, start: usize) -> Res<'d, (Rc<Formula<'d>>, usize)> {
         let b = line.as_bytes();
@@ -995,7 +1071,6 @@ impl<'d> Builder<'_, 'd> {
         // model: only the model's name tells them apart.
         let found = (4..=6).find(|&k| card.words.get(k).is_some_and(|w| self.scope.is_model(self.ctx, w)));
         let at = match found {
-            Some(6) => return fault(card.words[5], "a fifth node, for temperature, is not supported"),
             Some(at) => at,
             None => {
                 // Complain about the word that looks most like a model.
@@ -1008,7 +1083,7 @@ impl<'d> Builder<'_, 'd> {
             }
         };
         let mut nodes = self.nodes(card, at - 1)?;
-        nodes.resize(4, NodeRef::Ground);
+        nodes.resize(nodes.len().max(4), NodeRef::Ground);
         let mut out = Simple::new(Kind::Bjt, nodes);
         out.model = Some(self.model(card.words[at], KINDS)?);
         self.off_and_area(card, at + 1, &mut out)?;
@@ -1017,8 +1092,39 @@ impl<'d> Builder<'_, 'd> {
         Ok(Form::Simple(out))
     }
 
+    /// A power transistor of ngspice: drain, gate and source, and a model of type `vdmos` as word
+    /// number `at`. A fourth node is a body, which such a transistor has at its source: ngspice reads
+    /// it and connects nothing there. Two more nodes are those of its temperatures.
+    fn vdmos(&mut self, card: &mut Card<'d>, at: usize) -> Res<'d, Form<'d>> {
+        let name = card.words[0];
+        if card.take_flag("thermal") || card.take("thermal").is_some() || at == 6 {
+            let what = "self-heating of a VDMOS (the flag 'thermal' and the nodes of junction and case) is not supported";
+            return fault(card.text, format!("'{name}': {what}"));
+        }
+        let mut out = Simple::new(Kind::Mosfet, self.nodes(card, 3)?);
+        out.model = Some(self.model_word(card, at, &[ModelKind::VdmosN, ModelKind::VdmosP])?);
+        if at == 5 && card.words[4] != card.words[3] {
+            let body = card.words[4];
+            self.scope.warn(body, format!("'{name}' is a VDMOS, whose body is at its source: '{body}' is not connected to it, as in ngspice"));
+        }
+        if card.take_flag("off") {
+            out.params.push(Value { name: "off", rule: Rule::AsIs, formula: Formula::number("off", 1.0) });
+        }
+        if let Some(word) = card.words.get(at + 1) {
+            return self.unexpected(card, word);
+        }
+        self.initial(card, &["icvds", "icvgs"], &mut out)?;
+        self.params(card, VDMOS, &mut out)?;
+        Ok(Form::Simple(out))
+    }
+
     fn mosfet(&mut self, card: &mut Card<'d>) -> Res<'d, Form<'d>> {
         const KINDS: &[ModelKind] = &[ModelKind::Nmos, ModelKind::Pmos];
+        // As in ngspice, the first word after three nodes that is the name of a model is the model.
+        let first = (4..=6).find(|&k| card.words.get(k).is_some_and(|w| self.scope.is_model(self.ctx, w)));
+        if let Some(at) = first.filter(|&k| self.scope.is_vdmos(self.ctx, card.words[k])) {
+            return self.vdmos(card, at);
+        }
         // A power transistor is written with three nodes. Its type is what is missing here.
         if let Some(name) = card.words.get(4).filter(|w| card.words.len() == 5 && self.scope.is_model(self.ctx, w)) {
             self.model(name, KINDS)?;
@@ -1041,7 +1147,7 @@ impl<'d> Builder<'_, 'd> {
         let mut out;
         let at = if letter == 's' {
             out = Simple::new(Kind::Switch, self.nodes(card, 4)?);
-            out.model = Some(self.model_word(card, 5, &[ModelKind::Sw])?);
+            out.model = Some(self.model_word(card, 5, &[ModelKind::Sw, ModelKind::Vswitch])?);
             5
         } else {
             out = Simple::new(Kind::Switch, self.nodes(card, 2)?);
@@ -1049,12 +1155,24 @@ impl<'d> Builder<'_, 'd> {
                 return fault(card.text, format!("'{}' needs a controlling voltage source and a model", card.words[0]));
             };
             out.controls = vec![control];
-            out.model = Some(self.model_word(card, 4, &[ModelKind::Csw])?);
+            out.model = Some(self.model_word(card, 4, &[ModelKind::Csw, ModelKind::Iswitch])?);
             4
         };
         match card.words.get(at + 1..).unwrap_or(&[]) {
             [] => {}
             [word @ ("on" | "off")] => {
+                let smooth = match out.model.as_ref().map(|m| m.kind) {
+                    Some(ModelKind::Vswitch) => Some("vswitch"),
+                    Some(ModelKind::Iswitch) => Some("iswitch"),
+                    _ => None,
+                };
+                if let Some(kind) = smooth {
+                    // It has no state that this could set.
+                    let name = card.words[0];
+                    self.scope.warn(word, format!("'{name}': '{word}' has no effect on a switch whose model is of type '{kind}'"));
+                    self.params(card, &[], &mut out)?;
+                    return Ok(Form::Simple(out));
+                }
                 let on = (*word == "on") as u8 as f64;
                 out.params.push(Value { name: "on", rule: Rule::AsIs, formula: Formula::number(word, on) });
             }

@@ -10,6 +10,7 @@
 //! read. Most of its parameters turn out to be the same for all instances. The
 //! others are evaluated for each, and equal results share one card.
 
+use crate::card::Card;
 use crate::deck::Model;
 use crate::elaborate::Elaborator;
 use crate::expr::{self, fault, is_blank, skip_blanks, Res};
@@ -34,9 +35,9 @@ pub(crate) struct ModelRef<'d> {
 
 struct Bin<'d> {
     model: u32,
-    /// The sizes it is made for. Only a card that is named directly can do
-    /// without them.
-    limits: Option<[Rc<Formula<'d>>; 4]>,
+    /// The sizes it is made for, in the order of `LIMITS`. Only a card that is
+    /// named directly can do without some of them.
+    limits: [Option<Rc<Formula<'d>>>; 4],
 }
 pub(crate) const LIMITS: [&str; 4] = ["lmin", "lmax", "wmin", "wmax"];
 /// Sizes this close to the limit of a card still belong to it, in metres.
@@ -55,6 +56,28 @@ pub(crate) struct Size {
     pub hspice: bool,
 }
 
+impl Size {
+    /// Into how many parts the width is divided before it is compared.
+    fn parts<'d>(&self, at: &'d str) -> Res<'d, f64> {
+        let nf = if self.per_finger { self.nf } else { 1.0 };
+        if nf.is_nan() || nf <= 0.0 {
+            return fault(at, format!("the number of fingers nf is {nf}"));
+        }
+        Ok(nf)
+    }
+}
+
+/// Whether a size belongs to a card with these limits, edges included.
+fn inside(v: f64, low: f64, high: f64) -> bool {
+    let near = |limit: f64| (v - limit).abs() < TOLERANCE;
+    near(low) || near(high) || (low < v && v < high)
+}
+
+/// Metres in micrometres, for people.
+fn um(v: f64) -> String {
+    format!("{:.6}", v * 1e6).trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// What an element calls the kinds of model it accepts.
 fn describe(kind: ModelKind) -> &'static str {
     match kind {
@@ -63,8 +86,9 @@ fn describe(kind: ModelKind) -> &'static str {
         ModelKind::D => "a diode",
         ModelKind::Npn | ModelKind::Pnp => "a bipolar transistor",
         ModelKind::Nmos | ModelKind::Pmos => "a MOSFET",
-        ModelKind::Sw => "a voltage-controlled switch",
-        ModelKind::Csw => "a current-controlled switch",
+        ModelKind::VdmosN | ModelKind::VdmosP => "a power MOSFET",
+        ModelKind::Sw | ModelKind::Vswitch => "a voltage-controlled switch",
+        ModelKind::Csw | ModelKind::Iswitch => "a current-controlled switch",
     }
 }
 
@@ -79,14 +103,36 @@ pub(crate) fn kind_of(word: &str) -> Option<ModelKind> {
         "pmos" => ModelKind::Pmos,
         "sw" => ModelKind::Sw,
         "csw" => ModelKind::Csw,
+        "vswitch" => ModelKind::Vswitch,
+        "iswitch" => ModelKind::Iswitch,
+        // A `vdmos` with the word `pchan` is the other one: see `Scope::find_model`.
+        "vdmos" | "vdmosn" => ModelKind::VdmosN,
+        "vdmosp" => ModelKind::VdmosP,
         _ => return None,
     })
+}
+
+/// Whether a card that is of this kind can be called by this type.
+pub(crate) fn is_of_type(kind: ModelKind, word: &str) -> bool {
+    kind_of(word) == Some(kind) || (word == "vdmos" && kind == ModelKind::VdmosP)
+}
+
+/// Words and values on the card of a power transistor that tell people about it, and no simulator.
+/// ngspice drops them, too.
+pub(crate) fn is_a_note(kind: ModelKind, name: &str) -> bool {
+    matches!(kind, ModelKind::VdmosN | ModelKind::VdmosP) && matches!(name, "nchan" | "pchan" | "mfg" | "vds" | "ron" | "qg")
 }
 
 impl<'d> Scope<'d> {
     /// Whether some card, whatever its type, has this name.
     pub fn is_model(&self, ctx: &Context<'d>, name: &str) -> bool {
         self.cards_named(ctx, name).is_some()
+    }
+
+    /// Whether the card of this name describes a power transistor with three nodes.
+    pub fn is_vdmos(&self, ctx: &Context<'d>, name: &str) -> bool {
+        let card = self.cards_named(ctx, name).map(|(_, ids, _)| &self.index.models[ids[0] as usize]);
+        card.is_some_and(|m| self.index.text(m.kind).starts_with("vdmos"))
     }
 
     /// The cards called `name`, or its bins if there is no card of just that
@@ -142,9 +188,12 @@ impl<'d> Scope<'d> {
         });
 
         let word = self.index.text(card(ids[0]).kind);
-        let Some(kind) = kind_of(word) else {
+        let Some(mut kind) = kind_of(word) else {
             return fault(word, format!("models of type '{word}' are not supported (needed for '{name}')"));
         };
+        if kind == ModelKind::VdmosN && Card::new(self.index.text(card(ids[0]).body))?.words.contains(&"pchan") {
+            kind = ModelKind::VdmosP;
+        }
         if !wanted.contains(&kind) {
             return fault(name, format!("model '{name}' describes {}, not {}", describe(kind), describe(wanted[0])));
         }
@@ -153,18 +202,18 @@ impl<'d> Scope<'d> {
         }
         let owner = std::iter::successors(Some(ctx), |c| c.outer.as_deref()).find(|c| c.level == level);
         let owner = owner.expect("the card was found in one of these");
+        let kind = self.switch_kind(owner, ids[0], kind)?;
         let mut cards = Vec::with_capacity(ids.len());
         for id in ids {
             let body = self.index.text(card(id).body);
-            let mut limits = Vec::with_capacity(4);
-            for name in LIMITS {
+            let mut limits = [const { None }; 4];
+            for (limit, name) in limits.iter_mut().zip(LIMITS) {
                 if let Some(text) = find_value(body, name) {
-                    limits.push(self.formula(owner, text, 0)?);
+                    *limit = Some(self.formula(owner, text, 0)?);
                 }
             }
-            let limits = <[_; 4]>::try_from(limits).ok();
-            // A card without limits is not a bin and can only be named directly.
-            if exact || limits.is_some() {
+            // A card without all four is not a bin and can only be named directly.
+            if exact || limits.iter().all(Option::is_some) {
                 cards.push(Bin { model: id, limits });
             }
         }
@@ -172,6 +221,29 @@ impl<'d> Scope<'d> {
             return fault(name, format!("no card of model '{name}' has all of lmin, lmax, wmin and wmax"));
         }
         Ok(ModelRef { name, kind, level, exact, cards })
+    }
+
+    /// PSpice's libraries write a switch with a threshold and a hysteresis under the names of
+    /// its smooth ones: `vswitch(vt=1.5 vh=0.3)`. It is a `sw` then, and an `iswitch` with `it`
+    /// and `ih` a `csw`, as in ngspice.
+    fn switch_kind(&self, ctx: &Context<'d>, id: u32, kind: ModelKind) -> Res<'d, ModelKind> {
+        let (smooth, threshold, other) = match kind {
+            ModelKind::Vswitch => (["von", "voff"], ["vt", "vh"], ModelKind::Sw),
+            ModelKind::Iswitch => (["ion", "ioff"], ["it", "ih"], ModelKind::Csw),
+            _ => return Ok(kind),
+        };
+        let card = self.model_card(ctx, id, kind)?;
+        let gives = |names: [&str; 2]| card.pairs.iter().any(|p| names.contains(&p.name));
+        match (gives(smooth), gives(threshold)) {
+            (true, true) => {
+                let ([on, off], [level, width]) = (smooth, threshold);
+                let name = self.index.text(self.index.models[id as usize].name);
+                let why = "a switch is one or the other";
+                fault(name, format!("model '{name}' gives '{on}' or '{off}' together with '{level}' or '{width}': {why}"))
+            }
+            (false, true) => Ok(other),
+            _ => Ok(kind),
+        }
     }
 
     /// The value of a parameter in a card without bins, under any of its names.
@@ -188,22 +260,49 @@ impl<'d> Scope<'d> {
         self.eval(&formula).map(Some)
     }
 
+    /// Warns if a card that is named directly is made for other sizes. It is taken all the same: there is no
+    /// better one to offer. What the card or the line does not say is not compared.
+    fn check_size(&self, model: &ModelRef<'d>, at: &'d str, size: &Size) -> Res<'d, ()> {
+        let limits = &model.cards[0].limits;
+        if limits.iter().all(Option::is_none) || (size.l.is_none() && size.w.is_none()) {
+            return Ok(());
+        }
+        let nf = size.parts(at)?;
+        let limit = |k: usize| limits[k].as_ref().map(|f| self.eval(f)).transpose();
+        let (mut made_for, mut is, mut fits) = (Vec::new(), Vec::new(), true);
+        for (name, v, low, high) in [
+            ("l", size.l, limit(0)?, limit(1)?),
+            ("w", size.w.map(|w| w / nf), limit(2)?, limit(3)?),
+        ] {
+            let Some(v) = v.map(|v| v * size.scale) else { continue };
+            made_for.push(match (low, high) {
+                (Some(low), Some(high)) => format!("{name} = {} to {} um", um(low), um(high)),
+                (Some(low), None) => format!("{name} from {} um on", um(low)),
+                (None, Some(high)) => format!("{name} up to {} um", um(high)),
+                (None, None) => continue,
+            });
+            is.push(format!("{name} = {} um", um(v)));
+            fits &= inside(v, low.unwrap_or(f64::NEG_INFINITY), high.unwrap_or(f64::INFINITY));
+        }
+        if !fits {
+            let finger = if nf != 1.0 && is.last().is_some_and(|s| s.starts_with('w')) { " per finger" } else { "" };
+            let (made_for, is) = (made_for.join(" and "), is.join(", "));
+            self.warn(at, format!("model '{}' is made for {made_for}, not for {is}{finger}", model.name));
+        }
+        Ok(())
+    }
+
     /// The card for a transistor of this size.
     fn choose(&self, model: &ModelRef<'d>, at: &'d str, size: &Size) -> Res<'d, u32> {
         let bins = &model.cards;
-        if model.exact && bins[0].limits.is_none() {
+        if model.exact {
+            self.check_size(model, at, size)?;
             return Ok(bins[0].model);
         }
         let (Some(l), Some(w)) = (size.l, size.w) else {
-            if model.exact {
-                return Ok(bins[0].model);
-            }
             return fault(at, format!("needs both l and w to choose among the cards of model '{}'", model.name));
         };
-        let nf = if size.per_finger { size.nf } else { 1.0 };
-        if nf.is_nan() || nf <= 0.0 {
-            return fault(at, format!("the number of fingers nf is {nf}"));
-        }
+        let nf = size.parts(at)?;
         let mut limits = Vec::with_capacity(bins.len());
         for b in bins {
             let mut values = [0.0; 4];
@@ -216,8 +315,6 @@ impl<'d> Scope<'d> {
         // Neighbouring bins share an edge, and ngspice accepts either card there.
         // Of several that fit, the last one wins.
         let (l, w) = (l * size.scale, w / nf * size.scale);
-        let near = |v: f64, limit: f64| (v - limit).abs() < TOLERANCE;
-        let inside = |v: f64, low: f64, high: f64| near(v, low) || near(v, high) || (low < v && v < high);
         let fits = |b: &[f64; 4]| inside(l, b[0], b[1]) && inside(w, b[2], b[3]);
 
         // But if the subcircuit around the transistor and its cards is called
@@ -239,15 +336,7 @@ impl<'d> Scope<'d> {
             return Ok(bins[k].model);
         }
 
-        let um = |v: f64| format!("{:.6}", v * 1e6).trim_end_matches('0').trim_end_matches('.').to_string();
         let finger = if nf == 1.0 { "" } else { " per finger" };
-        if model.exact {
-            let [l0, l1, w0, w1] = limits[0].map(um);
-            let (l, w, name) = (um(l), um(w), model.name);
-            let message = format!("model '{name}' is made for l = {l0} to {l1} um and w = {w0} to {w1} um, not for l = {l} um, w = {w} um{finger}");
-            self.warn(at, message);
-            return Ok(bins[0].model);
-        }
         let sizes = |min: usize, of: &dyn Fn(&[f64; 4]) -> bool| {
             let mut ranges: Vec<(f64, f64)> = limits.iter().filter(|b| of(b)).map(|b| (b[min], b[min + 1])).collect();
             ranges.sort_by(|a, b| a.0.total_cmp(&b.0));

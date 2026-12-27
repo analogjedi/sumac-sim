@@ -1,0 +1,13 @@
+Common-emitter stage that heats itself
+.include cards.inc
+vcc vcc 0 dc 3 pulse(3 4 5n 50p 50p 60n 200n)
+rc vcc c 60
+vb i 0 dc 0.85 ac 1
+rb i b 20
+q1 c b 0 0 dt hot
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(c) v(b) v(dt) i(vcc) i(vb)
+.dc vb 0.6 1.0 0.01
+.dc vcc 0.5 6 0.25
+.tran 20p 120n 0 20p
+.end

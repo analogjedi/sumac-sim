@@ -8,14 +8,19 @@
 
 In order: release build, workspace tests, same bits, Python package tests, the tests
 of the benchmark judge, of the corpus tools, of these tools, of the checker of the
-target circuits, of the digests, of the two comparisons of --kit and of the judge of
-the power circuits, co-simulation adapter tests, known-answer checks, random circuits
-that leave something open at DC (tests/open), forty power converters, rectifiers and
-charge pumps at one tolerance (tests/power), benchmark check against the stored
-references, the quick subset of the two target circuits (tests/targets).  --quick stops
-after the same bits.  --kit adds the comparison of every device of the SkyWater 130 kit
-and of GF180MCU with ngspice, and that of GF180MCU with the results of its foundry.  For
-the first it runs ngspice more than a thousand times, which takes a quarter of an hour.
+target circuits, of the digests, of the comparisons of --kit and of the judge of
+the power circuits, co-simulation adapter tests, known-answer checks, the long checks of
+the analyses and sources that libraries of other simulators use (tests/cards), random circuits
+that leave something open at DC (tests/open), 50 power converters, rectifiers and
+charge pumps at one tolerance (tests/power), the VBIC transistor against ngspice
+and circuits of it against stored results of ngspice (tests/vbic), benchmark check
+against the stored references, the quick subset of the two target circuits
+(tests/targets).  --quick stops after the same bits.  --kit adds the comparison of every
+device of the SkyWater 130 kit and of GF180MCU with ngspice, that of the SPICE levels of
+the MOSFET and the VDMOS and of six VBIC transistors on cards of our own, that of the
+three bipolar transistors of IHP's kit SG13G2, and that of GF180MCU with the results of
+its foundry.  For the first it runs ngspice more than a thousand times, which takes a
+quarter of an hour.
 The exit status is 1 if any part failed and 0 otherwise, so a part that was skipped
 does not fail the check: read the table.  It counts the tests that did not run, because
 this machine lacks something, apart from those that ran and passed, and says what was
@@ -38,11 +43,12 @@ Build output and logs go to CARGO_TARGET_DIR, or target/ in the repository.
 
 The benchmark check and the target circuits need the SkyWater 130 kit.  No kit is in
 the repository.  They are looked for in SUMAC_REFEREE_ROOT (default: the folder that
-holds the repository), SkyWater at deps/open_pdks-sky130A/sky130A/libs.tech/ and
-GF180MCU in deps/gf180mcu/.  Tests that compare with ngspice look for ngspice there
-too, at install/ngspice/bin/ngspice.  SUMAC_SKY130 (the file sky130.lib.spice),
-SUMAC_GF180 (the folder with sm141064.spice) and SUMAC_NGSPICE override these
-places for the tests and for --kit.
+holds the repository), SkyWater at deps/open_pdks-sky130A/sky130A/libs.tech/,
+GF180MCU in deps/gf180mcu/ and the bipolars of SG13G2 in deps/ihp-sg13g2-models/.
+Tests that compare with ngspice look for ngspice there too, at
+install/ngspice/bin/ngspice.  SUMAC_SKY130 (the file sky130.lib.spice), SUMAC_GF180
+(the folder with sm141064.spice), SUMAC_IHP_HBT (the folder with cornerHBT.lib) and
+SUMAC_NGSPICE override these places for the tests and for --kit.
 
 SUMAC_RUNNER, a command, is put before every program that is started here but cargo:
 tools/linux-check names an emulator there and gives it to cargo itself.
@@ -70,7 +76,7 @@ RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) igno
 # How a line begins that names what failed: a known answer or a benchmark, a circuit, a compiler error, a device of a kit at a
 # corner and a temperature, a quantity of the foundry.
 FAILURE = re.compile(r"(FAIL|HONEST|WRONG) |error\[E\d+\]: |error: could not compile |not tested: |"
-                     r"[a-z]+ -?[\d.]+ C (model )?\S+: |"
+                     r"[a-z_]+ -?[\d.]+ C [^:]+: |"
                      r"no numbers of the foundry: |.* (from the foundry|sumac refuses): ")
 
 
@@ -199,12 +205,16 @@ def same_bits(row, verdict, places, sumac, library, jobs, other):
 # The comparisons of --kit: name, log, script with its options, whether it needs ngspice, how its last line looks.
 KITS = [("SKY130 devices", "sky130-devices", ["tests/kit/kit.py", "--kit", "sky130"], True, r"^\d+ of \d+ checks pass.*$"),
         ("GF180 devices", "gf180-devices", ["tests/kit/kit.py", "--kit", "gf180"], True, r"^\d+ of \d+ checks pass.*$"),
+        ("classic devices", "classic-devices", ["tests/kit/kit.py", "--kit", "classic"], True, r"^\d+ of \d+ checks pass.*$"),
+        ("VBIC cards", "vbic-cards", ["tests/kit/kit.py", "--kit", "vbic"], True, r"^\d+ of \d+ checks pass.*$"),
+        ("IHP bipolars", "ihp-bipolars", ["tests/kit/kit.py", "--kit", "ihp_hbt"], True, r"^\d+ of \d+ checks pass.*$"),
         ("GF180 foundry", "gf180-foundry", ["tests/foundry/foundry.py"], False,
          r"^\d+ comparisons with the foundry, .* bad$")]
 
 
 def compare_kits(row, verdict, root, places, sumac, jobs):
-    """Every device of the kits against ngspice, and against the results of its foundry where a kit has them."""
+    """Every device of the kits against ngspice, our own VBIC cards too, and against the results of its foundry
+    where a kit has them."""
     ngspice = os.environ.get("SUMAC_NGSPICE") or places.get("SUMAC_NGSPICE")
     for part, log, script, needed, last in KITS:
         if needed and not ngspice:
@@ -285,8 +295,8 @@ def main():
               ("kit tools' tests", "kit-tools", ".", "tests/kit"),
               ("foundry tool's tests", "foundry-tool", ".", "tests/foundry"),
               ("power judge's tests", "power-tests", ".", "tests/power")]
-    later = [s[0] for s in suites] + ["adapter tests", "known answers", "open circuits", "power circuits",
-                                    "benchmark check", "target circuits"]
+    later = [s[0] for s in suites] + ["adapter tests", "known answers", "analyses and sources", "open circuits",
+                                    "power circuits", "VBIC model", "VBIC circuits", "benchmark check", "target circuits"]
     later += [k[0] for k in KITS] if args.kit else []
     if args.quick or unfit:
         for part in later:
@@ -318,6 +328,12 @@ def main():
         row("known answers", verdict(ok), said.group(1) if said else "see the log", started)
 
         started = time.monotonic()
+        command = [sys.executable, "-B", "tests/cards/cards.py", "--work", str(LOGS / "cards"), str(sumac)]
+        ok, text = run("analyses-and-sources", command)
+        said = re.search(r"^(\d+ of \d+ checks pass)", text, re.M)
+        row("analyses and sources", verdict(ok), said.group(1) if said else "see the log", started)
+
+        started = time.monotonic()
         details, good = [], True
         for judge, count in (("open", 2000), ("start", 1000), ("rise", 100)):
             command = [sys.executable, "-B", f"tests/open/{judge}.py", "--count", str(count), "--jobs", "3", str(sumac)]
@@ -336,6 +352,22 @@ def main():
         left = re.search(r"^left out, .*$", text, re.M)
         row("power circuits", verdict(ok and bool(said)),
             "\n".join([said.group(0) if said else "see the log", *([f"- {left.group(0)}"] if left else [])]), started)
+
+        started = time.monotonic()
+        ngspice = os.environ.get("SUMAC_NGSPICE") or tools.get("SUMAC_NGSPICE")
+        command = [sys.executable, "-B", "tests/vbic/vbic.py", "--work", str(LOGS / "vbic"), "-j", str(args.jobs or 4)]
+        ok, text = run("vbic", [*command, *(["--ngspice", ngspice] if ngspice else []), str(sumac)])
+        if ok is None:
+            row("VBIC model", "skipped", "it needs ngspice; set SUMAC_REFEREE_ROOT or SUMAC_NGSPICE")
+        else:
+            said = re.search(r"^\d+ of \d+ comparisons with ngspice pass$", text, re.M)
+            row("VBIC model", verdict(ok and bool(said)), said.group(0) if said else "see the log", started)
+
+        started = time.monotonic()
+        command = [sys.executable, "-B", "tests/vbic/circuits.py", "--work", str(LOGS / "vbic"), "-j", str(args.jobs or 4)]
+        ok, text = run("vbic-circuits", [*command, str(sumac)])
+        said = re.search(r"^\d+ circuits: \d+ of \d+ comparisons pass$", text, re.M)
+        row("VBIC circuits", verdict(ok and bool(said)), said.group(0) if said else "see the log", started)
 
         if not (root / KIT / "ngspice/sky130.lib.spice").exists():
             row("benchmark check", "skipped", f"no SKY130 kit under {root / KIT}; set SUMAC_REFEREE_ROOT")

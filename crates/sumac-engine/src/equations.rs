@@ -9,13 +9,15 @@
 //! the same order. Sums are therefore bit-identical however the evaluation is
 //! divided between threads, and each sum has a single writer.
 
-use sumac_circuit::{DeviceId, Options};
+use sumac_circuit::{DeviceId, NodeId, Options};
+use crate::few::{are_few, Moves};
 use crate::joined::Links;
-use crate::pool::{Counter, Pool};
+use crate::pool::Pool;
 use crate::solver::describe;
 use crate::Error;
-use sumac_device::{EvalCx, EvalFlags, EvalOut, Jumps, Limiting, System, Topology, Unknown, UnknownKind, Unnoticed};
+use sumac_device::{AtEnd, EvalCx, EvalFlags, EvalOut, Jumps, Limiting, Paths, System, Topology, Unknown, UnknownKind, Unnoticed};
 use sumac_sparse::Pattern;
+use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -25,10 +27,53 @@ const PIECE_NS: f64 = 8_000.0;
 /// Rough time to add one number to a sum.
 const ADD_NS: f64 = 1.0;
 
+/// Lists of different lengths, one behind the other.
+struct Table<T> {
+    /// Where each list starts, and where the last one ends.
+    start: Vec<u32>,
+    items: Vec<T>,
+}
+
+impl<T> Table<T> {
+    fn new(lists: impl IntoIterator<Item = Vec<T>>) -> Table<T> {
+        let mut table = Table { start: vec![0], items: Vec::new() };
+        for list in lists {
+            table.items.extend(list);
+            table.start.push(table.items.len() as u32);
+        }
+        table
+    }
+    #[inline(always)]
+    fn of(&self, k: usize) -> &[T] {
+        let ends = &self.start[k..k + 2];
+        // SAFETY: nobody else writes these fields. The numbers in `start` never fall, and the last is
+        // the number of items.
+        unsafe { self.items.get_unchecked(ends[0] as usize..ends[1] as usize) }
+    }
+}
+
 /// For each destination, the positions of the numbers to add.
 pub(crate) struct Gather {
-    start: Vec<u32>,
-    from: Vec<u32>,
+    from: Table<u32>,
+    /// All positions are below this.
+    sources: usize,
+}
+
+/// A [`Gather`] with the numbers that it adds. That each position is one of them has been checked
+/// once, for all sums.
+#[derive(Clone, Copy)]
+pub(crate) struct Sums<'a> {
+    gather: &'a Gather,
+    from: &'a [f64],
+}
+
+impl Sums<'_> {
+    /// `first`, and what goes to `k` on top.
+    #[inline(always)]
+    pub fn onto(&self, k: usize, first: f64) -> f64 {
+        // SAFETY: `Gather::with` has compared the length with the largest position.
+        self.gather.of(k).iter().fold(first, |s, &e| s + unsafe { *self.from.get_unchecked(e as usize) })
+    }
 }
 
 impl Gather {
@@ -47,11 +92,18 @@ impl Gather {
             from[next[to as usize] as usize] = src;
             next[to as usize] += 1;
         }
-        Gather { start, from }
+        let sources = pairs.iter().map(|p| p.1 as usize + 1).max().unwrap_or(0);
+        Gather { from: Table { start, items: from }, sources }
+    }
+    /// The sums of these numbers.
+    #[inline(always)]
+    pub fn with<'a>(&'a self, from: &'a [f64]) -> Sums<'a> {
+        assert!(self.sources <= from.len());
+        Sums { gather: self, from }
     }
     #[inline(always)]
     pub fn of(&self, k: usize) -> &[u32] {
-        &self.from[self.start[k] as usize..self.start[k + 1] as usize]
+        self.from.of(k)
     }
 }
 
@@ -77,10 +129,15 @@ pub(crate) struct Equations {
     pub g0: Vec<f64>,
     pub c0: Vec<f64>,
     /// The same elements row by row, for the residual.
-    linear_start: Vec<u32>,
-    linear: Vec<(Unknown, f64, f64)>,
-    /// Where charges are counted from, in a circuit with such capacitors.
+    linear: Table<(Unknown, f64, f64)>,
+    /// Where charges are counted from, in a circuit with such capacitors or with devices that
+    /// count along the way.
     origin: Option<Origin>,
+    /// The outputs of batches that count along the way, and the equations that they add charge to.
+    along: Vec<Range<usize>>,
+    along_rows: Vec<u32>,
+    /// All unknowns at zero, if there is such a batch.
+    nothing: Vec<f64>,
     /// The capacitors that the solver treats apart. None, unless a transient analysis runs.
     pub links: Links,
     /// The conductances again, but element by element: what each one adds to an
@@ -98,6 +155,10 @@ pub(crate) struct Equations {
     ///
     /// [`Wave::terms`]: sumac_circuit::Wave::terms
     given: Vec<f64>,
+    /// What [`Equations::gross_charges`] counts of the charges and the capacitances of devices.
+    counted: Counted,
+    /// The capacitances of devices, if those are few.
+    moves: Option<Moves>,
     /// See [`DeviceBatch::ties`].
     ///
     /// [`DeviceBatch::ties`]: sumac_device::DeviceBatch::ties
@@ -116,6 +177,8 @@ pub(crate) struct Equations {
     /// [`DeviceBatch::bend`]: sumac_device::DeviceBatch::bend
     pub bend: Vec<f64>,
     pub declared: bool,
+    /// Whether some node is a derivative over time, see `Circuit::derivatives`.
+    pub derivatives: bool,
     undeclared: Vec<usize>,
     terminals: Vec<Terminal>,
     matrix: Gather,
@@ -133,7 +196,9 @@ pub(crate) struct Equations {
 struct Origin {
     /// Where the unknowns are, for linear elements.
     x: Vec<f64>,
-    /// The charges of each device.
+    /// Where they are, for devices that count along the way.
+    place: Vec<f64>,
+    /// The charges of each device. Nothing for one that counts along the way.
     q: Vec<f64>,
     /// The equations in which a linear element stores charge or flux.
     stores: Vec<u32>,
@@ -148,6 +213,40 @@ struct Absorber {
     /// at the other end.
     factor: f64,
     others: Vec<(Unknown, f64)>,
+}
+
+/// Factors for the charges and the capacitances of all devices, each at the place that its number has
+/// in [`Values::q`] and in [`Slopes::jc`], so that [`Equations::gross_charges`] need not ask for every
+/// one of them, at every step, between which kinds of unknowns it is.
+struct Counted {
+    /// 1 for a charge at a node, 0 for one at anything else.
+    charges: Vec<f64>,
+    /// For a capacitance between two nodes the volts that it counts for, 0 for any other entry. The
+    /// lanes that a last block has too many are 0 as well.
+    volts: Vec<f64>,
+}
+
+impl Counted {
+    fn new(sys: &System, places: &[Place], sizes: &Place, given: &[f64]) -> Counted {
+        let node = |u: Unknown| u == 0 || sys.kind(u) == UnknownKind::Voltage;
+        let mut counted = Counted { charges: vec![0.0; sizes.residual], volts: vec![0.0; sizes.jacobian] };
+        for (b, place) in sys.batches.iter().zip(places) {
+            let t = b.topology();
+            let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
+            for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
+                for (k, _) in local.iter().enumerate().filter(|(_, &u)| node(u)) {
+                    counted.charges[place.residual + rl.at(i, k)] = 1.0;
+                }
+                for (e, &(r, c)) in t.jacobian.iter().enumerate() {
+                    let (r, c) = (local[r as usize], local[c as usize]);
+                    if node(r) && node(c) {
+                        counted.volts[place.jacobian + jl.at(i, e)] = OF_THEIR_OWN.max(given[c as usize]);
+                    }
+                }
+            }
+        }
+        counted
+    }
 }
 
 /// Part of the current that a linear element draws from a node.
@@ -228,11 +327,27 @@ macro_rules! with_lanes {
 }
 pub(crate) use with_lanes;
 
+/// From where the batches that count along the way count: see [`DeviceBatch::counts_along`].
+///
+/// [`DeviceBatch::counts_along`]: sumac_device::DeviceBatch::counts_along
+#[derive(Clone, Copy)]
+pub(crate) enum Way<'a> {
+    /// From the last accepted point of a transient analysis.
+    On,
+    /// From where all unknowns are zero: the charge of a state that has no past.
+    FromZero,
+    /// From the point itself. The capacitances are those of this point, and there is no charge.
+    Here,
+    /// From a point of the caller's.
+    From(&'a [f64]),
+}
+
 /// How to evaluate.
 #[derive(Clone, Copy)]
-pub(crate) struct Mode {
+pub(crate) struct Mode<'a> {
     pub time: f64,
     pub charges: bool,
+    pub way: Way<'a>,
     /// Without new derivatives the old ones stay in place.
     pub derivatives: bool,
     /// Whether the sums of all conductances are wanted along with them.
@@ -264,7 +379,7 @@ impl Hold {
 
 /// A look at resistors in a solution of the DC equations.
 fn still(x: &[f64]) -> EvalCx<'_> {
-    EvalCx { x, time: 0.0, charges: false, derivatives: false, limiting: Limiting::Off, gmin: 0.0 }
+    EvalCx { x, from: &[], time: 0.0, charges: false, derivatives: false, limiting: Limiting::Off, gmin: 0.0 }
 }
 
 /// What a time step adds to the balance of the currents.
@@ -278,6 +393,23 @@ pub(crate) struct Step<'a> {
 }
 
 impl Equations {
+    /// How closely integrals over time are followed in a run that ends at `stop`: as if what is
+    /// integrated were off by `vntol` volts, or amperes, all along. An integral over a nanosecond
+    /// is some nanovolts, and `vntol` by itself would let it be anything.
+    pub fn follow_integrals(&mut self, nodes: &[NodeId], vntol: f64, stop: f64) {
+        if nodes.is_empty() {
+            return;
+        }
+        for &n in nodes {
+            self.least[n as usize] = vntol * (stop / self.farads(n)).min(1.0);
+        }
+    }
+
+    /// The linear capacitance at node `n`.
+    pub fn farads(&self, n: Unknown) -> f64 {
+        self.sys.stamps.iter().filter(|s| (s.row, s.col) == (n, n)).map(|s| s.c).sum()
+    }
+
     pub fn new(sys: System, device_names: Vec<String>, opt: &Options) -> Equations {
         let n = sys.len();
         let mut at = Place { residual: 0, jacobian: 0, limit: 0, memory: 0 };
@@ -342,15 +474,11 @@ impl Equations {
                 by_row[pattern.row_idx()[k] as usize + 1].push((c as Unknown + 1, g0[k], c0[k]));
             }
         }
-        let mut linear_start = vec![0];
-        let mut linear = Vec::new();
-        for r in by_row {
-            linear.extend(r);
-            linear_start.push(linear.len() as u32);
-        }
+        let linear = Table::new(by_row);
         let rows = Gather::new(n, &row_pairs);
 
         let (absorbers, given) = held_nodes(&sys);
+        let counted = Counted::new(&sys, &places, &at, &given);
         let mut absorbs = vec![false; n];
         absorbers.iter().for_each(|a| absorbs[a.node as usize] = true);
         let entries: Vec<(u32, u32)> = pattern.row_idx().iter().zip(0..).map(|(r, k)| (r + 1, k)).collect();
@@ -402,8 +530,8 @@ impl Equations {
             // A device that declares nothing must not hide what another one at the same
             // node says.
             for (i, local) in t.index.chunks_exact(t.n_local).enumerate().filter(|(i, _)| b.bend(*i) > 0.0) {
-                for &u in local.iter().filter(|&&u| u != 0 && sys.kind(u) == UnknownKind::Voltage) {
-                    bend[u as usize] = bend[u as usize].min(b.bend(i));
+                for (k, &u) in local.iter().enumerate().filter(|(_, &u)| u != 0 && sys.kind(u) == UnknownKind::Voltage) {
+                    bend[u as usize] = bend[u as usize].min(b.bend_at(i, k));
                 }
             }
         }
@@ -414,7 +542,31 @@ impl Equations {
             let all = (0..b.topology().n_inst()).filter_map(|i| Some((i, at_rest(i)?)));
             resistors.extend(all.map(|(instance, at_rest)| Resistor { batch, instance, at_rest, part: 1.0 }));
         }
-        let terms = |r: usize| 2.0 * (linear_start[r + 1] - linear_start[r]) as f64 + 2.0 * rows.of(r).len() as f64;
+        let (mut along, mut along_rows) = (Vec::new(), Vec::new());
+        for (b, at) in sys.batches.iter().zip(&places).filter(|(b, _)| b.counts_along()) {
+            let (t, charge) = (b.topology(), b.paths().charge);
+            along.push(at.residual..at.residual + t.residual_layout().len(t.n_blocks()));
+            let alone = |k: usize| charge[k] != Paths::ANYWHERE && charge.iter().filter(|g| **g == charge[k]).count() < 2;
+            let storing: Vec<usize> = (0..t.n_local).filter(|&k| !alone(k)).collect();
+            along_rows.extend(t.index.chunks_exact(t.n_local).flat_map(|local| storing.iter().map(|&k| local[k])));
+        }
+        along_rows.sort_unstable();
+        along_rows.dedup();
+        let nothing = vec![0.0; if along.is_empty() { 0 } else { n }];
+        let moves = are_few(&sys).then(|| {
+            let mut moves = Moves::default();
+            for (b, at) in sys.batches.iter().zip(&places) {
+                let t = b.topology();
+                let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
+                for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
+                    for (e, &(row, col)) in t.jacobian.iter().enumerate() {
+                        moves.add(at.jacobian + jl.at(i, e), local[col as usize], at.residual + rl.at(i, row as usize));
+                    }
+                }
+            }
+            moves
+        });
+        let terms = |r: usize| 2.0 * linear.of(r).len() as f64 + 2.0 * rows.of(r).len() as f64;
         let row_pieces = pieces(1..n, |r| ADD_NS * (1.0 + terms(r)));
         let entry_pieces = pieces(0..pattern.nnz(), |k| ADD_NS * (1.0 + 2.0 * matrix.of(k).len() as f64));
         Equations {
@@ -424,14 +576,18 @@ impl Equations {
             diagonal,
             g0,
             c0,
-            linear_start,
             linear,
             origin: None,
+            along,
+            along_rows,
+            nothing,
             links: Links::default(),
             terminal_start,
             absorbers,
             absorbs,
             given,
+            counted,
+            moves,
             matrix_rows,
             column,
             tie,
@@ -441,6 +597,7 @@ impl Equations {
             least,
             bend,
             declared: undeclared.is_empty(),
+            derivatives: false,
             undeclared,
             terminals,
             matrix,
@@ -454,11 +611,22 @@ impl Equations {
         }
     }
 
+    /// The first device that is held at the end of the range of its model, with what it says
+    /// about it. `x` is the last point that was tried and `v` what was evaluated last. Only for
+    /// an analysis that has failed: it asks every device.
+    pub fn held(&self, x: &[f64], v: &Values) -> Option<(String, AtEnd)> {
+        self.sys.batches.iter().zip(&self.places).find_map(|(b, at)| {
+            let t = b.topology();
+            let limit = &v.limit[at.limit..][..t.limit_layout().len(t.n_blocks())];
+            (0..t.n_inst()).find_map(|i| Some((self.device_names[t.devices[i] as usize].clone(), b.held(i, x, limit)?)))
+        })
+    }
+
     /// Threads worth using: more would spend their time waiting.
     pub fn useful_threads(&self) -> usize {
         let cost = |t: &Topology| t.cost_ns * (t.block * t.n_blocks()) as f64;
         let devices: f64 = self.sys.batches.iter().map(|b| cost(b.topology())).sum();
-        let sums = self.linear.len() + self.sizes.residual + self.sizes.jacobian + self.pattern.nnz();
+        let sums = self.linear.items.len() + self.sizes.residual + self.sizes.jacobian + self.pattern.nnz();
         ((devices + 2.0 * ADD_NS * sums as f64) / (2.0 * PIECE_NS)).max(1.0) as usize
     }
 
@@ -493,15 +661,40 @@ impl Equations {
         }
     }
 
+    /// Whether some device counts its charges along the way.
+    pub fn counts_along(&self) -> bool {
+        !self.along.is_empty()
+    }
+    /// Keep the charges `q` of the devices that count along the way. [`Equations::count_from`] takes them for
+    /// those of the point that is committed, and from there the devices begin anew. So whoever goes back to a
+    /// point after a look at another has to give them back. With all other devices it does not matter: what
+    /// `count_from` takes off the charges it finds again in the place they are counted from.
+    pub fn keep_along(&self, q: &[f64], kept: &mut Vec<f64>) {
+        kept.clear();
+        self.along.iter().for_each(|along| kept.extend_from_slice(&q[along.clone()]));
+    }
+    pub fn give_back_along(&self, kept: &[f64], q: &mut [f64]) {
+        let mut rest = kept;
+        for along in &self.along {
+            let (these, others) = rest.split_at(along.len());
+            q[along.clone()].copy_from_slice(these);
+            rest = others;
+        }
+    }
     /// Whether charges are to be counted from the last point, as [`Equations::count_from`] says, or from
     /// zero.
     pub fn count_from_points(&mut self, wanted: bool) {
-        let stores = |r: &usize| self.linear_of(*r).iter().any(|l| l.2 != 0.0);
+        let stores = |r: &usize| self.linear_of(*r).iter().any(|l| l.2 != 0.0) || self.along_rows.binary_search(&(*r as u32)).is_ok();
         self.origin = wanted.then(|| Origin {
             x: vec![0.0; self.len()],
+            place: self.nothing.clone(),
             q: vec![0.0; self.sizes.residual],
             stores: (1..self.len()).filter(stores).map(|r| r as u32).collect(),
         });
+    }
+    /// Whether charges are counted from the last point.
+    pub fn counts_from_points(&self) -> bool {
+        self.origin.is_some()
     }
     /// Count charges from what they are at `x`, where those of the devices are `q`, and take what that
     /// changes off the charges `kept`, which were counted from the place before.
@@ -511,14 +704,23 @@ impl Equations {
     /// other plate. In a step of 1e-17 s that is 10 mA out of nothing. If nothing but a megohm ties
     /// both plates to ground, it lifts them by kilovolts. Counted from the last point the charges
     /// are as small as what flows in the step, and so is what rounding makes of them.
-    pub fn count_from(&mut self, x: &[f64], q: &[f64], kept: &mut [&mut [f64]]) {
+    ///
+    /// Devices that count along the way begin anew at the point `place`, where nothing has flowed
+    /// into them yet, and `q` says so afterwards. For linear elements `x` may be another point.
+    pub fn count_from(&mut self, x: &[f64], place: &[f64], q: &mut [f64], kept: &mut [&mut [f64]]) {
         let Some(mut from) = self.origin.take() else { return };
         for r in 1..self.len() {
             let moved = self.charge_since(r, &from, x, q);
             kept.iter_mut().for_each(|kept| kept[r] -= moved);
         }
+        for along in &self.along {
+            q[along.clone()].fill(0.0);
+        }
         from.x.copy_from_slice(x);
         from.q.copy_from_slice(q);
+        if self.counts_along() {
+            from.place.copy_from_slice(place);
+        }
         self.origin = Some(from);
     }
     #[inline(always)]
@@ -528,7 +730,7 @@ impl Equations {
     }
     #[inline(always)]
     fn linear_of(&self, r: usize) -> &[(Unknown, f64, f64)] {
-        &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize]
+        self.linear.of(r)
     }
     /// Whether anything stores charge or flux in equation `r`, where `kept` was there before.
     pub fn stores(&self, r: usize, v: &Values, kept: f64) -> bool {
@@ -552,11 +754,11 @@ impl Equations {
 
     /// Evaluate everything at `x`. `drive` is what independent sources add to
     /// each equation.
-    pub fn eval(&self, x: &[f64], drive: &[f64], mode: Mode, v: &mut Values, pool: &mut Pool) -> EvalFlags {
+    pub fn eval(&self, x: &[f64], drive: &[f64], mode: Mode<'_>, v: &mut Values, pool: &mut Pool) -> EvalFlags {
         assert!(x.len() == self.len() && drive.len() == self.len() && x[0] == 0.0);
         let out = Outputs::new(v);
         let limited = AtomicBool::new(false);
-        let work = Counter::new(self.device_pieces.len());
+        let work = pool.counter(self.device_pieces.len());
         pool.run(&|| {
             while let Some(k) = work.take() {
                 let (batch, blocks) = &self.device_pieces[k];
@@ -567,7 +769,7 @@ impl Equations {
                 }
             }
         });
-        let (rows, entries) = (Counter::new(self.row_pieces.len()), Counter::new(self.entry_pieces.len()));
+        let (rows, entries) = (pool.counter(self.row_pieces.len()), pool.counter(self.entry_pieces.len()));
         pool.run(&|| {
             // SAFETY: devices have finished, so their outputs are only read now;
             // pieces of the sums never overlap, and each is taken once.
@@ -583,7 +785,7 @@ impl Equations {
 
     /// # Safety
     /// Nobody else may use the outputs of these blocks at the same time.
-    unsafe fn eval_blocks(&self, batch: usize, blocks: Range<usize>, x: &[f64], mode: Mode, o: &Outputs) -> EvalFlags {
+    unsafe fn eval_blocks(&self, batch: usize, blocks: Range<usize>, x: &[f64], mode: Mode<'_>, o: &Outputs) -> EvalFlags {
         let b = &self.sys.batches[batch];
         let (t, at) = (b.topology(), self.places[batch]);
         let part = |base: usize, l: sumac_device::Layout| base + l.len(blocks.start)..base + l.len(blocks.end);
@@ -591,7 +793,14 @@ impl Equations {
         let j = part(at.jacobian, t.jacobian_layout());
         let l = part(at.limit, t.limit_layout());
         let m = part(at.memory, t.memory_layout());
-        let cx = EvalCx { x, time: mode.time, charges: mode.charges, derivatives: mode.derivatives, limiting: mode.limiting, gmin: mode.gmin };
+        let from = match (mode.way, &self.origin) {
+            _ if self.along.is_empty() => &[][..],
+            (Way::Here, _) => x,
+            (Way::From(place), _) => place,
+            (Way::On, Some(origin)) => &origin.place,
+            (Way::FromZero | Way::On, _) => &self.nothing,
+        };
+        let cx = EvalCx { x, from, time: mode.time, charges: mode.charges, derivatives: mode.derivatives, limiting: mode.limiting, gmin: mode.gmin };
         let out = EvalOut {
             f: o.f.part_mut(r.clone()),
             q: o.q.part_mut(r),
@@ -614,22 +823,20 @@ impl Equations {
     unsafe fn sum_rows(&self, rows: Range<usize>, x: &[f64], drive: &[f64], charges: bool, o: &Outputs) {
         let (f, q) = (o.f.all(), o.q.all());
         let (current, charge) = (o.current.part_mut(rows.clone()), o.charge.part_mut(rows.clone()));
+        let (flowing, stored) = (self.rows.with(f), self.rows.with(q));
         for ((r, current), charge) in rows.clone().zip(current).zip(charge) {
             let (mut i, mut c) = (drive[r], 0.0);
-            for &(col, dg, dc) in &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize] {
-                i += dg * x[col as usize];
-                c += dc * x[col as usize];
-            }
-            for &k in self.rows.of(r) {
-                i += f[k as usize];
+            for &(col, dg, dc) in self.linear.of(r) {
+                // `Equations::new` takes the columns from the pattern, and `eval` compares the length of
+                // `x` with that of the circuit.
+                let x = *x.get_unchecked(col as usize);
+                i += dg * x;
+                c += dc * x;
             }
             if charges {
-                for &k in self.rows.of(r) {
-                    c += q[k as usize];
-                }
-                *charge = c;
+                *charge = stored.onto(r, c);
             }
-            *current = i;
+            *current = flowing.onto(r, i);
         }
         if let (true, Some(from)) = (charges, &self.origin) {
             for (r, charge) in rows.clone().zip(o.charge.part_mut(rows)) {
@@ -640,7 +847,7 @@ impl Equations {
 
     /// # Safety
     /// As for `sum_rows`, for these matrix entries.
-    unsafe fn sum_entries(&self, entries: Range<usize>, mode: Mode, o: &Outputs) {
+    unsafe fn sum_entries(&self, entries: Range<usize>, mode: Mode<'_>, o: &Outputs) {
         if mode.sums {
             self.gather(entries.clone(), &self.g0, o.j.all(), o.g.part_mut(entries.clone()));
         }
@@ -649,8 +856,9 @@ impl Equations {
         }
     }
     fn gather(&self, entries: Range<usize>, first: &[f64], from: &[f64], to: &mut [f64]) {
+        let sums = self.matrix.with(from);
         for (k, to) in entries.zip(to) {
-            *to = self.entry(k, first, from);
+            *to = sums.onto(k, first[k]);
         }
     }
     /// One entry of the matrix: what the linear elements put there `first`, and what comes `from` the
@@ -766,7 +974,7 @@ impl Equations {
             return true;
         }
         let moved = AtomicBool::new(false);
-        let work = Counter::new(self.undeclared.len());
+        let work = pool.counter(self.undeclared.len());
         pool.run(&|| {
             while let Some(k) = work.take() {
                 let (batch, blocks) = &self.device_pieces[self.undeclared[k]];
@@ -812,16 +1020,42 @@ impl Equations {
     /// What rounding may do to the sum of the currents at a node. No iteration
     /// gets below: 1000 S of contact resistance at 16 V make 4e-12 A, more than
     /// `abstol`.
+    ///
+    /// In a time step the equation of the node that stands for an island is the sum of those of all its
+    /// nodes: see [`Joined`](crate::joined::Joined). What rounding leaves at the others is found there,
+    /// so it is the sum of theirs, and no more.
     pub fn rounding(&self, r: usize, x: &[f64], drive: &[f64], v: &Values, step: Option<Step<'_>>, fresh: bool) -> f64 {
-        let (alpha, known) = step.map_or((0.0, 0.0), |s| (s.alpha, s.known[r].abs()));
-        self.rounding_of(r, x, drive, v, alpha, known, fresh)
+        let Some(s) = step else { return self.rounding_of(r, x, drive, v, 0.0, 0.0, fresh) };
+        let of = |r: usize| self.rounding_of(r, x, drive, v, s.alpha, s.known[r].abs(), fresh);
+        match self.links.stood_for(r as Unknown) {
+            [] => of(r),
+            island => island.iter().map(|&u| of(u as usize)).sum(),
+        }
     }
 
-    /// The same where `known` is the size of all that is added to the currents at a node and
+    /// What rounding may do to the current `u` of a branch in a time step: as much as to the sum of the
+    /// currents at one of its two ends, with derivatives of this very point. Nothing if `u` is no current.
+    pub fn rounding_of_flow(&self, u: usize, x: &[f64], drive: &[f64], v: &Values, step: Step<'_>) -> f64 {
+        if u == 0 || self.sys.kind(u as Unknown) != UnknownKind::Current {
+            return 0.0;
+        }
+        self.pattern.col(u - 1).fold(0.0, |most, k| {
+            let r = self.pattern.row_idx()[k] as usize + 1;
+            // It flows where its own equation reads the voltage. Elsewhere it only controls a source.
+            let end = self.sys.kind(r as Unknown) == UnknownKind::Voltage && self.position(u as Unknown, r as Unknown).is_some();
+            if !end {
+                return most;
+            }
+            let factor = self.entry(k, &self.g0, &v.slopes.j).abs().max(1.0);
+            sumac_num::math::max(most, self.rounding(r, x, drive, v, Some(step), true) / factor)
+        })
+    }
+
+    /// The same as [`Equations::rounding`] where `known` is the size of all that is added to the currents at a node and
     /// to `alpha` times the charge there.
     #[allow(clippy::too_many_arguments)]
     pub fn rounding_of(&self, r: usize, x: &[f64], drive: &[f64], v: &Values, alpha: f64, known: f64, fresh: bool) -> f64 {
-        let linear = &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize];
+        let linear = self.linear.of(r);
         let linear = linear.iter().map(|&(c, g, dc)| (g.abs() + alpha * dc.abs()) * x[c as usize].abs());
         let devices = self.rows.of(r).iter().map(|&k| v.f[k as usize].abs() + alpha * if alpha > 0.0 { v.q[k as usize].abs() } else { 0.0 });
         let inside = self.tied_at.of(r).iter().map(|&k| self.tied[k as usize]);
@@ -844,7 +1078,7 @@ impl Equations {
 
     /// The sum of the sizes of what adds up to the charge of equation `r` at `x`.
     pub fn gross_charge(&self, r: usize, x: &[f64], v: &Values) -> f64 {
-        let linear = &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize];
+        let linear = self.linear.of(r);
         let q = linear.iter().fold(0.0, |q, &(col, _, c)| q + (c * x[col as usize]).abs());
         self.rows.of(r).iter().fold(q, |q, &k| q + v.q[k as usize].abs())
     }
@@ -857,30 +1091,17 @@ impl Equations {
     /// made of. For what is no node it is the charge itself.
     pub fn gross_charges(&self, x: &[f64], v: &Values, out: &mut [f64]) {
         for (r, out) in out.iter_mut().enumerate() {
-            let linear = &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize];
+            let linear = self.linear.of(r);
             let volts = |u: usize| x[u].abs().max(self.given[u]);
             *out = linear.iter().fold(0.0, |q, &(col, _, c)| q + c.abs() * volts(col as usize));
         }
-        let node = |u: Unknown| u == 0 || self.sys.kind(u) == UnknownKind::Voltage;
         for (b, place) in self.sys.batches.iter().zip(&self.places) {
             let t = b.topology();
-            let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
-            for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
-                let q = |k: usize| v.q[place.residual + rl.at(i, k)].abs();
-                let mut largest = 0.0f64;
-                for (k, _) in local.iter().enumerate().filter(|(_, &u)| node(u)) {
-                    largest = largest.max(q(k));
-                }
-                for (e, &(r, c)) in t.jacobian.iter().enumerate() {
-                    if node(local[r as usize]) && node(local[c as usize]) {
-                        let volts = OF_THEIR_OWN.max(self.given[local[c as usize] as usize]);
-                        largest = largest.max(volts * v.slopes.jc[place.jacobian + jl.at(i, e)].abs());
-                    }
-                }
-                for (k, &u) in local.iter().enumerate() {
-                    out[u as usize] += if node(u) { largest } else { q(k) };
-                }
-            }
+            let charges = place.residual..place.residual + t.residual_layout().len(t.n_blocks());
+            let slopes = place.jacobian..place.jacobian + t.jacobian_layout().len(t.n_blocks());
+            let q = (&self.counted.charges[charges.clone()], &v.q[charges]);
+            let jc = (&self.counted.volts[slopes.clone()], &v.slopes.jc[slopes]);
+            with_lanes!(t.block, add_gross(t, q, jc, out));
         }
         out[0] = 0.0;
     }
@@ -1044,18 +1265,24 @@ impl Equations {
         out[0] = 0.0;
     }
     fn sum_charges(&self, moved: &[f64], dx: &[f64], from: impl Fn(usize) -> f64, out: &mut [f64]) {
+        assert!(dx.len() == self.len());
+        let moved = self.rows.with(moved);
         for (r, out) in out.iter_mut().enumerate() {
-            let linear = &self.linear[self.linear_start[r] as usize..self.linear_start[r + 1] as usize];
-            let q = linear.iter().fold(from(r), |q, &(col, _, c)| q + c * dx[col as usize]);
-            *out = self.rows.of(r).iter().fold(q, |q, &k| q + moved[k as usize]);
+            let linear = self.linear.of(r);
+            // SAFETY: the columns are unknowns of the pattern, and there are as many as in `dx`.
+            let q = linear.iter().fold(from(r), |q, &(col, _, c)| q + c * unsafe { *dx.get_unchecked(col as usize) });
+            *out = moved.onto(r, q);
         }
     }
     /// The part of the devices in it, at each of their terminals.
     fn charges_moved(&self, v: &mut Values, dx: &[f64], pool: &mut Pool) {
         assert!(dx.len() == self.len());
         let Values { slopes, moved, .. } = v;
+        if let Some(few) = &self.moves {
+            return few.find(&slopes.jc, dx, moved);
+        }
         let to = Shared::new(moved);
-        let work = Counter::new(self.device_pieces.len());
+        let work = pool.counter(self.device_pieces.len());
         pool.run(&|| {
             while let Some(k) = work.take() {
                 let (batch, ref blocks) = self.device_pieces[k];
@@ -1196,7 +1423,7 @@ impl Equations {
     pub fn settle_inside(&self, x: &mut [f64], drive: &[f64], v: &mut Values, gmin: f64, pool: &mut Pool) -> bool {
         for k in 0..200 {
             let limiting = if k == 0 { Limiting::Start } else { Limiting::On };
-            let mode = Mode { time: 0.0, charges: false, derivatives: true, sums: false, limiting, hold: Hold::None, gmin };
+            let mode = Mode { time: 0.0, charges: false, way: Way::Here, derivatives: true, sums: false, limiting, hold: Hold::None, gmin };
             let flags = self.eval(x, drive, mode, v, pool);
             let mut most = 0.0f64;
             for (b, at) in self.sys.batches.iter().zip(&self.places) {
@@ -1259,6 +1486,14 @@ impl Equations {
         })
     }
 
+    /// The first device that divides by 0 at the solution `x`, and what is wrong there.
+    pub fn fault(&self, x: &[f64], time: f64) -> Option<(&str, &'static str)> {
+        self.sys.batches.iter().find_map(|b| {
+            let (instance, why) = b.fault(x, time)?;
+            Some((self.device_names[b.topology().devices[instance] as usize].as_str(), why))
+        })
+    }
+
     /// Largest next time step that every device accepts.
     pub fn step_limit(&self, x: &[f64], x_before: &[f64], dt: f64, memory: &[f64]) -> f64 {
         let each = self.sys.batches.iter().zip(&self.places).map(|(b, at)| {
@@ -1317,8 +1552,8 @@ fn move_charges<const W: usize>(t: &Topology, blocks: Range<usize>, jc: &[f64], 
         return;
     }
     let (n, ne) = (t.n_local, t.jacobian.len());
-    let (mut near, mut far) = ([[0.0; W]; SMALL], Vec::new());
-    let local = workspace(n, &mut near, &mut far);
+    let mut room = Workspace::<W, SMALL>::new();
+    let local = room.zeros(n);
     let lanes = Lanes::<W>::new(t, &blocks);
     let (jc, out) = (jc.as_chunks::<W>().0, out.as_chunks_mut::<W>().0);
     assert!(jc.len() == blocks.len() * ne && out.len() == blocks.len() * n);
@@ -1338,16 +1573,72 @@ fn move_charges<const W: usize>(t: &Topology, blocks: Range<usize>, jc: &[f64], 
     }
 }
 
+/// Add what [`Equations::gross_charges`] says of the devices of a batch. `q` and `jc` are their
+/// factors and their numbers.
+///
+/// A charge or a capacitance that does not count has the factor 0. If it is no finite number its
+/// product is none at all, and `f64::max` passes over that.
+fn add_gross<const W: usize>(t: &Topology, q: (&[f64], &[f64]), jc: (&[f64], &[f64]), out: &mut [f64]) {
+    let (n, ne) = (t.n_local, t.jacobian.len());
+    let (nodes, q) = (q.0.as_chunks::<W>().0, q.1.as_chunks::<W>().0);
+    let (volts, jc) = (jc.0.as_chunks::<W>().0, jc.1.as_chunks::<W>().0);
+    for block in 0..t.n_blocks() {
+        let mut largest = [0.0f64; W];
+        let mut take = |factors: &[[f64; W]], numbers: &[[f64; W]]| {
+            for (f, x) in factors.iter().zip(numbers) {
+                for l in 0..W {
+                    largest[l] = largest[l].max(f[l] * x[l].abs());
+                }
+            }
+        };
+        let (of, to) = (block * n..(block + 1) * n, block * ne..(block + 1) * ne);
+        let (nodes, q) = (&nodes[of.clone()], &q[of]);
+        take(nodes, q);
+        take(&volts[to.clone()], &jc[to]);
+        for (l, local) in members(t, block).enumerate() {
+            for ((&u, node), q) in local.iter().zip(nodes).zip(q) {
+                out[u as usize] += if node[l] != 0.0 { largest[l] } else { q[l].abs() };
+            }
+        }
+    }
+}
+
+/// Room for `N` numbers of each instance in a block without memory from the heap, and for more with it.
+pub(crate) struct Workspace<const W: usize, const N: usize> {
+    near: [MaybeUninit<[f64; W]>; N],
+    far: Vec<[f64; W]>,
+}
+
+/// So many are set to zero together, which takes a few instructions. A diode has three unknowns, and
+/// to clear the room of a large device for it took longer than its part in a solution.
+const AT_ONCE: usize = 8;
+
+impl<const W: usize, const N: usize> Workspace<W, N> {
+    #[inline(always)]
+    pub fn new() -> Self {
+        const { assert!(AT_ONCE <= N) };
+        Workspace { near: [const { MaybeUninit::uninit() }; N], far: Vec::new() }
+    }
+    /// `n` numbers of each instance, all zero.
+    #[inline(always)]
+    pub fn zeros(&mut self, n: usize) -> &mut [[f64; W]] {
+        if n > N {
+            self.far.clear();
+            self.far.resize(n, [0.0; W]);
+            return &mut self.far;
+        }
+        if n <= AT_ONCE {
+            self.near[..AT_ONCE].fill(const { MaybeUninit::new([0.0; W]) });
+        } else {
+            self.near[..n].fill(const { MaybeUninit::new([0.0; W]) });
+        }
+        // SAFETY: the first `n` have just been written, and `MaybeUninit` has the layout of what it holds.
+        unsafe { std::slice::from_raw_parts_mut(self.near.as_mut_ptr().cast(), n) }
+    }
+}
+
 /// Devices with no more unknowns than this need no memory from the heap.
 pub(crate) const SMALL: usize = 24;
-
-pub(crate) fn workspace<'a, const W: usize>(n: usize, near: &'a mut [[f64; W]; SMALL], far: &'a mut Vec<[f64; W]>) -> &'a mut [[f64; W]] {
-    if n <= SMALL {
-        return &mut near[..n];
-    }
-    far.resize(n, [0.0; W]);
-    far
-}
 
 /// Gauss-Jordan elimination with the right-hand side in the last column.
 /// Unknowns without a pivot are zero.
@@ -1518,8 +1809,9 @@ impl Outputs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, GROUND};
+    use sumac_circuit::{Behavior, Circuit, Device, Kind, ModelCard, ModelKind, Params, Quantity, Source, Wave, GROUND};
     use sumac_device::{lower, DeviceBatch, EvalFlags, Topology};
+    use sumac_expr::{BinOp, Expr, Program};
 
     const E_FOLD: f64 = 1e-3;
 
@@ -1621,6 +1913,24 @@ mod tests {
         assert!(eq.declared && eq.bend[1] == E_FOLD && near(eq.bend[2], 0.1 * vt) && eq.bend[3] == E_FOLD);
     }
 
+    /// The temperature of a transistor that heats itself has a length in kelvins, `k T^2 / Eg`,
+    /// and the voltages beside it keep theirs.
+    #[test]
+    fn a_temperature_bends_within_kelvins() {
+        let mut c = Circuit::new("");
+        let [b, dt] = ["b", "dt"].map(|name| c.node(name));
+        let params: Params = [("level", 4.0), ("rth", 300.0), ("ea", 1.12)].into_iter().collect();
+        let model = c.add_model(ModelCard { name: "m".into(), kind: ModelKind::Npn, params });
+        let mut q = Device::new("q1", Kind::Bjt, &[GROUND, b, GROUND, GROUND, dt]);
+        q.model = Some(model);
+        c.add(q).unwrap();
+        let eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
+        let vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
+        let [b, dt] = [b, dt].map(|node| eq.bend[node as usize]);
+        assert!((dt / (vt * 300.15 / 1.12) - 1.0).abs() < 1e-3 && (6.9..7.0).contains(&dt), "{dt} K");
+        assert!(b < 0.03, "{b} V");
+    }
+
     #[test]
     fn a_correction_of_a_quarter_bend_is_not_straight() {
         let eq = circuit(vec![]);
@@ -1645,7 +1955,7 @@ mod tests {
             let mut v = eq.values();
             // Only the second of them is up its wall.
             let x = [0.0, 0.0, 0.0, 15.0 * E_FOLD];
-            let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+            let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
             eq.eval(&x, &vec![0.0; eq.len()], mode, &mut v, &mut pool);
             eq.hardly_moved(&x, &v, &[0.0, 0.0, 0.0, part * E_FOLD], 0.125, &opt, &mut pool)
         };
@@ -1682,7 +1992,7 @@ mod tests {
         assert!(eq.sys.kind(1) == UnknownKind::Voltage && eq.sys.kind(3) == UnknownKind::Current);
         let (mut v, mut pool) = (eq.values(), Pool::new(1));
         let x = [0.0, 0.0, 15.0 * E_FOLD, 1e-9];
-        let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+        let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
         eq.eval(&x, &vec![0.0; eq.len()], mode, &mut v, &mut pool);
         let mut hardly = |dv: f64, di: f64| eq.hardly_moved(&x, &v, &[0.0, 0.0, dv * E_FOLD, di], 0.125, &Options::default(), &mut pool);
         assert!(hardly(0.124, 0.0) && hardly(-0.124, 0.0) && hardly(0.124, 1.0));
@@ -1701,12 +2011,18 @@ mod tests {
         c.add(Device::new("d1", Kind::Diode, &[a, b]).with_model(diode)).unwrap();
         c.add(Device::new("c1", Kind::Capacitor, &[a, GROUND]).with("c", 1e-12)).unwrap();
         c.add(Device::new("l1", Kind::Inductor, &[b, GROUND]).with("l", 1e-9)).unwrap();
-        let eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
+        let mut eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
         let n = eq.len();
-        for threads in [1, 4] {
+        let mut found = Vec::new();
+        // The lists for a few devices give what the blocks give, to the last bit.
+        for (threads, lists) in [(1, true), (4, true), (1, false), (4, false)] {
+            assert!(eq.moves.is_some() || !lists);
+            if !lists {
+                eq.moves = None;
+            }
             let mut pool = Pool::new(threads);
             let mut v = eq.values();
-            let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+            let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
             let at: Vec<f64> = (0..n).map(|u| [0.0, 0.7, 0.1, 0.68][u % 4]).collect();
             let z: Vec<f64> = (0..n).map(|u| [0.0, 1e-5, -2e-5, 3e-5][u % 4]).collect();
             let mut charge = |x: &[f64], v: &mut Values| {
@@ -1726,6 +2042,369 @@ mod tests {
                 assert!((after[u] - now[u] - stored[u]).abs() <= 1e-15 * now[u].abs(), "{u}");
             }
             assert!(stored.iter().filter(|q| **q != 0.0).count() >= 3);
+            found.push((stored, after));
         }
+        assert!(found.iter().all(|f| *f == found[0]));
+    }
+
+    /// For every device with a model card: a circuit of a few has its capacitances in a list, and the
+    /// list gives what the blocks give, to the last bit.
+    #[test]
+    fn lists_store_what_blocks_store_for_every_device() {
+        let mut builders = sumac_models::builders();
+        builders.push(&sumac_bsim4::Bsim4);
+        let mut by_lists = Vec::new();
+        for m in 0..cards(&mut Circuit::new("")).len() {
+            for n in 1..=5 {
+                let mut c = Circuit::new("");
+                let (kind, terminals, model) = cards(&mut c)[m].clone();
+                for k in 0..n {
+                    let at: Vec<_> = (0..terminals).map(|t| c.node(&format!("n{}", (k + t) % 7))).collect();
+                    let mut d = Device::new(format!("x{k}"), kind.clone(), &at).with_model(model);
+                    if kind == Kind::Mosfet && terminals == 4 {
+                        d = d.with("l", 0.5e-6).with("w", 2e-6);
+                    }
+                    c.add(d).unwrap();
+                }
+                let mut eq = Equations::new(lower(&c, &builders).unwrap(), Vec::new(), &c.options);
+                if eq.moves.is_none() {
+                    continue;
+                }
+                by_lists.push((m, n));
+                let size = eq.len();
+                let spread = |scale: f64| (0..size).map(|u| if u == 0 { 0.0 } else { scale * ((7 * u % 11) as f64 - 5.0) }).collect::<Vec<_>>();
+                let (x, dx) = (spread(0.12), spread(1e-5));
+                let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+                let mut found = Vec::new();
+                for (threads, lists) in [(1, true), (4, true), (1, false), (4, false)] {
+                    if !lists {
+                        eq.moves = None;
+                    }
+                    let (mut v, mut pool) = (eq.values(), Pool::new(threads));
+                    eq.eval(&x, &vec![0.0; size], mode, &mut v, &mut pool);
+                    let (mut stored, mut after) = (vec![0.0; size], vec![0.0; size]);
+                    eq.store(&mut v, &dx, &mut stored, &mut pool);
+                    eq.charges_after(&mut v, &dx, &mut after, &mut pool);
+                    assert!(kind == Kind::Switch || stored.iter().any(|q| *q != 0.0), "device {m}");
+                    found.push([stored, after].map(|q| q.iter().map(|q| q.to_bits()).collect::<Vec<_>>()));
+                }
+                assert!(found.iter().all(|f| *f == found[0]), "{n} of device {m}");
+            }
+        }
+        let devices = cards(&mut Circuit::new("")).len();
+        assert!((0..devices).all(|m| by_lists.contains(&(m, 1))), "{by_lists:?}");
+    }
+
+    /// [`Equations::gross_charges`] as it was before the factors were found once and for all: it asks
+    /// for every charge and every capacitance what it is between.
+    fn gross_charges_by_asking(eq: &Equations, x: &[f64], v: &Values, out: &mut [f64]) {
+        for (r, out) in out.iter_mut().enumerate() {
+            let linear = eq.linear.of(r);
+            let volts = |u: usize| x[u].abs().max(eq.given[u]);
+            *out = linear.iter().fold(0.0, |q, &(col, _, c)| q + c.abs() * volts(col as usize));
+        }
+        let node = |u: Unknown| u == 0 || eq.sys.kind(u) == UnknownKind::Voltage;
+        for (b, place) in eq.sys.batches.iter().zip(&eq.places) {
+            let t = b.topology();
+            let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
+            for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
+                let q = |k: usize| v.q[place.residual + rl.at(i, k)].abs();
+                let mut largest = 0.0f64;
+                for (k, _) in local.iter().enumerate().filter(|(_, &u)| node(u)) {
+                    largest = largest.max(q(k));
+                }
+                for (e, &(r, c)) in t.jacobian.iter().enumerate() {
+                    if node(local[r as usize]) && node(local[c as usize]) {
+                        let volts = OF_THEIR_OWN.max(eq.given[local[c as usize] as usize]);
+                        largest = largest.max(volts * v.slopes.jc[place.jacobian + jl.at(i, e)].abs());
+                    }
+                }
+                for (k, &u) in local.iter().enumerate() {
+                    out[u as usize] += if node(u) { largest } else { q(k) };
+                }
+            }
+        }
+        out[0] = 0.0;
+    }
+
+    /// Each kind of device that has a model card: its number of terminals and its card. With a fifth
+    /// terminal a transistor heats itself.
+    fn cards(c: &mut Circuit) -> Vec<(Kind, usize, sumac_circuit::ModelId)> {
+        let mut card = |name: &str, kind: ModelKind, params: &[(&'static str, f64)]| {
+            c.add_model(ModelCard { name: name.into(), kind, params: params.iter().copied().collect() })
+        };
+        let diode = [("is", 1e-14), ("cjo", 2e-12), ("tt", 1e-9), ("rs", 2.0)];
+        let bipolar = [("cje", 1e-13), ("cjc", 2e-13), ("cjs", 1e-13), ("tf", 1e-10), ("rb", 100.0), ("re", 1.0), ("rc", 10.0)];
+        let vbic = [
+            ("level", 4.0), ("rcx", 10.0), ("rci", 40.0), ("rbx", 15.0), ("rbi", 40.0), ("re", 1.0), ("rs", 30.0), ("rbp", 50.0),
+            ("cje", 4e-14), ("cjc", 2e-14), ("cjep", 3e-14), ("cjcp", 5e-14), ("cbeo", 2e-15), ("cbco", 1e-15), ("qco", 2e-14),
+            ("gamm", 3e-12), ("tf", 1e-11), ("tr", 5e-10), ("isp", 1e-18), ("td", 2e-12),
+        ];
+        let warm = [&vbic[..], &[("rth", 300.0), ("cth", 1e-11)]].concat();
+        // The gates of levels 1 to 3 count their charge along the way.
+        let classic = |level: f64| [("level", level), ("tox", 2e-8), ("nsub", 1e16), ("cgso", 1e-10), ("cgdo", 2e-10), ("cgbo", 1e-10), ("cj", 1e-4), ("rd", 5.0), ("rs", 4.0), ("rg", 30.0), ("rb", 50.0)];
+        let power = [("vto", 1.0), ("kp", 2.0), ("rd", 0.1), ("rs", 0.05), ("rg", 3.0), ("rb", 0.02), ("cgs", 1e-10), ("cgdmin", 1e-11), ("cgdmax", 2e-10), ("cjo", 1e-10), ("tt", 1e-9)];
+        let quasi = [&power[..], &[("rq", 0.5), ("vq", 2.0)]].concat();
+        let bsim3 = [("level", 49.0), ("version", 3.2), ("tox", 4e-9), ("k1", 0.5), ("k2", -0.02), ("cj", 1e-3), ("cgso", 1e-10), ("cgdo", 1e-10), ("rsh", 10.0)];
+        let bsim4 = [("level", 54.0), ("version", 4.5), ("toxe", 4e-9), ("rbodymod", 1.0), ("rgatemod", 3.0), ("rshg", 0.1), ("rsh", 10.0)];
+        vec![
+            (Kind::Diode, 2, card("d", ModelKind::D, &diode)),
+            (Kind::Bjt, 4, card("qn", ModelKind::Npn, &bipolar)),
+            (Kind::Bjt, 4, card("qp", ModelKind::Pnp, &bipolar)),
+            (Kind::Bjt, 4, card("vn", ModelKind::Npn, &vbic)),
+            (Kind::Bjt, 4, card("vp", ModelKind::Pnp, &vbic)),
+            (Kind::Bjt, 5, card("wn", ModelKind::Npn, &warm)),
+            (Kind::Bjt, 5, card("wp", ModelKind::Pnp, &warm)),
+            (Kind::Mosfet, 4, card("n1", ModelKind::Nmos, &classic(1.0))),
+            (Kind::Mosfet, 4, card("p1", ModelKind::Pmos, &classic(1.0))),
+            (Kind::Mosfet, 4, card("n2", ModelKind::Nmos, &classic(2.0))),
+            (Kind::Mosfet, 4, card("p2", ModelKind::Pmos, &classic(2.0))),
+            (Kind::Mosfet, 4, card("nl3", ModelKind::Nmos, &classic(3.0))),
+            (Kind::Mosfet, 4, card("pl3", ModelKind::Pmos, &classic(3.0))),
+            (Kind::Mosfet, 3, card("vdn", ModelKind::VdmosN, &power)),
+            (Kind::Mosfet, 3, card("vdp", ModelKind::VdmosP, &quasi)),
+            (Kind::Mosfet, 4, card("n3", ModelKind::Nmos, &bsim3)),
+            (Kind::Mosfet, 4, card("p3", ModelKind::Pmos, &bsim3)),
+            (Kind::Mosfet, 4, card("n4", ModelKind::Nmos, &bsim4)),
+            (Kind::Mosfet, 4, card("p4", ModelKind::Pmos, &bsim4)),
+            (Kind::Switch, 4, card("sw", ModelKind::Sw, &[("ron", 1.0), ("roff", 1e6), ("vt", 0.5)])),
+            (Kind::Switch, 4, card("vsw", ModelKind::Vswitch, &[("ron", 1.0), ("roff", 1e6), ("von", 1.0), ("voff", 0.0)])),
+        ]
+    }
+
+    /// The tests below take their devices from `cards`, so every kind of model has to be there. This does not
+    /// compile until a new one has been given its line.
+    #[test]
+    fn every_kind_of_model_is_among_the_devices_and_none_is_linear() {
+        let mut c = Circuit::new("");
+        let there = cards(&mut c);
+        let is_there = |kind: ModelKind| there.iter().any(|(_, _, m)| c.models[*m as usize].kind == kind);
+        for kind in [ModelKind::R, ModelKind::D, ModelKind::Sw] {
+            // One leads to the next.
+            let mut next = Some(kind);
+            while let Some(kind) = next {
+                next = match kind {
+                    // The model of a resistor or a capacitor gives values and no equations.
+                    ModelKind::R => Some(ModelKind::C),
+                    ModelKind::C => None,
+                    ModelKind::D => Some(ModelKind::Npn),
+                    ModelKind::Npn => Some(ModelKind::Pnp),
+                    ModelKind::Pnp => Some(ModelKind::Nmos),
+                    ModelKind::Nmos => Some(ModelKind::Pmos),
+                    ModelKind::Pmos => Some(ModelKind::VdmosN),
+                    ModelKind::VdmosN => Some(ModelKind::VdmosP),
+                    ModelKind::VdmosP => None,
+                    // Controlled by a current they are the same switches.
+                    ModelKind::Sw | ModelKind::Csw => Some(ModelKind::Vswitch),
+                    ModelKind::Vswitch | ModelKind::Iswitch => None,
+                };
+                assert!(is_there(kind) || matches!(kind, ModelKind::R | ModelKind::C), "{kind:?}");
+            }
+        }
+        for (kind, terminals, model) in there {
+            let device = Device::new("x", kind.clone(), &vec![GROUND; terminals]).with_model(model);
+            assert!(!crate::steady::is_linear(&device), "{kind:?}");
+        }
+    }
+
+    /// Five of each device with a model card, so that the last of their blocks are not full,
+    /// expressions and linear elements between four nodes. A transistor that heats itself has the
+    /// node of its temperature for itself. A source with an offset of 4 V holds one
+    /// of these. The last batch is an [`Amplifier`]: no model of ours stores anything in the equation
+    /// of a current, and a test can say that this one does.
+    fn all_devices() -> Equations {
+        let mut c = Circuit::new("");
+        let nodes = ["a", "b", "c", "d"].map(|name| c.node(name));
+        let wave = Wave::Sin { offset: 4.0, amplitude: 5.0, freq: 1e6, delay: 0.0, damping: 0.0, phase: 0.0 };
+        c.add(Device::new("v1", Kind::VSource, &[nodes[0], GROUND]).with_source(Source::wave(wave))).unwrap();
+        let mut coil = |name: &str, node| c.add(Device::new(name, Kind::Inductor, &[node, GROUND]).with("l", 1e-9)).unwrap();
+        let (coil, another) = (coil("l1", nodes[1]), coil("l2", nodes[3]));
+        c.add(Device::new("c1", Kind::Capacitor, &[nodes[0], nodes[2]]).with("c", 1e-12)).unwrap();
+        c.add(Device::new("r1", Kind::Resistor, &[nodes[2], nodes[3]]).with("r", 1e3)).unwrap();
+        let models = cards(&mut c);
+        for (m, (kind, terminals, model)) in models.into_iter().enumerate() {
+            for k in 0..5 {
+                // One terminal of each is at ground now and then.
+                let mut at: Vec<_> = (0..4.min(terminals)).map(|t| if (m + k + t) % 7 == 0 { GROUND } else { nodes[(k + t) % 4] }).collect();
+                at.extend((4..terminals).map(|_| c.node(&format!("t{m}_{k}"))));
+                let mut d = Device::new(format!("x{m}_{k}"), kind.clone(), &at).with_model(model);
+                if kind == Kind::Mosfet && terminals == 4 {
+                    d = d.with("l", 0.5e-6).with("w", (2 + k) as f64 * 1e-6).with("nrd", 1.0).with("nrs", 1.0);
+                }
+                c.add(d).unwrap();
+            }
+        }
+        // 1 pF/V times the product of a voltage and another, and 1 ns times a current.
+        let stored = |k: usize, other: Quantity| {
+            let product = Expr::bin(BinOp::Mul, Expr::Num(1e-12), Expr::bin(BinOp::Mul, Expr::Var(0), Expr::Var(1)));
+            let expression = Expr::bin(BinOp::Add, product, Expr::bin(BinOp::Mul, Expr::Num(1e-9), Expr::Var(2)));
+            let inputs = vec![Quantity::Voltage(nodes[0]), other, Quantity::Current(coil)];
+            let behavior = Behavior { program: Program::new(expression, inputs.len()), inputs, resistance: None };
+            let mut d = Device::new(format!("b{k}"), if k < 2 { Kind::BehavioralQ } else { Kind::BehavioralV }, &[nodes[3], nodes[2]]);
+            d.behavior = Some(behavior);
+            d
+        };
+        for (k, other) in [Quantity::Voltage(nodes[2]), Quantity::Current(another), Quantity::Voltage(nodes[1])].into_iter().enumerate() {
+            c.add(stored(k, other)).unwrap();
+        }
+        let mut builders = sumac_models::builders();
+        builders.push(&sumac_bsim4::Bsim4);
+        let mut sys = lower(&c, &builders).unwrap();
+        let topology = Topology {
+            devices: vec![0],
+            n_local: 3,
+            n_private: 0,
+            index: vec![nodes[1], sys.branch[&another], nodes[2]],
+            jacobian: vec![(0, 1), (1, 0), (1, 2)],
+            block: 1,
+            n_limit: 0,
+            n_memory: 0,
+            cost_ns: 1e4,
+        };
+        sys.batches.push(Box::new(Amplifier(topology)));
+        Equations::new(sys, Vec::new(), &c.options)
+    }
+
+    #[test]
+    fn gross_charges_are_those_found_by_asking_what_each_is_between() {
+        let eq = all_devices();
+        let n = eq.len();
+        assert_eq!(eq.given[1], 4.0, "the largest number that the wave of the source adds up");
+        assert!(eq.sys.batches.iter().any(|b| b.topology().block > 1 && b.topology().n_inst() % b.topology().block != 0));
+        let (mut v, mut pool) = (eq.values(), Pool::new(1));
+        let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 1e-12 };
+        let mut seed = 1u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 40) as f64 / (1u64 << 24) as f64
+        };
+        assert!(eq.counts_along());
+        let elsewhere = vec![0.0; n];
+        let mut counted = vec![false; n];
+        for state in 0..100 {
+            // Small, usual and large voltages.
+            let size = [0.01, 1.0, 3.0, 8.0][state % 4];
+            let x: Vec<f64> = (0..n as Unknown)
+                .map(|u| match eq.sys.kind(u) {
+                    _ if u == 0 => 0.0,
+                    UnknownKind::Voltage => size * (2.0 * random() - 1.0),
+                    UnknownKind::Current => 0.01 * (2.0 * random() - 1.0),
+                })
+                .collect();
+            // As they are at a point just accepted, where a gate that counts along the way has taken up
+            // nothing, and on the way from somewhere else.
+            let way = if state % 2 == 0 { Way::Here } else { Way::From(&elsewhere) };
+            eq.eval(&x, &vec![0.0; n], Mode { way, ..mode }, &mut v, &mut pool);
+            let last = *eq.places.last().unwrap();
+            v.q[last.residual..].iter_mut().for_each(|q| *q = 1e-12 * (random() - 0.5));
+            v.slopes.jc[last.jacobian..].iter_mut().for_each(|c| *c = 1e-12 * (random() - 0.5));
+            // A model that fails gives numbers that are none, also where nothing counts them.
+            if state % 10 == 9 {
+                for bad in [f64::NAN, f64::INFINITY] {
+                    let (q, jc) = (random() * v.q.len() as f64, random() * v.slopes.jc.len() as f64);
+                    (v.q[q as usize], v.slopes.jc[jc as usize]) = (bad, bad);
+                }
+            }
+            let (mut now, mut before) = (vec![f64::NAN; n], vec![f64::NAN; n]);
+            eq.gross_charges(&x, &v, &mut now);
+            gross_charges_by_asking(&eq, &x, &v, &mut before);
+            for u in 0..n {
+                assert_eq!(now[u].to_bits(), before[u].to_bits(), "state {state}, unknown {u}: {:e} C for {:e} C", now[u], before[u]);
+                counted[u] |= now[u] > 0.0;
+            }
+        }
+        let silent: Vec<_> = (1..n).filter(|&u| !counted[u]).map(|u| eq.sys.name(u as Unknown)).collect();
+        assert_eq!(silent, ["v1#branch", "b2#branch"], "everything else stores something in some state");
+    }
+
+    /// Where nothing has flowed since the last point, the charges of a gate that counts along the way
+    /// say nothing about whether one is there.
+    #[test]
+    fn a_gate_stores_where_it_has_taken_up_nothing() {
+        let mut c = Circuit::new("");
+        let [d, g] = ["d", "g"].map(|name| c.node(name));
+        let card = [("tox", 2e-8)].into_iter().collect();
+        let model = c.add_model(ModelCard { name: "n".into(), kind: ModelKind::Nmos, params: card });
+        c.add(Device::new("m1", Kind::Mosfet, &[d, g, GROUND, GROUND]).with_model(model)).unwrap();
+        c.add(Device::new("r1", Kind::Resistor, &[d, GROUND]).with("r", 1e3)).unwrap();
+        let mut eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
+        assert!(eq.counts_along());
+        eq.count_from_points(true);
+        let (mut v, mut pool, x) = (eq.values(), Pool::new(1), [0.0, 1.0, 2.0]);
+        let mode = Mode { time: 0.0, charges: true, way: Way::On, derivatives: true, sums: true, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+        eq.eval(&x, &[0.0; 3], mode, &mut v, &mut pool);
+        assert!(v.charge[2] > 0.0, "a gate at 2 V");
+        let Values { q, charge, .. } = &mut v;
+        eq.count_from(&x, &x, q, &mut [&mut charge[..]]);
+        eq.eval(&x, &[0.0; 3], mode, &mut v, &mut pool);
+        assert_eq!(v.charge[2], 0.0);
+        assert!(eq.stores(2, &v, 0.0));
+    }
+
+    /// Nodes 1 to 3 are an island, with 2 milliohm in it, on a resistor to ground.
+    fn island() -> Equations {
+        let mut c = Circuit::new("");
+        let [a, b, out] = ["a", "b", "out"].map(|name| c.node(name));
+        c.add(Device::new("c1", Kind::Capacitor, &[a, b]).with("c", 1e-6)).unwrap();
+        c.add(Device::new("r1", Kind::Resistor, &[b, out]).with("r", 2e-3)).unwrap();
+        c.add(Device::new("r2", Kind::Resistor, &[out, GROUND]).with("r", 1e12)).unwrap();
+        let mut eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
+        eq.links = crate::joined::Links::new(&eq.sys, 1e-9, 1e5);
+        eq
+    }
+
+    /// In a time step the equation of the node that stands for an island is the sum of those of all its
+    /// nodes. So it rounds as they do together, to the last bit, and twice that is an error.
+    #[test]
+    fn the_equation_of_an_island_rounds_as_its_nodes_do_together() {
+        let eq = island();
+        let nodes = [1, 2, 3];
+        let roots: Vec<Unknown> = nodes.into_iter().filter(|&u| !eq.links.stood_for(u).is_empty()).collect();
+        assert!(roots.len() == 1 && eq.links.stood_for(roots[0]) == nodes, "{roots:?}");
+        let root = roots[0] as usize;
+
+        let (mut v, mut pool) = (eq.values(), Pool::new(1));
+        // The capacitor holds the one at 1e-10 V that stands for the others, which are at 30 V.
+        let mut x = [0.0, 30.0, 30.0, 30.0];
+        x[root] = 1e-10;
+        let (drive, known) = ([0.0; 4], [0.0, 3e-5, -7e-5, 1e-5]);
+        let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+        eq.eval(&x, &drive, mode, &mut v, &mut pool);
+        let step = Some(Step { alpha: 1e3, known: &known, leftover: 1e-3 });
+        for fresh in [false, true] {
+            let own = |u: Unknown| eq.rounding_of(u as usize, &x, &drive, &v, 1e3, known[u as usize].abs(), fresh);
+            let sum: f64 = nodes.iter().map(|&u| own(u)).sum();
+            assert_eq!(eq.rounding(root, &x, &drive, &v, step, fresh).to_bits(), sum.to_bits());
+            for u in nodes.into_iter().filter(|&u| u as usize != root) {
+                assert_eq!(eq.rounding(u as usize, &x, &drive, &v, step, fresh).to_bits(), own(u).to_bits(), "the others have their own");
+            }
+            assert_eq!(eq.rounding(root, &x, &drive, &v, None, fresh), eq.rounding_of(root, &x, &drive, &v, 0.0, 0.0, fresh), "at rest it has its own");
+            let within = |part: f64| {
+                let mut left = [0.0; 4];
+                left[root] = part * sum;
+                eq.within_rounding(&x, &drive, &v, &left, step, fresh)
+            };
+            assert!(within(1.0) && !within(1.0 + 1e-12) && !within(-2.0));
+        }
+    }
+
+    /// The balance as well lets no more pass than that, where nothing else flows.
+    #[test]
+    fn twice_the_rounding_of_an_island_is_no_balance() {
+        let eq = island();
+        let root = (1..4).find(|&u| !eq.links.stood_for(u).is_empty()).unwrap() as usize;
+        let (mut v, mut pool, x) = (eq.values(), Pool::new(1), [0.0, 30.0, 30.0, 30.0]);
+        let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+        eq.eval(&x, &[0.0; 4], mode, &mut v, &mut pool);
+        let known: Vec<f64> = v.charge.iter().map(|q| -1e3 * q).collect();
+        let step = Some(Step { alpha: 1e3, known: &known, leftover: 1e-3 });
+        let sum = eq.rounding(root, &x, &[0.0; 4], &v, step, true);
+        assert!(sum > 100.0 * eq.least_current[root], "{sum:e} A");
+        let balances = |part: f64| {
+            let mut left = [0.0; 4];
+            left[root] = part * sum;
+            eq.balances(&x, &[0.0; 4], &v, &left, step, true, 1e-3, |_| false)
+        };
+        assert!(balances(1.0) && !balances(2.0));
     }
 }

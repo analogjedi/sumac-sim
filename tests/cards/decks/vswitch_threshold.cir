@@ -1,0 +1,10 @@
+A vswitch with a threshold and a hysteresis, as libraries write a sw
+vc c 0 pwl(0 0 10u 3 20u 1 30u 2 40u 0 60u 3)
+v1 a 0 5
+s1 a b c 0 s_st
+r1 b 0 2k
+c1 b 0 1n
+.model s_st vswitch(vt=1.5 vh=0.3 ron=100 roff=1g)
+.options reltol=1e-4
+.tran 20n 60u 0 20n
+.end

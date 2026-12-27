@@ -1,0 +1,7 @@
+An inductor of 1 mH, made of ddt() of a current, in series with 1 kOhm at 1 V
+v1 1 0 pwl(0 0 1n 1)
+r1 1 a 1k
+vm a b 0
+b1 b 0 v=1m*ddt(i(vm))
+.tran 10n 5u
+.end

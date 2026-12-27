@@ -1,0 +1,9 @@
+A phase-locked loop: multiplier, compensator of type 2 and an oscillator of 1 MHz/V, whose reference jumps by 400 kHz
+.param f0=10meg kv=1meg
+br ref 0 v=cos(idt(2*pi*(f0+(time>20u ? 0.4meg : 0))))
+bd pd 0 v=v(ref)*v(vco)
+e1 ctl 0 laplace {v(pd)} = {0.4*(1+s/300k)/((s/300k)*(1+s/12meg))}
+bv vco 0 v=-sin(idt(2*pi*(f0+kv*v(ctl)), 0))
+bm mean 0 v=idt(v(ctl))
+.tran 5n 60u
+.end

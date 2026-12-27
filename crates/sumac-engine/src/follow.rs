@@ -27,7 +27,7 @@
 //! The way is followed, not only its end sought: Newton's method from the old point may
 //! land on any solution, also on one that no capacitance would ever rest at.
 
-use crate::equations::{Equations, Hold, Mode, Values};
+use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::joined::Joined;
 use crate::solver::{finite, Signs, Solver};
 use crate::{Core, Error, Stats};
@@ -557,7 +557,7 @@ impl Follow {
 
     fn evaluate(&mut self, core: &mut Core, h: Held<'_>, slow: Slow, x: &[f64], limiting: Limiting) -> bool {
         let Core { eq, opt, pool, stats, .. } = core;
-        let mode = Mode { time: h.time, charges: true, derivatives: true, sums: true, limiting, hold: h.hold, gmin: opt.gmin };
+        let mode = Mode { time: h.time, charges: true, way: Way::On, derivatives: true, sums: true, limiting, hold: h.hold, gmin: opt.gmin };
         let flags = eq.eval(x, h.drive, mode, &mut self.values, pool);
         stats.evaluations += 1;
         let v = &self.values;

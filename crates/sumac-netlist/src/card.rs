@@ -5,6 +5,7 @@
 //! A statement split into its words and its `name=value` pairs.
 
 use crate::expr::{self, fault, is_blank, skip_blanks, skip_group, Res};
+use crate::text::table_name;
 
 /// `name = value`, or `name = value, value, ...`.
 #[derive(Clone, Debug, PartialEq)]
@@ -22,11 +23,15 @@ pub(crate) struct Card<'d> {
     /// Words without a name, in order. A quoted or braced expression is one word.
     pub words: Vec<&'d str>,
     pub pairs: Vec<Pair<'d>>,
+    /// The name of a file with the points of a waveform, with its quotes. It is among the words,
+    /// or the value of `file=`.
+    pub table: Option<&'d str>,
 }
 
 impl<'d> Card<'d> {
     pub fn new(text: &'d str) -> Res<'d, Self> {
-        let mut card = Card { text, words: Vec::new(), pairs: Vec::new() };
+        let table = table_name(text.as_bytes()).unwrap_or(0..0);
+        let mut card = Card { text, table: text.get(table.clone()).filter(|t| !t.is_empty()), ..Card::default() };
         let b = text.as_bytes();
         let mut at = 0;
         // Set after `name=value,`: a value without a name then belongs to it.
@@ -47,7 +52,8 @@ impl<'d> Card<'d> {
                 break;
             }
             list &= comma;
-            let end = word_end(text, at)?;
+            // A file name may contain anything.
+            let end = if at == table.start && !table.is_empty() { table.end } else { word_end(text, at)? };
             let word = &text[at..end];
             let equals = skip_blanks(text, end);
             if b.get(equals) == Some(&b'=') && b.get(equals + 1) != Some(&b'=') {
@@ -56,7 +62,7 @@ impl<'d> Card<'d> {
                     return fault(&text[at..], format!("expected a name before '='{instead}"));
                 }
                 let from = skip_blanks(text, equals + 1);
-                let to = expr::extent(text, from)?;
+                let to = if from == table.start { table.end } else { expr::extent(text, from)? };
                 if to == from {
                     return fault(word, format!("expected a value after '{word}='"));
                 }

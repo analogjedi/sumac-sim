@@ -8,12 +8,14 @@
 //! the step and the stop time of the transient analysis.
 
 use crate::card::Card;
+use crate::deck::NoTable;
 use crate::elements::Builder;
 use crate::expr::{fault, Res};
-use crate::number::show;
+use crate::number::{number, show};
 use crate::scope::{Formula, Scope};
 use crate::suggest::did_you_mean;
-use sumac_circuit::{Source, Wave};
+use crate::{flicker, random::number_key};
+use sumac_circuit::{Distribution, Noise, Random, Source, Wave, JUMP};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -26,12 +28,16 @@ pub(crate) struct SourceForm<'d> {
     magnitude: Option<Rc<Formula<'d>>>,
     phase: Option<Rc<Formula<'d>>>,
     wave: Option<WaveForm<'d>>,
+    /// Together with the instance and the seed, what random numbers belong to.
+    key: u64,
 }
 
 struct WaveForm<'d> {
     name: &'d str,
     shape: Shape,
     values: Vec<Rc<Formula<'d>>>,
+    /// The points of a piecewise linear waveform, if they come from a file.
+    table: Option<&'d [f64]>,
     /// `td=` and `r=` of a piecewise linear waveform.
     delay: Option<Rc<Formula<'d>>>,
     repeat: Option<Rc<Formula<'d>>>,
@@ -45,6 +51,8 @@ enum Shape {
     Pwl,
     Sffm,
     Am,
+    Noise,
+    Random,
     /// The program that runs the simulation gives the values.
     External,
 }
@@ -58,9 +66,12 @@ const SHAPES: &[(&str, Shape, usize, usize)] = &[
     ("pwl", Shape::Pwl, 2, usize::MAX),
     ("sffm", Shape::Sffm, 2, 8),
     ("am", Shape::Am, 2, 8),
+    // Seven is the most: this one has a message of its own.
+    ("trnoise", Shape::Noise, 1, usize::MAX),
+    ("trrandom", Shape::Random, 2, 5),
     ("external", Shape::External, 0, 0),
 ];
-const UNSUPPORTED: &[&str] = &["trnoise", "trrandom", "pat", "lfsr", "file", "portnum", "z0", "pwr"];
+const UNSUPPORTED: &[&str] = &["pat", "lfsr", "file", "portnum", "z0", "pwr"];
 
 /// Step and stop time of the transient analysis.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,12 +79,17 @@ pub(crate) struct Timing {
     /// `None` if the card gives only the stop time.
     pub step: Option<f64>,
     pub stop: f64,
+    /// The latest stop time of all `.tran` cards: what is made ahead has to last until then.
+    pub longest: f64,
 }
 
 impl<'d> SourceForm<'d> {
     /// Reads everything after the two nodes.
     pub fn read(b: &Builder<'_, 'd>, card: &mut Card<'d>) -> Res<'d, Self> {
-        let mut out = SourceForm::default();
+        let mut out = SourceForm { key: b.key, ..SourceForm::default() };
+        if let Some(table) = card.table {
+            card.pairs.retain(|p| p.name != "file" || !std::ptr::eq(p.value, table));
+        }
         if let Some(p) = card.pairs.iter().find(|p| UNSUPPORTED.contains(&p.name)) {
             return fault(p.name, format!("'{}' is not supported", p.name));
         }
@@ -87,6 +103,7 @@ impl<'d> SourceForm<'d> {
             b.scope.warn(card.text, format!("'{}' has no value: 0 is used", card.words[0]));
         }
         let mut first = true;
+        let mut table = card.table;
         while let Some(word) = words.next() {
             // A value needs no name if it comes first.
             let unnamed = std::mem::take(&mut first);
@@ -108,6 +125,18 @@ impl<'d> SourceForm<'d> {
                 Ok(list)
             };
             if let Some(&(_, shape, least, most)) = SHAPES.iter().find(|s| s.0 == word) {
+                if let Some(name) = table.take_if(|name| shape == Shape::Pwl && (name.as_ptr() > word.as_ptr())) {
+                    if let Some(at) = words.peek().filter(|w| **w == "file").map(|w| w.as_ptr()) {
+                        words.next_if(|w| w.as_ptr() == at);
+                        words.next_if(|w| std::ptr::eq(*w, name));
+                    }
+                    if out.wave.is_some() {
+                        return fault(word, format!("'{}' has two waveforms", card.words[0]));
+                    }
+                    let points = points(b, card.words[0], name)?;
+                    out.wave = Some(WaveForm { name: word, shape, values: Vec::new(), table: Some(points), delay: None, repeat: None });
+                    continue;
+                }
                 let values = values(usize::MAX)?;
                 if out.wave.is_some() {
                     return fault(word, format!("'{}' has two waveforms", card.words[0]));
@@ -120,7 +149,7 @@ impl<'d> SourceForm<'d> {
                     };
                     return fault(word, format!("'{word}' takes {range} values, not {}", values.len()));
                 }
-                out.wave = Some(WaveForm { name: word, shape, values, delay: None, repeat: None });
+                out.wave = Some(WaveForm { name: word, shape, values, table: None, delay: None, repeat: None });
                 continue;
             }
             match word {
@@ -246,21 +275,73 @@ impl<'d> SourceForm<'d> {
         let number = |f: &Rc<Formula<'d>>| scope.eval(f);
         let magnitude = self.magnitude.as_ref().map(number).transpose()?;
         let phase = self.phase.as_ref().map(number).transpose()?;
-        let dc = self.dc.as_ref().map(number).transpose()?;
+        let mut dc = self.dc.as_ref().map(number).transpose()?;
         let mut wave = self.wave.as_ref().map(|w| w.evaluate(scope, timing)).transpose()?;
-        if let Some(Wave::External { initial }) = &mut wave {
-            *initial = dc.unwrap_or(0.0);
+        let key = number_key(number_key(scope.seed, scope.frame().key), self.key);
+        match &mut wave {
+            Some(Wave::External { initial }) => *initial = dc.unwrap_or(0.0),
+            Some(Wave::Noise(n)) => (n.offset, n.key) = (*dc.get_or_insert(0.0), key),
+            Some(Wave::Random(r)) => (r.offset, r.key) = (*dc.get_or_insert(0.0), key),
+            _ => {}
         }
-        let source = Source {
+        let mut source = Source {
             dc,
             // `ac` alone means a magnitude of 1, and so does a phase alone, as in ngspice.
             ac_mag: magnitude.unwrap_or(if self.ac || phase.is_some() { 1.0 } else { 0.0 }),
             ac_phase: phase.unwrap_or(0.0),
             wave,
         };
-        match source.check() {
+        // Only now is it known that the numbers of the noise make sense.
+        let ready = source.check().and_then(|()| match &mut source.wave {
+            Some(Wave::Noise(n)) => {
+                n.prepare(timing.map_or(0.0, |t| t.longest))?;
+                n.flicker = flicker::samples(n.flicker_key(), n.exponent, n.flicker_rms, n.samples()).into();
+                Ok(())
+            }
+            _ => Ok(()),
+        });
+        match ready {
             Ok(()) => Ok(source),
             Err(message) => fault(self.wave.as_ref().map_or(line, |w| w.name), message),
+        }
+    }
+}
+
+/// The points of source `v1` in the file called `name`, a time and a value in turn.
+fn points<'d>(b: &Builder<'_, 'd>, v1: &str, name: &'d str) -> Res<'d, &'d [f64]> {
+    let file = name.trim_matches(['\'', '"']);
+    let index = b.scope.index;
+    let points = match index.table(name) {
+        Some(Ok(points)) => points,
+        Some(Err(NoTable::Unread(why))) => return fault(name, format!("'{v1}': {why}")),
+        Some(Err(NoTable::Word(word))) => {
+            let word = index.text(*word);
+            return match number(word) {
+                Some(_) => fault(word, format!("'{word}': a time with a plus sign counts from the one before in LTspice and from 0 elsewhere: leave the sign out")),
+                None => fault(word, format!("'{word}' is not a number")),
+            };
+        }
+        Some(Err(NoTable::Line(line, count))) => {
+            let message = format!("'{v1}': {count} numbers in one line; 'pwl' needs a time and a value in each, with a point in 1.5, not a comma");
+            return fault(index.text(*line), message);
+        }
+        Some(Err(NoTable::NotText)) => return fault(name, format!("'{v1}': {file} is not a text file")),
+        None => return fault(name, format!("'{v1}': {file} was not read")),
+    };
+    let numbers = &points.numbers;
+    match numbers.len() {
+        0 => fault(name, format!("'{v1}': {file} holds no points")),
+        n if n % 2 == 1 => fault(name, format!("'{v1}': {file} holds {n} numbers; 'pwl' needs pairs of a time and a value")),
+        _ => {
+            if let Some(k) = (2..numbers.len()).step_by(2).find(|&k| numbers[k] < numbers[k - 2]) {
+                let word = |k| index.word(points, k);
+                return fault(word(k), format!("'{v1}': the time {} stands after {}, but the times of 'pwl' must not go back", word(k), word(k - 2)));
+            }
+            if let Some(n) = points.columns {
+                let message = format!("{file} has {n} numbers in every line: they are read as {} points, each a time and a value, not as columns", n / 2);
+                b.scope.warn(name, message);
+            }
+            Ok(numbers)
         }
     }
 }
@@ -278,7 +359,7 @@ impl<'d> WaveForm<'d> {
                     self.name,
                     format!("this '{}' leaves out times that follow from the .tran card, and there is none: 1 ns and 1 s are used", self.name),
                 );
-                Timing { step: Some(1e-9), stop: 1.0 }
+                Timing { step: Some(1e-9), stop: 1.0, longest: 1.0 }
             })
         };
         // Set when something follows from a step that the card does not give.
@@ -336,7 +417,7 @@ impl<'d> WaveForm<'d> {
                     fall_tau: nonzero(5).unwrap_or_else(step),
                 }
             }
-            Shape::Pwl => self.piecewise(scope, &v)?,
+            Shape::Pwl => self.piecewise(scope, self.table.unwrap_or(&v))?,
             Shape::Sffm => Wave::Sffm {
                 offset: v[0],
                 amplitude: v[1],
@@ -357,6 +438,35 @@ impl<'d> WaveForm<'d> {
                 phase_m: or(6, 0.0),
                 phase_c: or(7, 0.0),
             },
+            Shape::Noise => {
+                if v.len() > 7 {
+                    let message = format!(
+                        "'trnoise' takes up to 7 numbers (rms, step, exponent and rms of the 1/f part, height, capture time \
+                         and emission time of the steps), and this one has {}",
+                        v.len()
+                    );
+                    return fault(self.name, message);
+                }
+                Wave::Noise(Box::new(Noise::new([0, 1, 2, 3, 4, 5, 6].map(|k| or(k, 0.0)), 0.0, 0)))
+            }
+            Shape::Random => {
+                let law = match v[0] {
+                    1.0 => Distribution::Uniform,
+                    2.0 => Distribution::Normal,
+                    3.0 => Distribution::Exponential,
+                    4.0 => Distribution::Poisson,
+                    other => {
+                        let message = format!(
+                            "'trrandom' needs a type from 1 to 4 (uniform, normal, exponential, Poisson), and this one has {}",
+                            show(other)
+                        );
+                        return fault(self.name, message);
+                    }
+                };
+                let (step, share) = (v[1], JUMP * v[1]);
+                let edge = timing.and_then(|t| t.step).map_or(share, |s| s.min(share));
+                Wave::Random(Random { offset: 0.0, key: 0, law, step, delay: or(2, 0.0), a: or(3, 1.0), b: or(4, 0.0), edge })
+            }
             // The DC value of the source is not known here.
             Shape::External => Wave::External { initial: 0.0 },
         };
@@ -401,7 +511,7 @@ impl<'d> WaveForm<'d> {
             let after = points[k..].iter().take_while(|p| p.0 == at).count();
             points.drain(k..k + after - 1);
             let gap = points.get(k + 1).map(|n| n.0 - at).or_else(|| Some(at - points.get(k.checked_sub(2)?)?.0));
-            let edge = 1e-3 * gap.unwrap_or(0.0);
+            let edge = JUMP * gap.unwrap_or(0.0);
             if !(at + edge > at) {
                 // Times that run backwards, or nothing but one time: that is refused.
                 return;

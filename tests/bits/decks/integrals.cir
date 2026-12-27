@@ -1,0 +1,32 @@
+Integrals, derivatives and transfer functions, in sources of each kind, in a subcircuit and in a loop
+.param tau=80n w0=9meg z=0.3 half=0.5
+V1 in 0 dc 0.7 ac 1 sin(0.7 0.6 1.3meg)
+V2 step 0 dc 0.2 pwl(0 0.2 0.4u 0.2 0.41u 1.1 1.3u 1.1 1.35u -0.3)
+R1 in a 1k
+C1 a 0 120p
+D1 a 0 d1
+.model d1 d(is=1e-14 cjo=2p tt=1n)
+.subckt mix p out k=1
+B1 out 0 v = k*idt(3meg*v(p), {k*half}) + 20n*ddt(v(p))*(1 + tanh(v(p))) - sdt(1meg*v(p)*v(out))
+G1 0 q laplace {v(p) - 0.2*i(Vq)} = {k*(1 + s*30n)/(1 + s*tau)}
+Rq q r 400
+Vq r 0 0
+.ends
+X1 a m1 mix
+X2 step m2 mix k=-0.6 m=3
+B2 vco 0 v = sin(idt(2*pi*(4meg + 1meg*v(l2))))
+B3 0 c i = 1u*ddt(ddt(1n*v(vco))) + 1m*idt(1meg*v(a))
+R3 c 0 700
+C3 c 0 20p
+E1 l1 0 laplace {v(a)} = {1/(1 + s*tau)}
+E2 l2 0 step 0 laplace=1/(1 + 2*z*s/w0 + (s/w0)^2)
+E4 l4 0 laplace {v(step) + v(a)*v(l1)} = {(1 + (s/w0)^2)/((1 + 0.7654*s/w0 + (s/w0)^2)*(1 + 1.8478*s/w0 + (s/w0)^2))}
+E5 l5 0 laplace {v(step) - v(l5)} = {2meg*(1 + s*100n)/(s*(1 + s*5n))}
+R4 l4 n4 50
+C4 n4 0 1n
+.op
+.dc V1 -0.5 1 0.1
+.ac dec 5 10k 100meg
+.noise v(l4) V1 dec 3 10k 100meg
+.tran 5n 3u
+.end

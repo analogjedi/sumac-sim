@@ -447,7 +447,7 @@ mod tests {
         let noise = |level: f64, grip: f64| {
             let x = [0.0, 0.9, 1.8, 0.0, level, grip];
             let mut found = Vec::new();
-            b.noise(&EvalCx { x: &x, time: 0.0, charges: false, derivatives: true, limiting: Limiting::Off, gmin: 0.0 }, 0, &mut found);
+            b.noise(&EvalCx { x: &x, from: &[], time: 0.0, charges: false, derivatives: true, limiting: Limiting::Off, gmin: 0.0 }, 0, &mut found);
             assert!(found.iter().all(|n| n.from == 0 && n.flicker == 0.0));
             [found[0].white, found[1].white]
         };

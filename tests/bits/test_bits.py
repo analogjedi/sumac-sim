@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -172,6 +173,14 @@ class Symbols(unittest.TestCase):
                 self.assertEqual(len(failed), 0 if good else 3, said)
                 self.assertNotIn("getenv", " ".join(failed))
 
+    def test_a_fused_multiply_add_of_the_system(self):
+        # Not every program for macOS or Linux can be made here, so without one: a table of symbols is enough.
+        for symbol in ("fma", "_fma", "fma@GLIBC_2.2.5"):
+            with mock.patch.object(bits, "symbols", lambda path: [("_malloc", "", True), (symbol, "", True)]):
+                wrong, said = bits.judge_symbols(Path("some"))
+            self.assertEqual(wrong, "calls the mathematics of the system")
+            self.assertIn(f"FAIL some: DOES NOT GIVE THE SAME BITS EVERYWHERE: {symbol}", said)
+
     def test_a_program_that_cannot_be_read(self):
         # What nobody has looked at does not pass, but on Windows, for which there is no reader.
         with tempfile.TemporaryDirectory() as folder:
@@ -200,10 +209,10 @@ class Coverage(unittest.TestCase):
         lack = [w for w in wanted if not re.search(pattern.format(re.escape(w)), text or self.decks, re.M)]
         self.assertEqual(lack, [], f"no deck in tests/bits/decks has these {what}: add them to one")
 
-    def cards(self, kinds, bsim4=False):
-        """The model cards of some kinds, one in each line."""
+    def cards(self, kinds, level=None):
+        """The model cards of some kinds, one in each line, for transistors those that name this level."""
         found = re.findall(rf"^\.model \w+ (?:{kinds})\b(.*)", self.decks.replace("\n+", " "), re.M)
-        return "\n".join(card for card in found if ("level=54" in card) == bsim4)
+        return "\n".join(card for card in found if not level or re.search(rf"\blevel={level}\b", card))
 
     def test_functions(self):
         table = self.source("crates/sumac-netlist/src/functions.rs", "FUNCTIONS:", "    ]\n")
@@ -221,8 +230,22 @@ class Coverage(unittest.TestCase):
         self.missing("analyses", ["tran", "ac", "dc", "noise"], r"^\.meas {} ", cards)
         self.missing("cards", [".print", ".four", ".step", ".meas"], r"^{} ", self.decks)
 
+    def test_analyses(self):
+        table = self.source("crates/sumac-netlist/src/analysis.rs", "pub(crate) fn is_analysis", "\n}\n")
+        # .disto is a word that a .print card may begin with, but no analysis here.
+        self.missing("analyses", [n for n in re.findall(r'"(\w+)"', table) if n != "disto"], r"^\.{}\b")
+        self.missing("kinds of input and output of .pz", ["vol pz", "cur pz"], r"^\.pz .* {}")
+        self.missing("forms of .sens", ["ac dec", "\n"], r"^\.sens [iv]\([\w, ]+\) ?{}")
+
     def test_operators(self):
         self.missing("operators", ["+", "-", "*", "/", "%", "^", "**", "<", "<=", ">", ">=", "==", "!=", "&&", "||", "!", "?"], "{}")
+        self.missing("operators of PSpice", ["&", "|"], r"\w ?{} ?[\w~(]")
+        self.missing("operators of PSpice", ["~v", "~("], "{}")
+
+    def test_names_that_nobody_defines(self):
+        table = self.source("crates/sumac-netlist/src/scope.rs", "// `temp`, `vt` and `gmin` are PSpice's.", '"time" =>')
+        # In braces, in quotes or behind an equals sign, as a word of its own.
+        self.missing("names", re.findall(r'"(\w+)"', table), r"[{{'=][^}}\n]*\b{}\b")
 
     def test_elements(self):
         table = self.source("crates/sumac-netlist/src/elements.rs", "let form = match letter {", "            _ =>")
@@ -267,24 +290,30 @@ class Coverage(unittest.TestCase):
 
     def test_parameters_of_models(self):
         # A card of another model does not help: many names are common to several.
-        for model, path, table, kinds in (
+        # Limits compute nothing.
+        limits = r"\w+_max|[lw](?:min|max)"
+        for model, path, table, *kinds in (
             ("diode", "diode", "NAMES", "d"),
             ("bipolar transistor", "bjt", "NAMES", "npn|pnp"),
-            ("BSIM3", "bsim3", "NAMES", "nmos|pmos"),
+            ("BSIM3", "bsim3", "NAMES", "nmos|pmos", "(?:8|49)"),
             ("resistor", "linear", "RESISTOR", "r"),
             ("capacitor", "linear", "CAPACITOR", "c"),
             ("switch", "switch", "BY_VOLTAGE", "sw"),
             ("switch by current", "switch", "BY_CURRENT", "csw"),
+            ("smooth switch", "switch", "SMOOTH_BY_VOLTAGE", "vswitch"),
+            ("smooth switch by current", "switch", "SMOOTH_BY_CURRENT", "iswitch"),
         ):
             entry = self.source(f"crates/sumac-models/src/{path}.rs", f"{table}: Names", "\n};\n")
             names = re.findall(r'"(\w+)"', entry.partition("known: &[")[2].partition("],")[0])
-            limits = r"\w+_max|[lw](?:min|max)"
-            self.missing(f"parameters of the {model}", [n for n in names if not re.fullmatch(limits, n)], r"\b{} ?=", self.cards(kinds))
+            self.missing(f"parameters of the {model}", [n for n in names if not re.fullmatch(limits, n)], r"\b{} ?=", self.cards(*kinds))
+        table = self.source("crates/sumac-models/src/mos_parts.rs", "LEVEL1:")
+        names = [n for n in re.findall(r'"(\w+)"', table) if n != "level" and not re.fullmatch(limits, n)]
+        self.missing("parameters of level 1", names, r"\b{}=", self.cards("nmos|pmos", "1"))
         card = (REPO / "crates/sumac-bsim4/src/card.rs").read_text()
         for table in ("PLAIN_DEFAULTS", "BINNED_DEFAULTS"):
             start = card.index(table + " {")
             text = re.sub(r"//.*", "", card[start:card.index("\n    }\n", start)])
-            self.missing("parameters of BSIM4", re.findall(r"(\w+) = ", text), r"\b{}=", self.cards("nmos|pmos", bsim4=True))
+            self.missing("parameters of BSIM4", re.findall(r"(\w+) = ", text), r"\b{}=", self.cards("nmos|pmos", "54"))
 
 
 class Constants(unittest.TestCase):

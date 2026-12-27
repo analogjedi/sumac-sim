@@ -1,0 +1,27 @@
+a half bridge of two packages with 0.6 milliohm at the source, asked for with a tight tolerance, with uic
+.subckt part 2 1 3
+ca 12 8 2.217e-09
+cin 6 8 5.507e-10
+dbody 7 5 body
+ldrain 2 5 3.486e-10
+lsource 3 7 1.018e-09
+rldrain 2 5 10
+rlsource 3 7 10
+rlgate 1 9 30
+rgate 9 20 4.303
+rsource 8 7 0.0006165
+rlin 20 6 0.1
+rx 6 21 1k
+.model body d(is=7e-12 rs=2.5m n=1.04 cjo=1.585e-09 tt=30n m=0.55)
+.ends
+vd dd 0 57.46
+x1 dd gh sw part
+x2 sw gl 0 part
+vl gli 0 pulse(0 10 20n 5n 5n 1u 2u)
+rl gli gl 1.166
+rh gh sw 5
+l1 sw out 10u ic=3.91
+c1 out 0 20u ic=20.89
+.options reltol=1e-6
+.tran 2n 0.1u uic
+.end

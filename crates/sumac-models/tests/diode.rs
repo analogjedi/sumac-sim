@@ -269,7 +269,7 @@ fn a_junction_limited_by_less_than_a_microvolt_says_so() {
     let sys = system("\n.model x d is=1e-9 n=1e-5\nd1 a 0 x\n.control\n", 27.0);
     let b = &sys.batches[0];
     let at = |v: f64, limiting: Limiting, state: &[f64]| {
-        let cx = EvalCx { x: &[0.0, v], time: 0.0, charges: true, derivatives: true, limiting, gmin: 0.0 };
+        let cx = EvalCx { x: &[0.0, v], from: &[], time: 0.0, charges: true, derivatives: true, limiting, gmin: 0.0 };
         eval_all(&**b, &cx, state, 1)
     };
     let volts = 1e-5 * 0.025865;

@@ -201,7 +201,8 @@ impl Design {
     /// What a run of the netlist gets from this design.
     fn variant(&self, temp: Option<f64>, timing: Option<(f64, f64)>) -> Variant {
         let (params, changes, saves) = (self.params.clone(), self.changes.list.clone(), self.saves.clone());
-        Variant { temp, params, seed: self.seed, changes, saves, timing }
+        let gmin = self.options.iter().find(|o| o.0 == "gmin").map(|o| o.1);
+        Variant { temp, params, seed: self.seed, gmin, changes, saves, timing }
     }
 
     /// What the netlist is to be run over, without what this design has a value for.
@@ -283,13 +284,22 @@ pub(crate) fn has_room() {
     ROOM.set(true);
 }
 
-/// Run a part of the netlist reader on a thread of its own, unless this one has room for it. A
+/// Do `work` on a thread with a stack that every netlist fits on, unless this thread is one. A
 /// stack overflow on a caller's small thread would end the whole process.
-fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Error> {
+///
+/// Reading a netlist does this by itself, and working one out does it again. A program that does more
+/// than that puts all of it in here: then the analysis stays on the core that has read the netlist.
+/// Going back to a thread that waited can mean a core that is asleep, which took 3 to 7 ms on a PC,
+/// as long as the run of a small circuit.
+pub fn with_room<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Error> {
     if ROOM.get() {
         return Ok(work());
     }
     std::thread::scope(|scope| {
+        let work = || {
+            has_room();
+            work()
+        };
         let thread = std::thread::Builder::new().stack_size(STACK).spawn_scoped(scope, work);
         let thread = thread.map_err(|e| Error::io("cannot start a thread to read the netlist", e))?;
         Ok(thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
@@ -419,4 +429,18 @@ fn check(c: &Circuit) -> Result<(), Error> {
 /// Position of a device that a user named.
 pub(crate) fn device(c: &Circuit, name: &str) -> Result<DeviceId, Error> {
     c.find_device(&name.to_ascii_lowercase()).ok_or_else(|| Error::argument(format!("there is no device '{name}'")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_room;
+    use std::thread::current;
+
+    #[test]
+    fn a_thread_that_has_room_is_not_left() {
+        let here = current().id();
+        let (outer, inner) = with_room(|| (current().id(), with_room(|| current().id()).unwrap())).unwrap();
+        assert!(outer != here && inner == outer);
+        assert!(with_room(|| current().id()).unwrap() != here, "the caller has no more room than before");
+    }
 }

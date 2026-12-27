@@ -6,7 +6,7 @@ command line sit on top. There is no graphical interface in this repository.
 
 Priorities, in order: correct, robust, fast. A result that is silently wrong is the
 worst outcome, so anything not supported is an error that names the culprit. (Unknown
-`.options` and cards such as `.sens`, which ask for more, are skipped with a warning.)
+`.options` and cards such as `.disto`, which ask for more, are skipped with a warning.)
 
 ## From netlist to waveforms
 
@@ -18,15 +18,15 @@ worst outcome, so anything not supported is an error that names the culprit. (Un
 
 | Crate | Role |
 |---|---|
-| `sumac-num` | SIMD lanes, automatic derivatives, complex numbers, own `exp` and `ln` |
+| `sumac-num` | SIMD lanes, automatic derivatives, complex numbers, own `exp` and `ln`, eigenvalues of dense matrices |
 | `sumac-sparse` | Sparse LU factorization, real and complex |
 | `sumac-expr` | Expressions with exact partial derivatives |
 | `sumac-circuit` | `Circuit`: flat, evaluated, in SI units. The meeting point of all front ends |
 | `sumac-netlist` | SPICE text and process design kits to `Circuit` |
 | `sumac-device` | The device interface, `Circuit` to `System`, and checks every model must pass |
-| `sumac-models` | Built-in elements and semiconductor models, among the MOSFETs only BSIM3 v3.2, under its own notice |
+| `sumac-models` | Built-in elements and semiconductor models, among the MOSFETs SPICE's levels 1 to 3 (`mos1.rs`, `mos2.rs` and `mos3.rs`, in the transistor of `mosfet.rs`, with `meyer.rs` and `mos_parts.rs`), the power MOSFET (`vdmos.rs`) and, under its own notice, BSIM3 v3.2 |
 | `sumac-bsim4` | The BSIM4 v4.5 and v4.6 MOSFET models, under its own notice |
-| `sumac-engine` | Operating point, DC sweep, AC, noise, transient |
+| `sumac-engine` | Operating point, DC sweep, AC, noise, transient, transfer functions, sensitivities, poles and zeros |
 | `sumac-post` | What is made of results: expressions, measurements, tables, spectra. It knows nothing of circuits |
 | `sumac-script` | The language of the `.control` block. It knows nothing of circuits either |
 | `sumac-cosim` | Keeps external digital simulators in step with the engine |
@@ -38,7 +38,8 @@ worst outcome, so anything not supported is an error that names the culprit. (Un
 judge of both accuracy and speed.
 
 `tests/kit` compares every device of the SkyWater 130 kit with ngspice; its
-`kit.md` has the results.
+`kit.md` has the results. It does the same with GF180MCU (`gf180.md`) and, on cards of our own
+in `classic.lib`, with the MOSFET levels of SPICE (`classic.md`).
 
 ## A netlist that asks for many runs
 
@@ -91,6 +92,19 @@ use `cond` or `select`.
 
 If a device was evaluated at limited voltages, it returns the tangent at that point,
 extended to the voltages requested. Newton's method then needs no special cases.
+
+An unknown need not be a voltage. The temperature of a transistor that heats itself is an
+ordinary node, whose value is the rise in kelvins and whose currents are watts, so that
+resistors, capacitors and sources on it need no code of their own. Three things in the model
+know better (`RISE` in `compact.rs`): the mark takes the rise and the heat out of the sign
+that turns an npn into a pnp; the rise has a bend length of its own in kelvins (`bend_at`),
+about 7 K at room temperature, because a millivolt says nothing about a temperature; and it
+is held inside the range of the model in every evaluation, which the device reports as
+limited. No point counts at which that is so. The equations are those of the cold transistor,
+run with numbers that carry their slope in temperature (`Tracked`), so there is no second set
+of them to keep in step. If an analysis fails, and only then, the engine asks each device
+whether it is held at such an end (`held`), and says what most attempts at a solution ended
+with.
 
 Memory that must survive between time points, such as the position of a switch with
 hysteresis, lives in arrays owned by the engine. It advances only when a step is
@@ -159,7 +173,8 @@ What follows from rule 3:
 - **One test decides about every point**, whatever way led there: a look ahead with the
   derivatives of the step before, Newton's method, the damped search or the crossing of a
   jump. It is `accepts` in `tran/point.rs`. The correction that Newton's method still asks for
-  at the point is at most a tenth of the tolerance of every unknown and 1e-4 of its value. It
+  at the point is at most a tenth of the tolerance of every unknown and 1e-4 of its value, but
+  for a current that [rounding alone](#rounding-beside-milliohms) keeps from being told better. It
   is at most an eighth of the *bend length* of every device it reaches: the voltage over which
   the derivatives of that device change by a factor of e, which the device declares. Something
   speaks for the derivatives behind it: they were taken at the point, or within a 25th of a
@@ -226,8 +241,8 @@ What follows from rule 3:
 - **No step passes over the wave of a source.** Between two rows a `sin`, `exp`, `sffm` or `am`
   source stays within a part of its size of the straight line between its values there: 10 %,
   2.4 % and 0.52 % at `reltol` 1e-2, 1e-3 and 1e-4. Its size is what the netlist gives, for a
-  sine that grows that at the end of the step. `pulse` and `pwl` are straight between their
-  corners, where steps end. An expression that contains the time is bounded over the coming
+  sine that grows that at the end of the step. `pulse`, `pwl`, `trnoise` and `trrandom` are straight
+  between their corners, where steps end. An expression that contains the time is bounded over the coming
   step by interval arithmetic. What the circuit itself makes right after a corner cannot be
   bounded like that. If one of the next three steps turns out to need a sixteenth of the first
   one's length, the first may have passed over something: that is counted
@@ -340,11 +355,11 @@ Not promised:
   step of the deck bounds it.
 - A current that breaks or turns round within a step because of what conducts and not of what
   is stored, as the supply of a transistor without capacitances: nothing says what the line misses
-  there. In 36 bridges of diodes between a sine and a constant current the charge from the sine was
-  up to 2.5 % too small at `reltol` 1e-3 and up to 1.0 % at 1e-4, in half of them by more than 1.6 %
-  and 0.34 %, with junction capacitances as without. A largest step of a thousandth of the period
-  brings it to 0.2 %. Where the rest of the circuit asks for short steps, less is missed: a mains
-  rectifier with 0.1 ohm in the line and a choke of 0.5 H was within 0.1 %.
+  there. In 540 bridges of diodes between a sine and a constant current the charge from the sine was
+  up to 4.1 % too small at `reltol` 1e-3 and up to 1.8 % at 1e-4, in half of them by more than 1.7 %
+  and 0.4 %. What one bridge misses depends on where the steps happen to end. A largest step of a
+  thousandth of the period brings it to 0.2 %. Where the rest of the circuit asks for short steps,
+  less is missed: a mains rectifier with 0.1 ohm in the line and a choke of 0.5 H was within 0.1 %.
   A pulse of such a current that is shorter than the steps around it is worse: where the edges of a
   clock lift a node 51 mV over the threshold of a transistor, for a hundredth of the period, the
   charge from its supply is up to 110 % too large at 1e-3, 27 % at 1e-4 and 3.2 % at 1e-5, and
@@ -595,6 +610,31 @@ go on where the operating point ends.
   could not return, and is an error in every analysis.
 - Voltage sources in parallel, a ring of voltage sources alone and current sources in series
   are refused, with the names of the sources.
+- **An integral over time**, `idt()` in an expression or a transfer function with a pole at 0 Hz,
+  is a node with a capacitor and a source of current (`behavior.rs` and `laplace.rs` of the
+  reader), and so an island. No law decides about it: the reader names it in
+  `Circuit::integrals`, and a DC solution first holds it at 0 V. `.ic` holds other nodes through
+  1e10 S, which would leave 0.6 V where the phase of a 1 GHz oscillator flows in, so the equation
+  of a held integral is replaced by the one that says its value. Then `op/integrals.rs` lets go
+  of the integrals that depend on themselves, one strongly connected group of the DC equations
+  after the other: they move by backward Euler steps of growing length while everything else
+  follows at once, so of several places of rest it is one to which time leads, as a rule the
+  nearest, though a long step may end at one where the circuit does not stay. The last step is
+  Newton's method on the DC equations alone. A place that only rounding or `gmin` makes is none.
+  A group without a place of rest stays held, as does each integral with a given start
+  (`Circuit::given_integrals`), and an operating point warns if something flows into one of such
+  a group. A transient analysis without `uic` starts from the same solution, in which one that
+  `.ic` names (`Circuit::started_integrals`) is a number like those with a given start. If
+  nothing decides about some node while the integrals are held, a charge pump feeds it, as a
+  rule: then the integrals of the loop are let go at once, and the equations say where they are.
+  If those have a start of their own, the pump may agree with it. The node is then where the
+  integrals stay with the pump: the slopes are those of a very short step in time, their values
+  the starts. Rounding hides a node that is left open, so every solution with integrals is asked
+  for one. A node of `.ic` that no longer follows it when a loop is let go keeps the loop from its
+  rest.
+  A switch is part of such a loop with all its nodes, because a hard one has no slope towards its
+  control. In a transient analysis the least tolerance of such a node is `vntol` times the length
+  of the run, if that is less than a second.
 - `.ic` at a node of an island takes the place of its law, and the charge that follows from
   it is conserved from then on. `.nodeset` decides nothing. `rshunt` gives every node a path
   to ground. With `uic` there is no operating point.
@@ -654,7 +694,7 @@ one with a steady state stays there, and in one without the charge of each law g
 sources feed it, from the first moment on. `rise.py` compares random circuits with
 transistors, junctions, switches and nonlinear charges with the end of a slow rise.
 
-`tests/power` holds forty converters, rectifiers and charge pumps as designers draw them. What counts there is the mean
+`tests/power` holds 50 converters, rectifiers and charge pumps as designers draw them. What counts there is the mean
 over the last whole periods: it adds up the errors of thousands of steps, and shows a run that is smooth and wrong.
 
 ## Transient analysis
@@ -738,16 +778,69 @@ of 1 nF or more between two nodes that no resistor ties firmly to ground (`joine
 No tolerance has a part in this. Other circuits take none of these ways, and their results stay the same to
 the last bit.
 
+Some capacitances are the derivative of no charge: the first MOSFET models of SPICE give the gate three
+capacitances (Meyer's), each a function of several voltages, and what flows into them from one point to another
+depends on the way. The equations of the engine have only charges that are functions of the unknowns. So
+such a device **counts along the way** (`DeviceBatch::counts_along`): beside the unknowns it is given those of a
+*place*, and it returns what every one of its branches takes up on the straight line from the place to the
+unknowns, with the exact slopes of that. For a capacitance `C` it is Simpson's
+rule, `(C(place) + 4 C(middle) + C(here))/6` times the change of its voltage; for a true charge the difference of
+its two values. Where the capacitance has a corner on the way, as where a transistor turns off, the rule goes over
+eight pieces (`meyer::taken`): the first step after an edge often goes over all of that, and no tolerance made it
+shorter. The place is
+
+| Analysis | Place | Why |
+|---|---|---|
+| `.tran` | the last accepted point; at first the operating point, or the point that `uic` gives | the sum over the steps is the integral along the way of the simulation |
+| `.op`, `.dc`, and what direct current leaves open | all unknowns at 0 V | an answer that depends on the point alone |
+| `.ac`, `.noise`, and the question what grows | the point itself | the slopes are the capacitances of that point, and there is no charge |
+
+Charges are counted from the last point then, as above. The engine adds up what flowed at every accepted point,
+so that the step control, the corrections and the drawn steps see a charge like any other, and a refused step
+leaves nothing behind. The place moves when a point is accepted and nowhere else. If no
+[drawing](#drawn-steps) of a step is found, its solution stands as it was before, and with it the charges of
+these devices: those of the last place that was tried would move the next step's start. What leaves one end of a
+branch enters the other: charge is moved, never made. Never use the memory of a device for this: the engine
+takes a change of that for a switch that flips.
+
 With Gear's formula and TR-BDF2 the rates of the charges are looked at for ringing after the
 step. If four in a row show it, they are replaced by the slopes of the parabola through the
 last three charges.
 
 Unknowns inside devices are eliminated before the matrix is factored, exactly.
 
+A step solves its linear equations about seven times. With a handful of devices the work is not in the
+numbers but in getting to them, so circuits of up to 128 matrix entries in devices, and matrices of up to 64
+rows without larger fronts, have the places of these numbers in plain lists (`few.rs`, `plan/short.rs`). The
+operations and their order are those of the kernels for large circuits, and tests hold both to the same bits.
+
 Steps end at corners of source waveforms. Expressions that contain the time are bounded
 over the coming step by interval arithmetic, so that no pulse passes unseen between two
 points. The first step after a corner is an L-stable Runge-Kutta step of two stages with
 an error estimate; then trapezoidal or second-order Gear integration takes over.
+
+When the host starts or ends a ramp on an external source, both stages of the first step
+could land after a fast load has settled. Then they agree at the end of the step, while the line
+from the previous point misses the bend. So the first step at such a corner, and any longer
+one that is tried for the current of a source, is at most as long as the source takes to leave
+its old course by one tolerance of its swing. If the slope changes by `D`, that is
+`(reltol * swing + vntol) / |D|` for a voltage source, and with `abstol` for a current source.
+Where a new command cuts a ramp short or follows it without a pause, `D` is the difference of the
+two slopes and the larger swing counts. So a controller that follows a smooth curve pays little.
+A swing within the absolute tolerance sets no limit. The shortest limit on a bus applies once, and
+no step is shorter than any first step may be. Then ordinary error control sets the pace, which
+is 2.5 times as long a step each time at most: a ramp costs some 7 more steps at each
+end at a `reltol` of 1e-3 and 10 at 1e-5, also where the load is slow and would not have needed them.
+
+This limit applies to externally driven sources. A source with a waveform in the netlist can
+still need a shorter step near a corner. In the test of 20 ohms and 2 fF behind
+a 1.8 V ramp of 500 ps, at `reltol=1e-5`, a single step over the ramp ended
+within 1 nV, but the line between its ends missed the rise by 143 microvolts, 8 tolerances.
+The external ramp and a `pwl` with the next proposal limited to 5 fs past each
+corner agree to within 1 microvolt on both grids (`tests/attack.rs` in
+`sumac-engine`). This is a test of one circuit. It gives no bound for all loads: where a diode
+without capacitance takes over in the middle of a ramp there is no corner, and what
+`sumac_sim_interpolate` says there has been up to 6 tolerances off.
 
 The current of a source may settle within femtoseconds after a corner. Then the error of a first
 step falls the longer it is, and rises as it is shortened, until it follows what settles. So if a
@@ -760,6 +853,31 @@ that the netlist names.
 default and of third order; `gear` stands for backward differences of second order, which do
 not ring and are less accurate; `trbdf2` takes two stages in every step, does not ring and is
 of second order as well.
+
+### Rounding beside milliohms
+
+One last digit of 30 V is 1.8e-12 A in 2 milliohm, more than `abstol`. Newton's correction of the
+current of a package inductance next to it stays at some 1e-12 A, whatever is done, where a tenth of
+`abstol` is asked for. Every such point was refused, the step cut, and the run went on in steps of
+picoseconds. Two floors, each the rounding of the very equation that it is for, end that:
+
+- **The node that stands for a part on resistors** (see [above](#transient-analysis)) has the sum of
+  the equations of all nodes of the part in a time step. What rounding leaves at each of them is
+  found there. So its rounding is the sum of theirs: 16 epsilon times the gross terms of those rows,
+  and no more (`Equations::rounding`).
+- **A correction that rounding has made** may be larger than a tenth of the tolerance
+  (`Stepper::rounding_made`). The derivatives have to be those of this very point, two corrections
+  in a row have to have failed to halve, and what is left over at every node has to be within the
+  rounding of its own row. Even so only the current of a branch may be off, and by no more than the
+  rounding of the sum of the currents at one of its two ends. That sum is the equation that says how
+  large it is. A voltage gets nothing: behind a gigohm the same rounding is volts, and without this
+  limit voltages 17 tolerances off passed in circuits made to try it.
+
+All other tests of a point stay as they are. In a gate charge test and a half bridge of such
+transistors one point in 20 to 25 passes like this. The largest current that was off was off by
+8.4e-12 A, 4.7 last digits of 30 V in 2 milliohm; the leftovers reached 0.99 of the rounding of
+their rows. Neither floor does without the other: with the first alone a run at `reltol` 1e-3 took
+more points than with none, 12,619 for 7,555.
 
 ### What grows
 
@@ -857,9 +975,19 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
   capacitances that the movement was found with have to hold there.
 - It costs four solutions with the matrix of the step and no evaluation. The matrix is
   factored anew for every length of step.
-- Once a state is drawn, the way to it needs values only, as long as no device is more than an
-  eighth of its bend length from where the derivatives were taken. How large the correction is does
-  not matter: the test that a point has to pass is the same.
+- Once a state is drawn, the way to it is tried with values only, as long as no device is more than
+  half of its bend length from where the derivatives were taken. How large the correction is does
+  not matter, nor how far the derivatives are sure to hold: the test that a point has to pass is the
+  same, and there they count only if they have just foretold a correction to within a fifth. But
+  that test asks whether the point solves the equations of the drawing, and not whether the drawing
+  is right, which was made with the same derivatives. So a first step after a corner, and one whose
+  drawing moves the state by more than four tolerances over `trtol`, take new ones beyond an eighth.
+  The half is measured and not derived. Of 180 voltage doublers at a `reltol` of 1e-3, 5 have a
+  current between the edges that is off by more than it may be. With an eighth everywhere it is 18,
+  with a half everywhere 26, and with the two exceptions and a whole bend length 28.
+  With VBIC transistors as the diodes, with and without a thermal node, it is 4, and 5 with an
+  eighth. In 700 random circuits of VBIC transistors, 451 of them with self-heating, the rms
+  errors with a half and with an eighth are the same within 1 % in the mean.
 - The movement is an estimate of the error. Its size counts, for the voltages and, with a smaller
   weight, for the currents of sources. The scale of such a current is the largest it has had, but
   not in a jump or at the start, where it is as large as the moment is short; or, if that is more,
@@ -873,6 +1001,9 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
   are as rough as the last two steps were short. A step in which the current of a source breaks,
   as where a clamp begins to conduct, is recognised by the rule and the drawing disagreeing about
   the charge, and the moment is searched for.
+- Which of these terms was the largest is counted for every step, and so is what set the length of the
+  step (`error_term` and `set_by` of `Stats`, which `--stats` writes; the manual says what they
+  mean). Whoever adds a term or a limit gives it a name there, or the count puts it down to another.
 - A first step of two stages is drawn in the same way. Its currents are judged, too, which the
   voltages do not do: a clamp holds them.
 - A mode that grows is followed up to 0.6 of its time constants in a step at a `reltol` of 1e-3,
@@ -913,6 +1044,17 @@ converter has 21 % more rows than points at `reltol` 1e-3 and 38 % at 1e-4.
   ended. Where a current has settled or jumped on the way, the row says when: every source turns at
   a place of its own, and on that row the others stand on their own lines. A device that turns leads
   from one current to another, and the row has one of these two.
+- What the lines say of a source's current does not hang on what else is written down (`Way`). Over a
+  step it goes straight from its beginning to its turn and straight to the end, and its beginning is the
+  second row of the corner only if this current jumps there itself. The rows are the times of all these ways
+  together, and on each of them every current is on its own. So another signal adds rows, but it moves
+  neither a line nor a charge. The value at a turn comes from the time where its row is written, so
+  the area is the charge to rounding, and a value that has to lie between those at the ends does.
+  Currents that turn at nearly the same time share a row because the places are on a grid that is the same for
+  all, `4 reltol` of the way to the nearer end wide.
+- All other unknowns, voltages and the currents of coils, have on such a row the value that the method
+  has for them there. That is nearer to the curve than the line, so they do gain by a row that a
+  current has asked for, and the rms value of a sine in 18 steps differs by 0.26 % at `reltol` 1e-3.
 - A jump takes a step of its own, and so does what settles after it. The current in such a step is
   the charge that moves over its length, all the way. The row stands right after the beginning, and
   the lines hold the charge whatever flows before and after, also where jumps follow each other at
@@ -937,7 +1079,7 @@ The steps know nothing of this: the points and the counts are the same with and 
 
 ### Jumps
 
-Switches, and behavioral sources with comparisons, `u`, `sgn`, rounding, remainders or
+Switches with a threshold, and behavioral sources with comparisons, `u`, `sgn`, rounding, remainders or
 tables with two values at one point, have *states* between which their equations jump. No
 step can be solved across a jump, and none is.
 
@@ -1003,6 +1145,19 @@ too long and a shorter one is tried. Longer ones are tried where one has no
 end: the first, as with transistors in a run of nanoseconds, or a later one that was too short
 for the voltages at which coils exchange their currents. The currents that moving sources drive through capacitors,
 and the voltages across coils, come from the slopes of the waves at that moment.
+
+A charge that every crossing moves by as much, however short it is, is not moved by conduction: the
+sources force it, as a controlled voltage source does across capacitors whose given voltages
+contradict it. It moves in no time through whatever conducts, and a shorter crossing only
+raises the voltage that drives it. So it is not held, no node gets back what it was given, and the
+charges come from three more arrivals, on a straight line back to time 0 through the last two. The run says that this
+charge was not held, and counts it under `unheld`. A charge that leaks faster than the shortest
+crossing looks the same and is told with the same words.
+
+A shorter crossing is taken only while its rounds leave less than half of what those of the longer one left, if
+that one is within the two tolerances that every jump has. What flows falls with the length of the
+crossing, and the rounding of the capacitors' terms rises as it shrinks, up to volts at 1e-22 s. A trial that fails leaves nothing behind, not
+even that a careful search has found nothing: a crossing of another length is another problem.
 
 Corners as in `min`, `max`, `abs`, `limit` and continuous tables are no jumps. The error
 control deals with them, and with regeneration that is fast but smooth, as in a comparator

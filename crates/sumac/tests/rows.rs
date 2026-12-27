@@ -447,28 +447,43 @@ fn area_between(rows: &[(f64, f64, Mark)], from: f64, to: f64) -> f64 {
     rows.windows(2).map(part).sum()
 }
 
-/// A bridge of diodes between a sine and a constant current. The source gives `I tanh(v / 2nVt)`,
-/// which turns round within a step, and no charge says so. The manual names how much of the charge
-/// the lines miss then, and that a short largest step helps. These are the worst of 36 bridges, and
-/// one of common diodes.
+/// By what part the lines hold more than the charge that a sine gives to a bridge of diodes with
+/// a constant current behind it.
+fn bridge_holds_too_much(n: f64, volts: f64, amps: f64, reltol: f64, step: &str) -> f64 {
+    let vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
+    let i = rows(
+        &run(&format!(
+            "bridge\nv1 a b sin(0 {volts} 1k)\nd1 a p dm\nd2 b p dm\nd3 0 a dm\nd4 0 b dm\n.model dm d(is=1e-14 n={n})\ni1 p 0 {amps}\n\
+             .temp 27\n.options reltol={reltol}\n.tran {step} 5m 0 {step}\n.end\n"
+        )),
+        "i(v1)",
+    );
+    // The first half period begins with an operating point.
+    let held: f64 = (1..10).map(|k| area_between(&i, 5e-4 * k as f64, 5e-4 * (k + 1) as f64).abs()).sum();
+    let flowed = 4.5e-3 * amps * (1.0 - 4.0 * n * vt * 2f64.ln() / (0.5 * TAU * volts));
+    held / flowed - 1.0
+}
+
+/// The source of such a bridge gives `I tanh(v / 2nVt)`, which turns round within a step, and no
+/// charge says so. The manual names how much of the charge the lines miss then, and that a short
+/// largest step helps. What one bridge misses is a matter of where its steps happen to end: any
+/// change of the engine deals anew. So the worst of 45 has to be within what the manual says of
+/// 540, and the mean, which luck does not move, says whether the lines have become worse.
 #[test]
 fn a_current_that_turns_round_misses_no_more_than_the_manual_says() {
-    let vt = 1.380649e-23 * 300.15 / 1.602176634e-19;
-    for (n, volts, amps, step) in [(0.01, 325.0, 0.05, "0.05m"), (2.0, 325.0, 2.0, "1m"), (1.0, 10.0, 0.05, "1m")] {
-        for (reltol, step, most) in [(1e-3, step, 0.03), (1e-4, step, 0.012), (1e-3, "1u", 0.0025)] {
-            let i = rows(
-                &run(&format!(
-                    "bridge\nv1 a b sin(0 {volts} 1k)\nd1 a p dm\nd2 b p dm\nd3 0 a dm\nd4 0 b dm\n.model dm d(is=1e-14 n={n})\ni1 p 0 {amps}\n\
-                     .temp 27\n.options reltol={reltol}\n.tran {step} 5m 0 {step}\n.end\n"
-                )),
-                "i(v1)",
-            );
-            // The first half period begins with an operating point.
-            let held: f64 = (1..10).map(|k| area_between(&i, 5e-4 * k as f64, 5e-4 * (k + 1) as f64).abs()).sum();
-            let flowed = 4.5e-3 * amps * (1.0 - 4.0 * n * vt * 2f64.ln() / (0.5 * TAU * volts));
-            let off = held / flowed - 1.0;
-            assert!(off.abs() < most, "n={n}, {volts} V, {amps} A, reltol {reltol}, step {step}: {:.3} % of the charge", 100.0 * off);
+    for (reltol, step, most, mean) in [(1e-3, "0.05m", 0.042, 0.02), (1e-3, "1m", 0.042, 0.02), (1e-4, "0.05m", 0.019, 0.006), (1e-3, "1u", 0.0025, 0.0015)] {
+        let mut sum = 0.0;
+        for n in [0.01, 0.03, 0.1, 1.0, 2.0] {
+            for volts in [10.0, 60.0, 325.0] {
+                for amps in [0.05, 0.3, 2.0] {
+                    let off = bridge_holds_too_much(n, volts, amps, reltol, step);
+                    assert!(off.abs() < most, "n={n}, {volts} V, {amps} A, reltol {reltol}, step {step}: {:.3} % of the charge", 100.0 * off);
+                    sum += off.abs();
+                }
+            }
         }
+        println!("reltol {reltol}, step {step}: {:.3} %", 100.0 * sum / 45.0);
+        assert!(sum / 45.0 < mean, "reltol {reltol}, step {step}: {:.3} % of the charge in the mean", 100.0 * sum / 45.0);
     }
 }
 
@@ -491,6 +506,39 @@ fn what_a_doubler_draws_is_as_far_off_as_the_manual_says() {
         let taken = over("v(out)") / load + c * (moved("v(out)") + moved("v(top)") - moved("v(ck)"));
         let off = -over("i(vdd)") / taken - 1.0;
         assert!(off.abs() < most, "reltol {reltol}: {:.3} % of {taken:e} C", 100.0 * off);
+    }
+}
+
+/// The table of the manual's "Measure charge in the netlist" is that of the netlist beside it: the
+/// doubler with the meter in it. Without the meter the steps are others, and so are the numbers.
+#[test]
+fn the_meter_and_the_ways_to_miss_charge_are_as_the_manual_says() {
+    let manual = include_str!("../../../docs/manual.md");
+    let section = manual.split_once("### Measure charge in the netlist").unwrap().1;
+    let meter = section.split_once("```text").unwrap().1.split_once("```").unwrap().0;
+    let table: Vec<Vec<f64>> = section
+        .lines()
+        .filter(|l| l.starts_with("| 1e-"))
+        .take(3)
+        .map(|l| l.split('|').filter_map(|cell| cell.trim().trim_end_matches(" nC").parse().ok()).collect())
+        .collect();
+    assert_eq!(table.iter().map(|row| row[0]).collect::<Vec<_>>(), [1e-2, 1e-3, 1e-4]);
+    for row in table {
+        let with = |method: &str| {
+            run(&format!(
+                "doubler\nvdd vdd 0 5\nvck ck 0 pulse(0 5 5u 10n 10n 4.99u 10u)\nc1 ck top 1n\nd1 vdd top dm\nd2 top out dm\nc2 out 0 10n\n\
+                 .model dm d(is=1e-9)\n{meter}\n.options reltol={} method={method}\n.tran 1u 85u\n.end\n",
+                row[0]
+            ))
+        };
+        let (trap, gear, two) = (with("trap"), with("gear"), with("trbdf2"));
+        let i = rows(&trap, "i(vdd)");
+        let solved: Rows = i.iter().copied().filter(|r| r.2 == Mark::Point).collect();
+        let metered = rows(&trap, "v(q)").last().unwrap().1;
+        let found = [-1e9 * area(&i), -1e9 * area(&solved), -1e9 * area(&rows(&gear, "i(vdd)")), -1e9 * area(&rows(&two, "i(vdd)")), metered];
+        for (found, said) in found.into_iter().zip(&row[1..]) {
+            assert!((found - said).abs() < 0.006, "reltol {}: {found:.3} nC where the manual says {said}: {row:?}", row[0]);
+        }
     }
 }
 
@@ -542,5 +590,140 @@ fn the_power_of_a_sine_is_as_far_off_as_the_manual_says() {
         let part = |k: usize| (t[k] - t[k - 1]) / 6.0 * (2.0 * (v[k - 1] * i[k - 1] + v[k] * i[k]) + v[k - 1] * i[k] + v[k] * i[k - 1]);
         let given = -(1..t.len()).map(part).sum::<f64>() / 10e-3;
         assert!(given < 0.5 && given > 0.5 * (1.0 - most), "reltol {reltol}, step {step}: {given} W of 0.5 W");
+    }
+}
+
+/// The current of one source says the same whatever else is recorded: every row of the run with all
+/// `names` lies on its lines from the run that records nothing but it, and the areas are the same.
+fn is_the_same_alone(circuit: &str, names: &[String]) -> usize {
+    let record = |save: &str| run(&format!("observed\n{circuit}.save {save}\n.end\n"));
+    let all = record(&names.join(" "));
+    let mut rows_of_others = 0;
+    for name in names {
+        let (alone, with) = (rows(&record(name), name), rows(&all, name));
+        let peak = alone.iter().fold(0.0f64, |m, r| m.max(r.1.abs()));
+        for r in &with {
+            let k = alone.partition_point(|a| a.0 < r.0);
+            let line = if alone[k].0 == r.0 {
+                assert_eq!(alone[k].1, r.1, "{name} at {:e} s", r.0);
+                r.1
+            } else {
+                rows_of_others += 1;
+                let (a, b) = (alone[k - 1], alone[k]);
+                a.1 + (r.0 - a.0) / (b.0 - a.0) * (b.1 - a.1)
+            };
+            assert!((line - r.1).abs() <= 1e-13 * peak, "{name} at {:e} s: {line:e} alone, {:e} with others", r.0, r.1);
+        }
+        assert!(alone.iter().all(|a| with.iter().any(|r| r.0 == a.0)), "{name}: a row is missing");
+        let flowed = area(&alone.iter().map(|r| (r.0, r.1.abs(), r.2)).collect::<Rows>());
+        let off = area(&with) - area(&alone);
+        assert!(off.abs() <= 1e-13 * flowed, "{name}: {off:e} C of {flowed:e} C hang on what else is recorded");
+    }
+    rows_of_others
+}
+
+/// Three branches that have nothing to do with one another, and settle at nearly the same time. What
+/// was recorded of the first one once moved the charge of the second one behind its edge by 1.9 %.
+#[test]
+fn the_charge_of_a_current_does_not_hang_on_what_else_is_recorded() {
+    let mut circuit = String::new();
+    for (k, c) in ["0.2p", "0.203p", "0.26p"].iter().enumerate() {
+        circuit += &format!("v{k} s{k} 0 pwl(0 0 1n 0 1.01n 1 3n 1)\nr{k} s{k} a{k} 1\nc{k} a{k} 0 {c}\n");
+    }
+    circuit += ".options reltol=0.01\n.tran 500p 3n\n";
+    let tail = |save: &str| {
+        let i = rows(&run(&format!("three\n{circuit}.save {save}\n.end\n")), "i(v1)");
+        area(&i.into_iter().filter(|r| r.0 >= 1.01e-9).collect::<Rows>())
+    };
+    let alone = tail("i(v1)");
+    for save in ["i(v1) i(v2)", "i(v0) i(v1) i(v2)"] {
+        let with = tail(save);
+        assert!((with - alone).abs() < 1e-12 * alone.abs(), "{save}: {with:e} C, and {alone:e} C alone");
+    }
+    let names: Vec<String> = (0..3).map(|k| format!("i(v{k})")).collect();
+    assert!(is_the_same_alone(&circuit, &names) > 0);
+}
+
+/// Many currents that settle at places close to one another and to both ends of a step, beside some that
+/// go on without a jump where others have one, and diodes that turn within a step.
+#[test]
+fn many_currents_say_the_same_as_each_one_alone() {
+    let mut circuit = String::from(".model dm d is=1e-14 cjo=2p rs=1\n");
+    let mut names = Vec::new();
+    for k in 0..24 {
+        // From a hundredth of the edge to a hundred times as long.
+        let c = 1e-13 * 10f64.powf((k as f64 - 12.0) / 6.0);
+        circuit += &format!("vn{k} n{k} 0 pulse(0 1 1n 10p 10p 2n 4n)\nrn{k} n{k} a{k} 1\ncn{k} a{k} 0 {:e}\n", 2e-13 * (1.0 + 0.013 * k as f64));
+        circuit += &format!("vw{k} w{k} 0 pulse(0 1 1n 10p 10p 2n 4n)\nrw{k} w{k} b{k} 10\ncw{k} b{k} 0 {c:e}\n");
+        names.extend([format!("i(vn{k})"), format!("i(vw{k})")]);
+    }
+    for k in 0..6 {
+        circuit += &format!("vd{k} d{k} 0 sin(0 5 {}meg)\ndd{k} d{k} e{k} dm\nrd{k} e{k} 0 {}k\ncd{k} e{k} 0 {k}p\n", 100 + 17 * k, 1 + k);
+        names.push(format!("i(vd{k})"));
+    }
+    // This one has next to no jump at a corner of the others.
+    circuit += "vl l 0 pulse(0 1 1n 1n 1n 1n 4n)\nrl l m 1k\ncl m 0 1p\n";
+    names.push("i(vl)".into());
+    for reltol in [1e-2, 1e-3] {
+        let others = is_the_same_alone(&format!("{circuit}.options reltol={reltol}\n.tran 500p 9n\n"), &names);
+        assert!(others > 1000, "reltol {reltol}: {others}");
+    }
+}
+
+/// Transistors whose gates are driven by the sources themselves. Those of MOSFETs of levels 1 to 3 and of a VDMOS
+/// have no charge that is a function of the voltages, only what has flowed along the way.
+#[test]
+fn the_currents_of_gates_say_the_same_as_each_one_alone() {
+    let mut circuit = String::from("vdd vdd 0 5\n");
+    let mut names = vec!["i(vdd)".to_string()];
+    let models = [
+        "nmos level=1 vto=0.7 tox=20n kp=100u gamma=0.4 lambda=0.02 cbd=20f cbs=20f cgso=1n cgdo=1n",
+        "nmos level=2 vto=0.7 tox=20n nsub=1e16 u0=600 vmax=5e4 cbd=20f cbs=20f cgso=1n cgdo=1n",
+        "nmos level=3 vto=0.7 tox=20n nsub=1e16 u0=600 theta=0.05 vmax=1e5 cbd=20f cbs=20f cgso=1n cgdo=1n",
+        "vdmos vto=1 kp=0.01 lambda=0.02 rd=2 rs=1 rg=10 rb=1 cgs=20p cgdmin=2p cgdmax=20p cjo=20p",
+        "npn level=4 is=1e-17 ibei=1e-19 iben=1e-16 rcx=10 rci=60 rbi=50 cje=3e-14 cjc=2e-14 tf=6p ikf=5m",
+    ];
+    for (k, model) in models.iter().enumerate() {
+        let (line, high) = match k {
+            4 => ("q4 d4 g4 0 0 x4".to_string(), 0.85),
+            3 => ("m3 d3 g3 0 x3".to_string(), 4.0),
+            _ => (format!("m{k} d{k} g{k} 0 0 x{k} w=100u l=2u"), 4.0),
+        };
+        circuit += &format!(".model x{k} {model}\n{line}\nr{k} vdd d{k} 2k\nc{k} d{k} 0 0.{k}1p\n");
+        circuit += &format!("vg{k} g{k} 0 pulse(0 {high} 1n 10p 200p 2n 5n)\n");
+        names.push(format!("i(vg{k})"));
+    }
+    for reltol in [1e-2, 1e-3] {
+        let others = is_the_same_alone(&format!("{circuit}.options reltol={reltol}\n.tran 500p 9n\n"), &names);
+        assert!(others > 100, "reltol {reltol}: {others}");
+    }
+}
+
+/// The capacitance across a ramp doubles at 0.5 V, and so does the current. Its new value stands on a row a
+/// few roundings of the time behind the jump, where rounding once made 2.4 % of the change of it.
+#[test]
+fn a_row_right_after_a_jump_has_the_whole_of_it() {
+    let circuit = "v1 a 0 pwl(0 0 10.37u 0 110.37u 1)\nb1 a 0 i=ddt(1n*v(a)+1n*max(v(a)-0.5,0))\n";
+    let i = rows(&run(&format!("ramp\n{circuit}.tran 1u 120u\n.end\n")), "i(v1)");
+    let behind: Vec<_> = i.iter().filter(|r| r.0 > 60.37e-6 && r.0 < 110e-6).collect();
+    assert!(behind[0].2 == Mark::Within && behind[0].0 < 60.37e-6 + 1e-15, "{:?}", behind[0]);
+    assert!(behind.iter().all(|r| (r.1 + 2e-5).abs() < 1e-9), "{:?}", behind[0]);
+}
+
+/// The current of a ramp into a resistance and a capacitance goes on from a corner without a jump and settles soon
+/// after. A source that does jump at the same corner has a second row there, and that row is not a beginning for the others.
+#[test]
+fn a_second_row_at_a_corner_belongs_to_those_that_jump_there() {
+    let mut circuit = String::from("vj j 0 pulse(0 1 1n 1p 1p 2n 4n)\nrj j jj 1k\ncj jj 0 1p\n");
+    let mut names = vec!["i(vj)".to_string()];
+    for k in 0..25 {
+        // Time constants from 10 fs to 100 ps.
+        let c = 1e-17 * 10f64.powf(k as f64 / 6.0);
+        circuit += &format!("vr{k} r{k} 0 pulse(0 1 1n 1n 1n 1n 4n)\nrr{k} r{k} q{k} 1k\ncr{k} q{k} 0 {c:e}\n");
+        names.push(format!("i(vr{k})"));
+    }
+    for reltol in [1e-2, 1e-3] {
+        let others = is_the_same_alone(&format!("{circuit}.options reltol={reltol}\n.tran 500p 9n\n"), &names);
+        assert!(others > 1000, "reltol {reltol}: {others}");
     }
 }

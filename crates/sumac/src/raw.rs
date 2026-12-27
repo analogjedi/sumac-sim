@@ -129,7 +129,9 @@ impl RawWriter {
                 Unit::Celsius => "temp-sweep",
                 Unit::VoltPerRootHertz => "voltage-density",
                 Unit::AmperePerRootHertz => "current-density",
-                Unit::None => "notype",
+                Unit::Ohm => "impedance",
+                Unit::Siemens => "admittance",
+                Unit::None | Unit::RadPerSecond => "notype",
             };
             writeln!(out, "\t{k}\t{}\t{kind}", line(&s.name).replace('\t', " "))?;
         }

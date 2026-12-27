@@ -8,7 +8,7 @@
 mod common;
 
 use common::{param, solve};
-use sumac_circuit::Circuit;
+use sumac_circuit::{Circuit, Wave};
 use sumac_netlist::{Deck, Dialect, Error, Variant};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -213,4 +213,113 @@ fn mistakes_that_show_in_a_kit_name_the_line_that_calls_it() {
     );
     // Without a change of file the instance says enough.
     assert_eq!(error("x1 a b nfett"), "top.cir:5: unknown subcircuit 'nfett' (did you mean 'nfet'?)");
+}
+
+/// The points, delay and repeat time of a piecewise linear source.
+fn pwl(c: &Circuit, name: &str) -> (Vec<(f64, f64)>, f64, Option<f64>) {
+    match common::device(c, name).source.as_ref().unwrap().wave.clone() {
+        Some(Wave::Pwl { points, delay, repeat_from }) => (points, delay, repeat_from),
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+#[test]
+fn a_waveform_may_come_from_a_file() {
+    let top = "title
+v1 a 0 pwl file=Table.pwl
+v2 a 0 pwl(file='Table.pwl')
+V3 A 0 PWL FILE \"Table.pwl\"
+v4 a 0 dc 1 pwl (file Table.pwl)
+v5 a 0 pwl(
++ file = Table.pwl )
+v6 a 0 pwl file Table.pwl td=1n r=2n
+v7 a 0 pwl(file=\"Table.pwl\" r=2n) td=1n
+i1 a 0 pwl(1n 5 2n -2.5e-3 3n 7e6)
+.include sub/more.inc
+.end
+";
+    let table = "* a comment\n1n 5\n\n# another\n 2n, -2.5m ;\n3e-9\t7MEG\n";
+    let files = Files::new(
+        "table",
+        &[("top.cir", top), ("Table.pwl", table), ("sub/more.inc", "v8 a 0 pwl file=\"My Table.csv\"\n"), ("sub/My Table.csv", "\u{feff}0,1\r\n1;2\r\n")],
+    );
+    let c = files.load();
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    let points = vec![(1e-9, 5.0), (2e-9, -2.5e-3), (3e-9, 7e6)];
+    for name in ["v1", "v2", "v3", "v4", "v5", "i1"] {
+        assert_eq!(pwl(&c, name), (points.clone(), 0.0, None), "{name}");
+    }
+    for name in ["v6", "v7"] {
+        assert_eq!(pwl(&c, name), (points.clone(), 1e-9, Some(2e-9)), "{name}");
+    }
+    // Looked for beside the file that names it.
+    assert_eq!(pwl(&c, "v8").0, [(0.0, 1.0), (1.0, 2.0)]);
+    // Every file counts as one that was read, once.
+    let deck = Deck::load(&files.0.join("top.cir"), &Dialect::default()).unwrap();
+    let names: Vec<_> = deck.files().map(|f| f.file_name().unwrap().to_str().unwrap()).collect();
+    assert_eq!(names, ["top.cir", "Table.pwl", "more.inc", "My Table.csv"]);
+}
+
+/// A jump is what it is in the netlist, and so is a time that runs backwards.
+#[test]
+fn the_points_of_a_file_follow_the_rules_of_the_netlist() {
+    let written = "title\nv1 a 0 pwl(0 0 1u 1 1u 5 3u 0)\n";
+    let load = |top: &str, table: &str| Files::new("rules", &[("top.cir", top), ("t.pwl", table)]).load_as(&Dialect::default());
+    let from_file = "title\nv1 a 0 pwl(file=t.pwl)\n";
+    let (a, b) = (load(written, "").unwrap(), load(from_file, "0 0\n1u 1\n1u 5\n3u 0\n").unwrap());
+    assert_eq!(pwl(&a, "v1"), pwl(&b, "v1"));
+    assert_eq!((a.warnings.len(), &a.warnings), (1, &b.warnings.iter().map(|w| w.replace(b.warnings[0].split("top.cir").next().unwrap(), a.warnings[0].split("top.cir").next().unwrap())).collect()));
+    let message = load(from_file, "1 0\n0 0\n").unwrap_err().message;
+    assert_eq!(message, "'v1': the time 0 stands after 1, but the times of 'pwl' must not go back");
+}
+
+/// Whoever has other columns, or a comma for the point, has to be told.
+#[test]
+fn a_file_with_other_columns_is_noticed() {
+    let load = |table: &str| Files::new("columns", &[("top.cir", "title\nv1 a 0 pwl(file=t.pwl)\n"), ("t.pwl", table)]);
+    let odd = "'v1': 3 numbers in one line; 'pwl' needs a time and a value in each, with a point in 1.5, not a comma";
+    assert_eq!(load("0 0\n* time, volts\n1u 1,5\n").error(), format!("t.pwl:3: {odd}"));
+    assert_eq!(load("0 1 2\n3 4 5\n").error(), format!("t.pwl:1: {odd}"));
+    assert_eq!(load("0 0\n2u 1\n\n1u 2\n").error(), "t.pwl:4: 'v1': the time 1u stands after 2u, but the times of 'pwl' must not go back");
+    let c = load("0,0;1,5\n2,5;3,5\n").load();
+    assert!(c.warnings.len() == 1 && c.warnings[0].contains("t.pwl has 4 numbers in every line: they are read as 2 points"), "{:?}", c.warnings);
+    // All in one line, some in one line, and each in its own.
+    for table in ["0 0 1 1 2 0", "0 0\n1 1 2 0\n", "0\n0\n1\n1\n2\n0\n"] {
+        let c = load(table).load();
+        assert!(c.warnings.is_empty() && pwl(&c, "v1").0 == [(0.0, 0.0), (1.0, 1.0), (2.0, 0.0)], "{table}: {:?}", c.warnings);
+    }
+}
+
+#[test]
+fn files_that_hold_no_waveform_are_refused() {
+    let error = |table: Option<&[u8]>, line: &str| {
+        let files = Files::new("bad", &[("top.cir", &format!("title\n{line}\n")), ("folder/x", "")]);
+        if let Some(bytes) = table {
+            std::fs::write(files.0.join("table.pwl"), bytes).unwrap();
+        }
+        files.error()
+    };
+    let line = "v1 a 0 pwl file=table.pwl";
+    assert_eq!(error(None, line), "top.cir:2: 'v1': cannot find 'table.pwl' (looked in '.')");
+    assert_eq!(error(None, "v1 a 0 pwl file=folder"), "top.cir:2: 'v1': 'folder' is a folder");
+    assert_eq!(error(Some(b"0 1\0"), line), "top.cir:2: 'v1': table.pwl is not a text file");
+    assert_eq!(error(Some(b"0 1\xff"), line), "top.cir:2: 'v1': table.pwl is not a text file");
+    assert_eq!(error(Some(b""), line), "top.cir:2: 'v1': table.pwl holds no points");
+    assert_eq!(error(Some(b"* 0 1\n\n"), line), "top.cir:2: 'v1': table.pwl holds no points");
+    let odd = error(Some(b"0 1 2 3 4 5\n6"), line);
+    assert_eq!(odd, "top.cir:2: 'v1': table.pwl holds 7 numbers; 'pwl' needs pairs of a time and a value");
+    assert_eq!(error(Some(b"0 1\r\n* no\r\nAbc 2\r\n"), line), "table.pwl:3: 'Abc' is not a number");
+    // LTspice's times after the last one, and an expression.
+    assert_eq!(error(Some(b"0 1\n1n+1n 2\n"), line), "table.pwl:2: '1n+1n' is not a number");
+    let relative = error(Some(b"0 +1\n+1n 2\n"), line);
+    assert_eq!(relative, "table.pwl:2: '+1n': a time with a plus sign counts from the one before in LTspice and from 0 elsewhere: leave the sign out");
+    assert_eq!(error(Some(b"0 1"), "v1 a 0 pwl(file=table.pwl 1 2)"), "top.cir:2: unexpected '1' in the description of 'v1'");
+    assert_eq!(error(Some(b"0 1"), "v1 a 0 pwl file=table.pwl time_scale_factor=2"), "top.cir:2: a source has no parameter 'time_scale_factor'");
+}
+
+/// Like a mistake in a subcircuit that nobody calls.
+#[test]
+fn a_waveform_of_nobody_is_not_missed() {
+    let top = "title\n.subckt s a\nv1 a 0 pwl file=none\n.ends\nr1 a 0 1\n";
+    Files::new("unused", &[("top.cir", top)]).load();
 }

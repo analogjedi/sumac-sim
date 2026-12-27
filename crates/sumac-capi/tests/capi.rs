@@ -19,7 +19,7 @@ fn read(path: &str) -> String {
 }
 
 fn sources() -> String {
-    ["handle", "circuit", "deck", "outcome", "measure", "block", "result", "sim", "control"].map(|n| read(&format!("src/{n}.rs"))).join("\n")
+    ["handle", "circuit", "deck", "outcome", "measure", "block", "result", "sim", "control", "transient"].map(|n| read(&format!("src/{n}.rs"))).join("\n")
 }
 
 /// Name to (return type, parameter types), written the C way without spaces.
@@ -43,6 +43,7 @@ fn c_type(rust: &str) -> String {
         "c_char" => "char",
         "c_int" => "int",
         "c_double" | "f64" => "double",
+        "u8" => "uint8_t",
         "u32" => "uint32_t",
         "u64" => "uint64_t",
         "usize" => "size_t",
@@ -53,6 +54,7 @@ fn c_type(rust: &str) -> String {
         "SumacSim" => "sumac_sim",
         "SumacCancel" => "sumac_cancel",
         "SumacProgress" => "sumac_progress",
+        "SumacChunk" => "sumac_chunk",
         "c_void" => "void",
         other => panic!("no C type for {other}"),
     }
@@ -140,6 +142,42 @@ fn header_constants_match() {
     assert_eq!(c, rust);
 }
 
+/// Numbers of one meaning are all different and without a gap, whatever branch added them. Two kinds of
+/// model or device with one number would build one for the other.
+#[test]
+fn no_number_of_the_header_stands_for_two_things() {
+    let mut all: Vec<(u32, String)> = Vec::new();
+    for line in read("include/sumac.h").lines() {
+        let mut words = line.split_whitespace();
+        if let (Some("#define"), Some(name), Some(Ok(value))) = (words.next(), words.next(), words.next().map(str::parse)) {
+            all.push((value, name.trim_start_matches("SUMAC_").to_string()));
+        }
+    }
+    const DEVICES: [&str; 14] = [
+        "RESISTOR", "CAPACITOR", "INDUCTOR", "MUTUAL", "VSOURCE", "ISOURCE", "VCVS", "VCCS", "CCCS", "CCVS", "DIODE", "BJT", "MOSFET", "SWITCH",
+    ];
+    let of = |belongs: &dyn Fn(&str) -> bool| all.iter().filter(|(_, name)| belongs(name)).cloned().collect::<Vec<_>>();
+    let starting = |with: &str| of(&|name| name.starts_with(with));
+    let groups = [of(&|name| DEVICES.contains(&name)), starting("MODEL_"), starting("ERR_"), starting("ROW_"), starting("SWEEP_")];
+    for (mut group, (least, first)) in groups.into_iter().zip([(14, 0), (11, 0), (9, 1), (3, 0), (3, 0)]) {
+        group.sort();
+        assert!(group.len() >= least, "{group:?}");
+        assert!(group.iter().zip(first..).all(|((number, _), k)| *number == k), "{group:?}");
+    }
+}
+
+/// The header tells a program which plots and units it may meet. An analysis that comes later brings its
+/// own, and nothing else would say that the header lacks them.
+#[test]
+fn the_header_names_every_plot_and_unit() {
+    let (header, data) = (read("include/sumac.h"), read("../sumac/src/data.rs"));
+    let names: Vec<_> = data.lines().filter(|l| l.contains("Unit::") || l.contains("PlotKind::")).filter_map(|l| l.split_once(" => ")).collect();
+    assert!(names.len() >= 20, "{names:?}");
+    for (kind, name) in names {
+        assert!(header.contains(name.trim_end_matches(',')), "{kind} is {name}");
+    }
+}
+
 /// A built library file: the newest of the places cargo may have put it.
 fn library(file: &str) -> PathBuf {
     let exe = std::env::current_exe().unwrap();
@@ -201,6 +239,104 @@ fn a_c_program_works_with_both_libraries() {
         let title = steps[7].info.title.as_str();
         assert_eq!((steps.len(), title), (8, "divider [step 8 of 8: rx=3000 rmod(tc1)=0.002 temp=127]"));
     }
+}
+
+/// One C file with the static library.
+fn build(source: &str, name: &str) -> PathBuf {
+    let program = scratch(name);
+    let mut compile = Command::new(std::env::var("CC").unwrap_or_else(|_| "cc".into()));
+    compile.args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-I"]).arg(manifest().join("include"));
+    compile.arg(manifest().join(source)).arg(library("libsumac_capi.a")).arg("-o").arg(&program);
+    compile.args(["-lpthread", "-lm"]);
+    if cfg!(target_os = "linux") {
+        compile.arg("-ldl");
+    }
+    succeed(&mut compile);
+    program
+}
+
+/// `examples/stream.c` checks its own numbers and says so with its exit status.
+#[test]
+fn the_example_that_keeps_no_waveform_works() {
+    succeed(&mut Command::new(build("../../examples/stream.c", "stream")));
+}
+
+/// A long run by three ways: streamed, kept, and read back from its raw file. The rows are the same to the last bit,
+/// with any number of threads, and the memory of the streamed run does not grow with their number.
+#[test]
+fn a_long_run_is_streamed_as_it_is_kept_and_written_and_takes_no_memory() {
+    let rows = build("tests/rows.c", "rows");
+    let deck = scratch("long.cir");
+    // Edges that make rows of all three kinds, 8,000 of them, and a diode for some work.
+    let text = "long\nv1 in 0 pulse(0 1 100n 10n 10n 400n 1u)\nr1 in out 1k\nc1 out 0 1n\nc2 in 0 10p\n\
+                r2 in d 100\nd1 d 0 dio\n.model dio d(is=1f cjo=1p tt=1n)\n.tran 10n 4m\n.end\n";
+    std::fs::write(&deck, text).unwrap();
+    let run = |way: &str, threads: &str| {
+        let out = Command::new(&rows).arg(way).arg(&deck).arg(threads).arg(scratch("long.raw")).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        assert!(out.status.success(), "{way}: {}", text(&out.stderr));
+        (text(&out.stdout), text(&out.stderr))
+    };
+    let (kept, _) = run("keep", "1");
+    let numbers: u64 = kept.split(' ').next().unwrap().parse().unwrap();
+    let without_marks = |line: &str| line.rsplit_once(' ').unwrap().0.to_string();
+    assert_eq!(without_marks(&run("raw", "1").0), without_marks(&kept));
+    for threads in ["1", "4", "16"] {
+        let (streamed, grown) = run("stream", threads);
+        assert_eq!(streamed, kept, "{threads} threads");
+        // A tenth of what the numbers take, which is 21 MB.
+        let grown: u64 = grown.parse().unwrap();
+        assert!(numbers > 2_000_000 && grown < numbers * 8 / 10, "{grown} bytes for {numbers} numbers");
+    }
+}
+
+/// The same three ways with every transistor that has a model of its own.
+#[test]
+fn mosfets_of_levels_1_to_3_and_vdmos_are_streamed_as_they_are_kept_and_written() {
+    let level = |n: u32, more: &str| {
+        let card = |kind: &str, vto: f64| format!(".model {}{n} {kind} level={n} vto={vto} tox=20n nsub=1e16 u0=500 cgso=0.3n cgdo=0.3n cj=1e-4 rd=5 rs=5 {more}\n", &kind[..1]);
+        format!("{}{}mn{n} d{n} in 0 0 n{n} w=20u l=2u\nmp{n} d{n} in vcc vcc p{n} w=40u l=2u\nc{n} d{n} 0 0.2p\n", card("nmos", 0.7), card("pmos", -0.7))
+    };
+    let power = ".model x vdmos vto=1.5 kp=0.5 rd=0.1 rs=0.05 rg=5 cgs=20p cgdmin=2p cgdmax=20p cjo=20p\n\
+                 .model y vdmos pchan vto=-1.5 kp=0.5 rq=0.5 vq=2 rg=5 cgs=20p cgdmin=2p cgdmax=20p cjo=20p\nm8 o in 0 x\nm9 q in vcc y\nr8 vcc o 100\nr9 q 0 100\n";
+    let text = format!(
+        "all\n{}{}{}{power}vcc vcc 0 5\nvin in 0 pulse(0 5 1n 1n 1n 19n 40n)\n.tran 0.1n 400n\n.end\n",
+        level(1, "lambda=0.02 gamma=0.5"), level(2, "ucrit=1e4 uexp=0.1 vmax=5e4"), level(3, "theta=0.05 eta=0.02 kappa=0.3 vmax=1e5")
+    );
+    stream("mosfets", &text, 10_000);
+}
+
+/// The same with VBIC transistors of both kinds, one of them with a node for its temperature, whose rise is
+/// one of the signals.
+#[test]
+fn vbic_transistors_are_streamed_as_they_are_kept_and_written() {
+    let text = "vbic\n.model n npn level=4 is=1e-17 ibei=1e-19 rci=40 rbi=40 re=1 rcx=10 cje=4e-14 cjc=2e-14 tf=1e-11 vef=40\n\
+                + rth=1000 cth=1e-12\n.model p pnp level=9 is=1e-17 ibei=1e-19 rci=40 rbi=40 cje=4e-14 cjc=2e-14 tf=1e-11 td=1p\n\
+                vcc vcc 0 3\nvin in 0 pulse(0.6 0.9 1n 0.1n 0.1n 4n 10n)\nq1 c in 0 0 dt n\nr1 vcc a 300\nr2 a c 300\n\
+                q2 out a vcc 0 p\nr3 out 0 1k\nc1 out 0 50f\n.tran 0.1n 200n\n.end\n";
+    stream("vbic", text, 10_000);
+}
+
+/// Runs a deck in three ways, as it is kept, as it is written and as a stream with 1, 4 and 16 threads,
+/// and all give the same values, more than `least` of them.
+#[track_caller]
+fn stream(name: &str, text: &str, least: u64) {
+    let rows = build("tests/rows.c", &format!("{name}_rows"));
+    let deck = scratch(&format!("{name}.cir"));
+    std::fs::write(&deck, text).unwrap();
+    let run = |way: &str, threads: &str| {
+        let out = Command::new(&rows).arg(way).arg(&deck).arg(threads).arg(scratch(&format!("{name}.raw"))).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        assert!(out.status.success(), "{way}: {}", text(&out.stderr));
+        text(&out.stdout)
+    };
+    let kept = run("keep", "1");
+    let without_marks = |line: &str| line.rsplit_once(' ').unwrap().0.to_string();
+    assert_eq!(without_marks(&run("raw", "1")), without_marks(&kept));
+    for threads in ["1", "4", "16"] {
+        assert_eq!(run("stream", threads), kept, "{threads} threads");
+    }
+    assert!(kept.split(' ').next().unwrap().parse::<u64>().unwrap() > least, "{kept}");
 }
 
 /// A library from before a function was added: the package says which version it

@@ -10,7 +10,7 @@ publish.workspace = true
 # The Mozilla Public License 2.0 like the rest of Sumac, and for the BSIM3
 # equations the terms of the University of California as well. No identifier
 # names the two together, so the licence is given as a file, which says both.
-# NOTICE and LICENSE-SKY130 hold the other notices.
+# NOTICE, LICENSE-VBIC and LICENSE-SKY130 hold the other notices.
 license-file = "LICENSE-BSIM3"
 
 [dependencies]

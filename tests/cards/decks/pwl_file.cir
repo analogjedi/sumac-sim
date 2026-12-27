@@ -1,0 +1,11 @@
+Waveforms from a file, from the start, later, and over and over again
+v1 1 0 pwl file "pwl_file.csv"
+r1 1 0 500
+v2 2 0 pwl file "pwl_file.csv" td=1
+r2 2 0 500
+v3 3 0 pwl file "pwl_file.csv" td=1 r=0
+r3 3 0 500
+i1 0 4 pwl file "pwl_file.csv" td=1 r=6.5
+r4 4 0 2
+.tran 10m 30
+.end

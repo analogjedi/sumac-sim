@@ -34,7 +34,6 @@ const FUNCTIONS: &[&str] = &[
     "tan",
     "asin",
     "acos",
-    "atan",
     "atan2",
     "sin_cos",
     "sinh",
@@ -45,7 +44,6 @@ const FUNCTIONS: &[&str] = &[
     "atanh",
     "exp2",
     "exp_m1",
-    "ln_1p",
     "log",
     "log10",
     "log2",
@@ -67,7 +65,7 @@ const FUNCTIONS: &[&str] = &[
 ];
 /// These exist for `Lane`s, too, and there they are Sumac's own. A number of type `f64` is
 /// a lane as well, but only code that is generic over lanes gets the functions of the trait.
-const OF_LANES: &[&str] = &["exp", "ln", "powf"];
+const OF_LANES: &[&str] = &["exp", "ln", "powf", "ln_1p", "atan"];
 /// What the head of a function or an `impl` says that is generic over lanes.
 const LANES: &[&str] = &["Lane", "LaneWith", "SimdLane", "Real"];
 

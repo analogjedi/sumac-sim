@@ -41,7 +41,9 @@ It builds Sumac, checks four circuits against known answers, races ngspice on Sk
 not in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays
 on your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
 
-> **Status: early (0.0.5).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.1.0-pre.1, a pre-release).** This is the state of 27 December 2026 on the way to 0.1.0. It
+> passes [the check](docs/manual.md#the-check), but its last independent review is still running and one round of
+> speed work is still to come. Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -60,19 +62,25 @@ fast, dependable core that other people, and other programs, build on. The versi
 
 ## What it does
 
-- **A whole simulator, not a wrapper.** Operating point, DC sweep, AC, noise and transient, on a sparse LU, a Newton
-  iteration and a time-step control of its own.
-- **Real transistors.** BSIM4 (4.5 and 4.6) and BSIM3 v3.2 with the options that the cards of both kits use, diodes,
-  Gummel-Poon bipolars, switches, controlled and behavioral sources.
+- **A whole simulator, not a wrapper.** Operating point, DC sweep, AC, noise, transient, transfer functions,
+  sensitivities, poles and zeros, on a sparse LU, a Newton iteration and a time-step control of its own.
+- **Real transistors.** BSIM4 (4.5 and 4.6) and BSIM3 v3.2 with the options that the cards of both kits use, SPICE's
+  levels 1 to 3, ngspice's power MOSFET (VDMOS), Gummel-Poon and VBIC 1.2 bipolars (the latter heat themselves), diodes,
+  switches with a threshold or with PSpice's smooth curve, controlled and behavioral sources.
+- **Loops written as equations.** `idt`, `sdt` and `ddt` in any behavioral source, and transfer functions in `s` with
+  `laplace` on E and G, in every analysis. A regulator or a phase-locked loop with an ideal integrator starts where it
+  rests, in `.op` and in `.tran` alike, and says where that is.
 - **The deck that lies on your desk.** ngspice netlists with their `.control` blocks, `.meas`, `.print` and `.four`, and
   LTspice's `.step`, whose steps run side by side on all cores.
+- **Noise you can see.** White noise, 1/f noise and random steps in a transient analysis, with `trnoise` and
+  `trrandom` as in ngspice, but with the same numbers on every run and every machine. Stimuli from a file, too.
 - **Two open kits, as they are published.** SkyWater 130 and [GF180MCU](docs/manual.md#gf180mcu), with their corners and
   their statistics.
 - **The same bits every time.** The result is bit-identical for any number of threads and on every platform below,
   because the engine brings its own mathematics, down to the sine. If two runs differ in more than the date, the circuit
   or the version changed, not the weather.
 - **Zero third-party crates.** `cargo build` downloads nothing, because there is nothing to download.
-- **Power converters, isolated ones too.** Forty of them come with the repository, from a buck to a phase-shifted
+- **Power converters, isolated ones too.** Fifty of them come with the repository, from a buck to a phase-shifted
   bridge. The far side of an isolated one may hang on a megohm: 1 ohm and 1 gigohm there gave the same output.
 - **Oscillators that start.** A transient analysis asks which small oscillations grow, follows those it finds from far
   below the tolerance, and says so. An operating point that would not last says so, too.
@@ -83,11 +91,11 @@ fast, dependable core that other people, and other programs, build on. The versi
 
 Honesty is cheaper now than later:
 
-- No `.tf`, `.sens`, `.pz` or `.sp`, neither as a card nor as a command. `plot` draws nothing and says so.
-- MOSFETs are BSIM4 and BSIM3 only, without gate leakage and without the non-quasi-static model. No level 1 and no
-  VDMOS, so many vendors' power MOSFETs are refused.
-- No JFETs, MESFETs, transmission lines, XSPICE code models, VBIC or Verilog-A.
-- No Laplace sources, no `idt()`, no `pwl file=` and no transient noise sources.
+- No `.sp`, neither as a card nor as a command. `plot` draws nothing and says so.
+- MOSFETs are BSIM4, BSIM3, SPICE's levels 1 to 3 and ngspice's VDMOS only, without gate leakage and without the
+  non-quasi-static model. A VDMOS does not heat itself, so some vendors' power MOSFETs are refused.
+- No JFETs, MESFETs, XSPICE code models or Verilog-A. No transmission lines, and no delays in a transfer function.
+- No VBIC 1.3, MEXTRAM or HICUM. Only VBIC bipolars heat themselves, and only with a fifth node.
 - No periodic steady state and no harmonic balance.
 - The sparse factorization runs on one core. Device models run on several, up to eight by default. Yes, we have read
   our own opening.
@@ -124,22 +132,29 @@ its steps: a pulse of current that comes and goes between two points, or a diode
 shorter longest step cures those, a tighter tolerance often does not. The manual says
 [where to be careful](docs/manual.md#where-to-be-careful) and what helps.
 
-**Power circuits** have a list of their own, drawn as designers draw them: [forty](tests/power) converters, rectifiers
-and charge pumps, judged by their means over whole periods. At the default tolerance 38 are right. One is wrong, a charge
+**Power circuits** have a list of their own, drawn as designers draw them: [50](tests/power) converters, rectifiers
+and charge pumps, judged by their means over whole periods. At the default tolerance 48 are right. One is wrong, a charge
 pump of six SkyWater transistors whose supply gives 1.7 % less than it should. One stops, a boost converter with a latch
-made of two sources that read each other, where ngspice stops as well. With `reltol=1e-4` 39 are right and the latch
-still stops. At 1e-5 35 are: two stop, and in three the current of the supply is 0.014 to 0.028 % off, which is more than
-we allow there.
+made of two sources that read each other, where ngspice stops as well. With `reltol=1e-4` 49 are right and the latch
+still stops. At 1e-5 46 are: the latch stops, and in three the current of the supply is 0.014 to 0.028 % off, which is
+more than we allow there.
 
 [`tests/families/expected.txt`](tests/families/expected.txt) lists every case by name, with ngspice's verdict beside
 ours, and `families.py` next to it runs them again. (Seven of the 66 families want ngspice or the SkyWater kit, and are
 skipped without. The numbers are a Mac's, and a PC with Linux gave the same.) We publish our wrong answers as a test
 that you can run. Ask your vendor for theirs.
 
-**All this has a price.** On our nine transient benchmarks this version takes 1.7 to 2.0 times the instructions of 0.0.4
-at the same tolerance (1.2 to 2.9 times, one by one), and its true error is a third to a half of what it was, though not
-smaller in every one. We made it right first. Fast is next, and until then we make no
-claims about speed.
+**What it costs.** We made it right first, and fast is under way. On our nine transient benchmarks, one thread against one
+on an i7-13700KF, at the default tolerance, this version takes 0.63 to 0.93 times the time of ngspice 47 on six and 1.4
+to 1.5 times on three: a ring oscillator, an adder of a thousand transistors, and a start-up of 400 steps. On those three
+its true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At `reltol=1e-4` it takes up to 3.8 times as long, and is
+right to 0.01 % on the same three. With the default number of threads the adder takes 0.86 times ngspice's time. If the
+true error must be below 0.1 %, Sumac takes 0.19 to 0.79 times as long on the eight that ngspice gets that right.
+
+On small power circuits ngspice is faster. Of the first forty of our list, at the default tolerance, Sumac gets 38 right
+and ngspice 27, 26 of them the same. On 21 of these Sumac takes 1.2 to 4.6 times as long, most often tens or hundreds of
+milliseconds. [The table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept the steps of your
+circuit short, and `tools/wp.py` compares at the same true error.
 
 ## How we check it
 
@@ -152,12 +167,20 @@ claims about speed.
   runs, 814,574 numbers. The transistors for 3.3 and 6 V are within 2e-5 of them in current. The diodes are far off at
   large forward currents and in their leakage, as they are in ngspice, and [this page](tests/foundry/foundry.md) says
   why. That is a comparison with another simulator. It says nothing about silicon.
+- **SPICE's MOSFET levels 1 to 3 and the VDMOS against ngspice** on 137 cards of our own at three temperatures: 407 comparisons
+  of currents, slopes, noise and charge, none out of tolerance, a millionth in DC and AC
+  ([the table](tests/kit/classic.md), which also names what differs on purpose).
+- **VBIC bipolars against ngspice:** one transistor at a time in 317 comparisons, from sweeps to noise, six cards in all
+  regions of operation at three temperatures ([the table](tests/kit/vbic.md)), and eleven circuits. Where ngspice is
+  wrong about them, [the manual](docs/manual.md#before-comparing-with-ngspice) says so with numbers.
 - **Designs that other people have published:** testbenches from public SkyWater and GF180MCU repositories, run in both
   simulators at two tolerances. [What came out](tests/corpus/RESULTS.md), and what did not run.
 - **Circuits with known answers:** the right answer follows from their own equations, as for an 8-bit SAR converter and
   a PLL with a transistor ring oscillator.
-- **Forty power circuits** against ngspice with short steps, against what the textbook says with the losses of the parts,
+- **50 power circuits** against ngspice with short steps, against what the textbook says with the losses of the parts,
   and against the law of flux in every coil.
+- **Other people's netlists, as they come:** of the 4,128 in the distributions of ngspice and Xyce 1,583 run, where 0.0.5
+  ran 1,313. [What stops the others](docs/manual.md#what-is-not-there).
 - **Oscillations that grow:** natural frequencies of random networks, known from exact arithmetic.
 - **Converged references:** transient benchmarks against ngspice runs that were tightened until the answer moved by less
   than 0.1 %. Xyce confirms them for the one form of the kit's library that it can read.

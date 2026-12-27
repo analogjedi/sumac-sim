@@ -27,10 +27,13 @@
 
 pub mod complex;
 pub mod dual;
+pub mod eigen;
 pub mod lane;
 pub mod math;
 pub mod processor;
+pub mod random;
 pub mod real;
+pub mod tracked;
 // What a processor with the instruction does not use is tested there all the same.
 #[cfg(any(sumac_software_fma, test))]
 mod software_fma;
@@ -38,3 +41,4 @@ mod software_fma;
 pub use complex::C64;
 pub use dual::Dual;
 pub use lane::{Blend, F64s, Lane, LaneWith, MaskOps, SimdLane};
+pub use tracked::Tracked;

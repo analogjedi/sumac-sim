@@ -1,0 +1,8 @@
+The resistance of a vswitch from its lower to its upper limit
+v1 a 0 1
+vc c 0 0
+s1 a b c 0 swn
+r1 b 0 1k
+.model swn vswitch(von=2 voff=1 ron=10 roff=1meg)
+.dc vc 0.5 2.5 0.125
+.end

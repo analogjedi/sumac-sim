@@ -1,0 +1,37 @@
+What libraries for PSpice use: smooth switches, their signs and names, a resistor with a temperature of its own
+.param beta=2.5 fast=1 slow=0 both={fast&~slow} one={slow|fast}
+.model hs vswitch(von=1.7 voff=1.1 ron=0.3 roff=3meg)
+.model ls vswitch(von=1.2 voff=1.8 ron=0.2 roff=5meg)
+.model lim iswitch(ion=3m ioff=1m ron=20 roff=1meg)
+.model hy vswitch(vt=1.4 vh=0.3 ron=50 roff=20meg)
+.model rq res(rsh=100 tc1=3m t_abs=-40)
+.model rc r(t_abs=-273.15)
+.options temp=60 gmin=3e-12
+Vcc vcc 0 dc 5 ac 0.2
+Vg g 0 dc 1.45 ac 1 pulse(0 3 0.2u 0.3u 0.2u 0.5u 1.3u)
+Shi vcc sw g 0 hs
+Slo sw 0 g 0 ls
+L1 sw out 2.2u
+C1 out s 1u
+R1 s 0 rq l=20u w=100u
+R2 out 0 rc 4.7
+Rf g f 700
+Vs f 0 0
+Wl vcc l Vs lim m=2
+Ql l b 0 qn {both*beta}
+.model qn npn(is=1e-15 bf=80 vaf=60 cje=1p cjc=0.6p tf=0.1n)
+Rb g b 82k
+Cl l 0 30p
+Rl l 0 2k
+Sh vcc h l 0 hy
+Rh h 0 3.3k
+Ch h 0 5p
+B1 q 0 v = ~(v(g)>1.5 & v(l)<2) + (v(h)>2 | ~v(g)) + v(s)*vt + temp*{gmin*1e10}
+Rx q 0 {1k*(one+vt+temp/100)}
+.dc Vg 0.9 2.1 0.05
+.dc Vcc 0 5 0.25
+.ac dec 5 1k 100meg
+.noise v(out) Vg dec 4 1k 10meg
+.noise v(l) Vcc dec 4 1k 10meg
+.tran 10n 5u
+.end

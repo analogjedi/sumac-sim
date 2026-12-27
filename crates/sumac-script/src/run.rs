@@ -498,6 +498,9 @@ pub(crate) fn kind_name(kind: Kind) -> &'static str {
         Kind::Ac => "ac",
         Kind::Tran => "tran",
         Kind::Noise | Kind::NoiseTotal => "noise",
+        Kind::Tf => "tf",
+        Kind::Sens => "sens",
+        Kind::Pz => "pz",
         Kind::Spectrum => "sp",
         Kind::Other => "unknown",
     }

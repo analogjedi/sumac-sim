@@ -1,0 +1,17 @@
+Two inverters made of vswitches and an RC between them
+* Each inverter pulls down through one model and up through another, with other limits.
+vdd vdd 0 3
+sn1 b 0 x 0 down
+sp1 b vdd vdd x up
+cb b 0 1p
+sn2 c 0 b 0 down
+sp2 c vdd vdd b up
+cc c 0 1p
+r1 b x 1meg
+c1 x c 10p
+.model down vswitch(von=2 voff=1 ron=100 roff=1e7)
+.model up vswitch(von=2.2 voff=1.2 ron=200 roff=1e7)
+.ic v(x)=0 v(b)=3 v(c)=0
+.options reltol=1e-4
+.tran 20n 200u 0 20n
+.end

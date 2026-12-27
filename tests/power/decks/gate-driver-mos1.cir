@@ -1,0 +1,17 @@
+Gate driver: four inverters of SPICE's level 1, each five times wider than the last, switch 1 nF at 1 MHz
+* Sizes for a gate of 1 um and a supply of 5 V. The last one has 3 ohm.
+vdd vdd 0 5
+vin in 0 pulse(0 5 0.1u 5n 5n 495n 1u)
+mn1 a in 0 0 n w=8u l=1u ad=16p as=16p pd=12u ps=12u
+mp1 a in vdd vdd p w=20u l=1u ad=40p as=40p pd=24u ps=24u
+mn2 b a 0 0 n w=40u l=1u ad=80p as=80p pd=44u ps=44u
+mp2 b a vdd vdd p w=100u l=1u ad=200p as=200p pd=104u ps=104u
+mn3 c b 0 0 n w=200u l=1u ad=400p as=400p pd=204u ps=204u
+mp3 c b vdd vdd p w=500u l=1u ad=1000p as=1000p pd=504u ps=504u
+mn4 out c 0 0 n w=1000u l=1u ad=2000p as=2000p pd=1004u ps=1004u
+mp4 out c vdd vdd p w=2500u l=1u ad=5000p as=5000p pd=2504u ps=2504u
+cl out 0 1n
+.model n nmos level=1 vto=0.7 kp=100u gamma=0.45 phi=0.65 lambda=0.02 tox=20n cgso=0.2n cgdo=0.2n cj=1e-4 mj=0.5 cjsw=0.2n mjsw=0.33 pb=0.8
+.model p pmos level=1 vto=-0.8 kp=40u gamma=0.55 phi=0.7 lambda=0.03 tox=20n cgso=0.2n cgdo=0.2n cj=1.5e-4 mj=0.5 cjsw=0.2n mjsw=0.33 pb=0.8
+.tran 2n 10u
+.end

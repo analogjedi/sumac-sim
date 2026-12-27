@@ -62,3 +62,46 @@ fn several_sources_move_together_or_not_at_all() {
         assert!((va - 2.0 * part).abs() < 1e-9 && (vb - (1.0 - part)).abs() < 1e-9, "{t:e}: {va} {vb}");
     }
 }
+
+/// A source that a program drives beside VBIC transistors, one of which heats itself, gives what the same
+/// edges in the netlist give.
+#[test]
+fn a_driven_source_beside_vbic_transistors() {
+    let deck = |source: &str| {
+        format!(
+            "vbic\n.model n npn level=4 is=1e-17 ibei=1e-19 rci=40 rbi=40 re=1 rcx=10 cje=4e-14 cjc=2e-14 tf=1e-11 vef=40\n\
+             .model w npn level=4 is=1e-17 ibei=1e-19 rci=40 rbi=40 re=1 rcx=10 cje=4e-14 cjc=2e-14 tf=1e-11 vef=40 rth=1000 cth=1e-12\n\
+             vcc vcc 0 3\nv1 in 0 {source}\nr1 in b 200\nq1 c b 0 0 n\nrc vcc c 1k\nr2 in e 200\nq2 d e 0 0 dt w\nrd vcc d 1k\n\
+             cl d 0 50f\n.options reltol=1e-5\n.end\n"
+        )
+    };
+    let (start, edge, stop) = (2e-9, 0.2e-9, 12e-9);
+    let run = |source: &str, driven: bool| {
+        let design = Design::parse(&deck(source), Path::new("vbic.cir"), &LoadOptions::default()).unwrap();
+        let mut sim = design.simulation().unwrap();
+        let of = ["c", "d", "dt"].map(|n| sim.signal_index(n).unwrap());
+        sim.start(&TranSpec { step: 1e-10, stop, max_step: Some(1e-10), uic: false }).unwrap();
+        let mut rows = Vec::new();
+        let mut now = 0.0;
+        for (until, value) in [(start, 0.6), (start + 5e-9, 0.95), (stop, 0.6)] {
+            if driven && now > 0.0 {
+                sim.set_all(&[("v1", value, edge)]).unwrap();
+            }
+            while now < until {
+                now = sim.propose(until).unwrap();
+                sim.commit(false).unwrap();
+            }
+            rows.push(of.map(|k| sim.value(k).unwrap()));
+        }
+        rows
+    };
+    let table = run("pwl(0 0.6 2n 0.6 2.2n 0.95 7n 0.95 7.2n 0.6)", false);
+    let host = run("0.6 external", true);
+    for (host, table) in host.iter().zip(&table) {
+        for (a, b) in host.iter().zip(table) {
+            assert!((a - b).abs() < 1e-4 * b.abs().max(1.0), "{host:?} and {table:?}");
+        }
+    }
+    // Both transistors conduct after the first edge, and the one gets warm.
+    assert!(host[1][0] < 1.0 && host[1][1] < 1.0 && host[1][2] > 0.5, "{host:?}");
+}

@@ -24,7 +24,7 @@
 use super::event::{EXACT, FOUND, NOTHING_SHORTER};
 use super::newton::Of;
 use super::{greater, largest, Attempt, Setting, Stepper, CASCADE, STARTING};
-use crate::equations::{Hold, Mode, Values};
+use crate::equations::{Hold, Mode, Values, Way};
 use crate::follow::{End, Follow, Held, Span, Units, JUMP};
 use crate::solver::{describe, finite, Reference};
 use crate::{Core, Error};
@@ -68,6 +68,14 @@ const CLOSE_BY: f64 = 1e-4;
 /// is 0.04 at most where a start holds its charges, and 0.5 at least where one does not.
 const FLOWS: f64 = 0.1;
 const ROUNDS: usize = 5;
+/// What conduction moves during a crossing becomes less as that becomes shorter, to an eighth
+/// from one trial to the next. What the sources force is the same in all. A charge is forced
+/// if no trial differs from the longest by more than this part, half way between the two.
+const SAME: f64 = 0.5;
+/// What the rounds leave has two parts. What flows becomes less as the crossing becomes shorter, and
+/// rounding becomes more, as voltages in it rise. Once a shorter one leaves more than this part of what the
+/// one before has left, flow is no longer what matters, and still shorter ones only add rounding.
+const NEARER: f64 = 0.5;
 
 /// How long the crossing of one jump is to take.
 pub(super) struct Quickness {
@@ -154,6 +162,46 @@ struct Given {
     memory: Vec<f64>,
     /// How long the first step is to be.
     h: f64,
+    /// How long each trial has taken so far, and by how much it has changed the charges.
+    trials: Vec<(f64, Vec<f64>)>,
+    /// The part of these changes that the sources force, if they force any: see [`Given::force`].
+    forced: Option<Vec<f64>>,
+}
+
+impl Given {
+    /// Find the nodes whose charge changes by as much however fast the start is crossed, and return whether
+    /// one of those is among them that conduction alone can discharge, which are `holding` theirs. A
+    /// controlled source across capacitors may ask for charge that gets there through a resistor
+    /// only. It then does so in no time, and the shorter the crossing, the higher the voltage
+    /// that drives it: no crossing holds that charge.
+    fn force(&mut self, nodes: usize, holding: &[(Unknown, u32)]) -> bool {
+        let by_length = |a: &&(f64, Vec<f64>), b: &&(f64, Vec<f64>)| a.0.total_cmp(&b.0);
+        let (Some(longest), Some(shortest)) = (self.trials.iter().max_by(by_length), self.trials.iter().min_by(by_length)) else {
+            return false;
+        };
+        // Conduction would not make enough of a difference between these.
+        if shortest.0 >= SAME * longest.0 {
+            return false;
+        }
+        let mut forced = vec![0.0; self.q0.len()];
+        for (u, (forced, &change)) in forced.iter_mut().zip(&longest.1).enumerate().take(nodes) {
+            if self.trials.iter().all(|t| (t.1[u] - change).abs() <= SAME * change.abs()) {
+                *forced = change;
+            }
+        }
+        let any = holding.iter().any(|h| forced[h.0 as usize] != 0.0);
+        self.forced = any.then_some(forced);
+        any
+    }
+
+    /// How the charges `q` differ from those given, but for what the sources force.
+    fn change(&self, q: &[f64]) -> Vec<f64> {
+        let mut change = minus(q, &self.q0);
+        if let Some(forced) = &self.forced {
+            change.iter_mut().zip(forced).for_each(|(change, forced)| *change -= forced);
+        }
+        change
+    }
 }
 
 /// What came of it.
@@ -164,6 +212,18 @@ struct Start {
     /// has to be told.
     too_far: bool,
     let_go: Option<(Unknown, f64)>,
+    /// By how many tolerances the charges have moved during the crossing, and by how many those of the
+    /// first point are still off after the rounds. Infinite if it never came to these.
+    off: f64,
+    left: f64,
+}
+
+impl Start {
+    /// Whether this one, from a shorter crossing than the `other` one, is not worth to be taken in its place:
+    /// that one is within the tolerance that every jump has, and this one is not much nearer.
+    fn no_nearer_than(&self, other: &Start) -> bool {
+        self.too_far && other.off <= HELD && other.left <= HELD && self.left > NEARER * other.left
+    }
 }
 
 impl Stepper {
@@ -250,7 +310,13 @@ impl Stepper {
     fn jumped(&mut self, core: &mut Core, change: &[f64], length: f64) -> Option<Unknown> {
         let flowed = self.response(core, change, Span::none(length));
         let (eq, reltol, from, to) = (&core.eq, core.opt.reltol, self.history.newest(), &self.x1);
-        let moved = |u: usize| (to[u] - from[u] - flowed[u]).abs() / (reltol * greater(self.size[u], to[u].abs()) + eq.least[u]);
+        let moved = |u: usize| {
+            let by = to[u] - from[u];
+            // Conduction seems to move the node of a derivative as far as its voltage goes, because
+            // the current of an even charge goes on through the crossing. But it is there already.
+            let stays = if eq.derivatives { by.abs() } else { f64::INFINITY };
+            stays.min((by - flowed[u]).abs()) / (reltol * greater(self.size[u], to[u].abs()) + eq.least[u])
+        };
         let most = (1..eq.sys.n_nodes()).max_by(|&a, &b| moved(a).total_cmp(&moved(b)))?;
         (moved(most) > COUNTED).then_some(most as Unknown)
     }
@@ -302,7 +368,7 @@ impl Stepper {
         let Core { eq, opt, drive, pool, stats, .. } = core;
         drive.at(t, &mut self.scratch);
         let mode =
-            Mode { time: t, charges: true, derivatives: false, sums: false, limiting: Limiting::Off, hold: self.hold, gmin: opt.gmin };
+            Mode { time: t, charges: true, way: Way::On, derivatives: false, sums: false, limiting: Limiting::Off, hold: self.hold, gmin: opt.gmin };
         eq.eval(x, &self.scratch, mode, there, pool);
         stats.checks += 1;
     }
@@ -530,19 +596,37 @@ impl Stepper {
     pub fn begin(&mut self, core: &mut Core) -> Result<Vec<f64>, Error> {
         let instant = self.instant(0.0);
         let (shortest, usual) = (INSTANTS * instant, greater(ACROSS * self.long, 2.0 * instant));
-        let given = Given {
+        let mut given = Given {
             x: self.history.newest().to_vec(),
             q0: self.q0.clone(),
             memory: self.values.memory.clone(),
             h: self.h,
+            trials: Vec::new(),
+            forced: None,
         };
+        let mut start = self.search(core, &mut given, usual, shortest);
+        if start.as_ref().map_or_else(no_way, |start| start.too_far) {
+            // A charge that the sources force looks like one that flows too fast for every crossing. With
+            // that known, the first crossing may do, or one that is short enough for all the others.
+            let follow = self.follow.as_ref().expect("made by the crossing");
+            if given.force(core.eq.sys.n_nodes(), &follow.holding) {
+                start = self.search(core, &mut given, usual, shortest);
+            }
+        }
+        let start = start?;
+        core.tell_let_go(start.let_go, 0.0);
+        Ok(start.moved)
+    }
+
+    /// Find out how long the start has to take, at first the `usual` time, and take it.
+    fn search(&mut self, core: &mut Core, given: &mut Given, usual: f64, shortest: f64) -> Result<Start, Error> {
         let mut h = usual;
-        let mut start = self.start(core, &given, h, h > shortest);
+        let mut start = self.start(core, given, h, h > shortest);
         // Transistors may need longer than that, as at any jump.
         let (mut longest, mut too_far) = (usual, false);
         while !too_far && longest < LONGEST * usual && start.as_ref().is_err_and(no_way) {
             longest = (longest / FASTER).min(LONGEST * usual);
-            match self.start(core, &given, longest, true) {
+            match self.start(core, given, longest, true) {
                 Err(e) if no_way(&e) => {}
                 Ok(found) if found.too_far => too_far = true,
                 found => (h, start) = (longest, found),
@@ -551,57 +635,78 @@ impl Stepper {
         // And what only conduction can change stays what it was.
         while h > shortest && start.as_ref().map_or_else(no_way, |start| start.too_far) {
             let shorter = greater(FASTER * h, shortest);
-            match (self.start(core, &given, shorter, shorter > shortest), &start) {
-                (Err(e), Ok(_)) if no_way(&e) => {
-                    // Then not so short. The last one may have been at the edge of rounding already: where
-                    // a coil hands its current to another through a diode, the nodes are at 1e10 V, and
-                    // the picofarads between them feel the last digit of that.
-                    start = self.start(core, &given, h, false);
-                    while h < usual && start.as_ref().is_err_and(no_way) {
-                        h = (h / FASTER).min(usual);
-                        start = self.start(core, &given, h, false);
-                    }
-                    break;
+            let found = self.start(core, given, shorter, shorter > shortest);
+            let back = match (&found, &start) {
+                (Err(e), Ok(_)) => no_way(e),
+                (Ok(new), Ok(old)) => new.no_nearer_than(old),
+                _ => false,
+            };
+            if back {
+                // Then not so short. The last one may have been at the edge of rounding already: where
+                // a coil hands its current to another through a diode, the nodes are at 1e10 V, and
+                // the picofarads between them feel the last digit of that.
+                start = self.start(core, given, h, false);
+                while h < usual && start.as_ref().is_err_and(no_way) {
+                    h = (h / FASTER).min(usual);
+                    start = self.start(core, given, h, false);
                 }
-                (Err(e), Err(_)) if no_way(&e) => h = shorter,
-                (found, _) => (h, start) = (shorter, found),
+                break;
+            }
+            h = shorter;
+            if !(found.as_ref().is_err_and(no_way) && start.is_err()) {
+                start = found;
             }
         }
         if too_far && start.as_ref().is_err_and(no_way) {
             // There is only the long one.
-            start = self.start(core, &given, longest, false);
+            start = self.start(core, given, longest, false);
         }
-        let start = start?;
-        core.tell_let_go(start.let_go, 0.0);
-        Ok(start.moved)
+        start
     }
 
     /// Begin with what was given, let what has to jump do so within about `h`, and make ready
     /// for the first step. If this is only a `trial`, a shorter time is tried next should this
     /// one turn out to be too long.
-    fn start(&mut self, core: &mut Core, given: &Given, h: f64, trial: bool) -> Result<Start, Error> {
+    fn start(&mut self, core: &mut Core, given: &mut Given, h: f64, trial: bool) -> Result<Start, Error> {
         let across = self.settle(core, given, h)?;
-        if trial && self.off(core, &minus(&self.q0, &given.q0), h) > HELD {
-            return Ok(Start { moved: Vec::new(), too_far: true, let_go: None });
+        let mut change = given.change(&self.q0);
+        if given.forced.is_none() {
+            given.trials.push((h, change.clone()));
         }
-        let (moved, held) = self.set_out(core, given, h, &across, trial)?;
-        let change = minus(&self.q0, &given.q0);
-        let too_far = !held || self.off(core, &change, h) > HELD;
+        let mut off = if trial || given.forced.is_some() { self.off(core, &change, h) } else { 0.0 };
+        if trial && off > HELD {
+            return Ok(Start { moved: Vec::new(), too_far: true, let_go: None, off, left: f64::INFINITY });
+        }
+        let (moved, left) = self.set_out(core, given, h, &across, trial)?;
+        if given.forced.is_none() {
+            // Where some are forced, what the crossing has said stands. The voltage that drives them makes its
+            // charges rough, and its tolerance is that of this voltage. By now the nodes are lower.
+            change = given.change(&self.q0);
+            off = self.off(core, &change, h);
+        }
+        let too_far = left > CLOSE_BY || off > HELD;
         let mut let_go = None;
-        if too_far {
+        if too_far || given.forced.is_some() {
             // A node that has been at 0 so far has no size of its own yet, and what it loses in
             // microvolts is not worth a word.
             self.floor = STARTING * largest(core.eq.sys.n_nodes(), |u| self.x1[u].abs());
-            let_go = self.let_go(core, &change, h, h > INSTANTS * self.instant(0.0));
+            if too_far {
+                let_go = self.let_go(core, &change, h, h > INSTANTS * self.instant(0.0));
+            }
+            if let Some(forced) = &given.forced {
+                // That is not held either.
+                let moved = self.by_conduction(core, |f| &f.holding, forced, Span::none(h));
+                let_go = moved.into_iter().filter(|m| m.1 > HELD).chain(let_go).max_by(|a, b| a.1.total_cmp(&b.1));
+            }
             self.floor = 0.0;
         }
-        Ok(Start { moved, too_far, let_go })
+        Ok(Start { moved, too_far, let_go, off, left })
     }
 
     /// Find the solution with the charges in `q0`, just after what has jumped at time 0 has
     /// done so within about `h`, and make ready for the first step. `across` is a solution
-    /// before that end. Returns what has moved, see [`Self::begin`], and whether the charges
-    /// are right. A `trial` in which they do not get so is given up at once.
+    /// before that end. Returns what has moved, see [`Self::begin`], and by how many
+    /// tolerances the charges are still off. A `trial` in which they do not get so is given up at once.
     fn set_out(
         &mut self,
         core: &mut Core,
@@ -609,10 +714,28 @@ impl Stepper {
         h: f64,
         across: &[f64],
         trial: bool,
-    ) -> Result<(Vec<f64>, bool), Error> {
-        // Not only to a tolerance or two.
-        for u in self.all_but_kept(core, &minus(&self.q0, &given.q0), h) {
+    ) -> Result<(Vec<f64>, f64), Error> {
+        let kept = if given.forced.is_some() {
+            // The voltage that drives a charge through a resistor in so short a time has made all of them
+            // rough. One more arrival finds them again without it, and two after that without the rest
+            // of it. Time 0 is on the straight line through the last two, which are two crossings later and
+            // three. What was given would contradict the sources.
+            for _ in 0..2 {
+                self.arrive(core, h)?;
+                self.q0.copy_from_slice(&self.q1);
+            }
+            self.arrive(core, h)?;
+            self.q0.iter_mut().zip(&self.q1).for_each(|(q0, later)| *q0 += 2.0 * (*q0 - later));
+            Vec::new()
+        } else {
+            // Not only to a tolerance or two.
+            self.all_but_kept(core, &given.change(&self.q0), h)
+        };
+        for &u in &kept {
             self.q0[u] = given.q0[u];
+        }
+        if !kept.is_empty() {
+            core.eq.links.even_out(&mut self.q0, &given.q0, |u| kept.contains(&(u as usize)));
         }
         // From these charges on nothing jumps any more.
         self.arrive(core, h)?;
@@ -621,7 +744,7 @@ impl Stepper {
         // the currents that go with them.
         let wanted = self.q0.clone();
         let mut there = self.q1.clone();
-        let (mut far, mut held) = (self.off(core, &minus(&there, &wanted), h), false);
+        let mut far = self.off(core, &minus(&there, &wanted), h);
         if let Some(driven) = self.driven(core)? {
             self.q0.iter_mut().zip(&driven).for_each(|(q0, rate)| *q0 -= h * rate);
         }
@@ -631,11 +754,11 @@ impl Stepper {
             }
             self.arrive(core, h)?;
             let still = self.off(core, &minus(&self.q1, &wanted), h);
-            held = still <= CLOSE_BY;
-            if held || trial && still > FLOWS * far {
+            let done = still <= CLOSE_BY || trial && still > FLOWS * far;
+            far = still;
+            if done {
                 break;
             }
-            far = still;
             there.copy_from_slice(&self.q1);
         }
         // The first step begins with the charges that are there, not with those less.
@@ -656,7 +779,7 @@ impl Stepper {
         // What flows into a capacitance at the start may be as large as the moment is short, as
         // in a jump. A current that stays is measured at the end of the first step.
         self.measure(&core.eq, true);
-        Ok((moved, held))
+        Ok((moved, far))
     }
 
     /// The longest first step, up to `most`, that passes over no mode of the circuit that grows.
@@ -731,7 +854,7 @@ impl Stepper {
         let Core { eq, opt, drive, pool, stats, .. } = core;
         drive.at(t, &mut self.drive);
         let mode =
-            Mode { time: t, charges: true, derivatives: false, sums: false, limiting: Limiting::On, hold: self.hold, gmin: opt.gmin };
+            Mode { time: t, charges: true, way: Way::On, derivatives: false, sums: false, limiting: Limiting::On, hold: self.hold, gmin: opt.gmin };
         eq.eval(&self.x1, &self.drive, mode, &mut self.values, pool);
         stats.checks += 1;
         self.values.current.clone()
@@ -740,6 +863,8 @@ impl Stepper {
     /// Cross to time 0 in a step of the given length, and again if that makes devices
     /// change their states, until none does.
     fn arrive(&mut self, core: &mut Core, length: f64) -> Result<(), Error> {
+        // A careful search that found nothing in one crossing says nothing about one of another length.
+        self.pace.futile = 0;
         self.hold = Hold::Switches;
         for _ in 0..CASCADE {
             match self.cross(core, 0.0, 1.0 / length)? {
@@ -760,5 +885,44 @@ impl Stepper {
             std::mem::swap(&mut self.values.memory, &mut self.values.new_memory);
         }
         Err(self.restless(core))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Given, Start};
+
+    /// What `trials` crossings, each an eighth as long as the last, say of one node that loses `change` in the
+    /// longest and `ratio` times as much in each that follows.
+    fn forced(trials: i32, change: f64, ratio: f64) -> Option<f64> {
+        let trials = (0..trials).map(|k| (1e-15 * 0.125f64.powi(k), vec![0.0, change * ratio.powi(k)])).collect();
+        let mut given = Given { x: vec![0.0; 2], q0: vec![0.0; 2], memory: Vec::new(), h: 1e-9, trials, forced: None };
+        given.force(2, &[(1, 0)]).then(|| given.forced.expect("found")[1])
+    }
+
+    /// Conduction moves an eighth in an eighth of the time, and a source as much in any time. Half of the longest is the
+    /// line between them, and one length alone tells nothing.
+    #[test]
+    fn a_charge_is_forced_if_it_is_the_same_in_every_crossing() {
+        assert_eq!(forced(3, -2e-9, 1.0), Some(-2e-9));
+        assert_eq!(forced(2, 2e-9, 0.55), Some(2e-9), "a leak beside it takes a part");
+        assert_eq!(forced(2, 2e-9, 0.45), None);
+        assert_eq!(forced(3, 2e-9, 0.6), None, "each is compared with the longest");
+        assert_eq!(forced(2, 2e-9, 1.55), None, "rounding that grows");
+        assert_eq!(forced(4, 2e-9, 0.125), None);
+        assert_eq!(forced(1, 2e-9, 1.0), None);
+        assert_eq!(forced(3, 0.0, 1.0), None);
+    }
+
+    /// The shorter crossing is given up only for one that is good enough itself, and only if it is not much nearer.
+    #[test]
+    fn a_shorter_crossing_is_given_up_only_for_a_good_one() {
+        let start = |too_far, off, left| Start { moved: Vec::new(), too_far, let_go: None, off, left };
+        let good = start(true, 0.5, 0.1);
+        assert!(start(true, 0.1, 0.06).no_nearer_than(&good));
+        assert!(!start(true, 0.1, 0.04).no_nearer_than(&good), "less than half is left");
+        assert!(!start(false, 0.1, 0.06).no_nearer_than(&good), "it holds");
+        assert!(!start(true, 3.0, 3.0).no_nearer_than(&start(true, 0.5, 2.1)), "the longer one is off after its rounds");
+        assert!(!start(true, 3.0, 3.0).no_nearer_than(&start(true, 2.1, 0.5)), "charge has leaked in the longer one");
     }
 }

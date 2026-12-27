@@ -2,7 +2,7 @@
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
-"""Forty power converters, rectifiers and charge pumps as designers draw them.
+"""Fifty power converters, rectifiers and charge pumps as designers draw them.
 
     python3 tests/power/power.py [--quick] [--reltol 1e-3,1e-4] [-j N] [--only TEXT] PROGRAM
 
@@ -17,6 +17,10 @@ current of the supply, a crest where the crest is what matters.  A line per run 
   stop     the program ended by itself with an error; the message follows
   crawls   no end within the limit
 
+and has the time by the clock, with all that is read before the analysis, and in brackets the
+seconds of the analysis by itself, as the program tells them.  Only those compare two programs:
+a kit takes one of them longer to read than the whole analysis.
+
 The references come from no run of this engine.  references.txt has them from
 ngspice at two tolerances with short longest steps, with the distance between the
 two.  circuits.py has beside most of them the value that the textbook's equation
@@ -28,6 +32,7 @@ circuit at 1e-3 only, half a minute of one core; tools/check does that.
 """
 import argparse
 import concurrent.futures
+import json
 import math
 import os
 import re
@@ -118,7 +123,7 @@ def is_ngspice(program):
 
 
 def run(program, name, reltol, work, limit, longest=0.0, source=None, extra=""):
-    """(state, message, seconds, steps, plot)"""
+    """(state, message, seconds, seconds of the analysis, steps, plot)"""
     text = "\n".join(lines(source or os.path.join(HERE, "decks", name + ".cir")))
     folder = tempfile.mkdtemp(prefix=f"{name}-{reltol:g}-", dir=work)
     try:
@@ -139,7 +144,7 @@ def run(program, name, reltol, work, limit, longest=0.0, source=None, extra=""):
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
-                return "crawls", f"no end after {limit:g} s", limit, 0, None
+                return "crawls", f"no end after {limit:g} s", limit, None, 0, None
         seconds = time.monotonic() - start
         with open(os.path.join(folder, "log"), errors="replace") as log:
             said = log.read()
@@ -156,13 +161,16 @@ def run(program, name, reltol, work, limit, longest=0.0, source=None, extra=""):
             spoken = [s.strip() for s in said.splitlines() if s.strip()]
             words = [s for s in spoken if re.search("error|too small|too many|rest at|converge", s, re.I)]
             message = (words or spoken or [f"exit code {code}"])[0 if not is_ngspice(program) else -1]
-            return "stop", message[:200], seconds, 0, None
+            return "stop", message[:200], seconds, None, 0, None
         steps = len(plot.axis)
-        stats = os.path.join(folder, "stats")
-        if os.path.exists(stats):
-            m = re.search(r'"accepted":(\d+)', "".join(lines(stats)))
-            steps = int(m.group(1)) if m else steps
-        return "ran", "", seconds, steps, plot
+        if is_ngspice(program):
+            m = re.search(r"Total analysis time \(seconds\) = ([0-9.eE+-]+)", said)
+            analysis = float(m.group(1)) if m else None
+        else:
+            with open(os.path.join(folder, "stats")) as f:
+                tran = [x for x in json.load(f)["analyses"] if x["type"] == "tran"][-1]
+            steps, analysis = tran["accepted"], tran["seconds"]
+        return "ran", "", seconds, analysis, steps, plot
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -294,12 +302,12 @@ def main():
 
         def one(job):
             name, reltol = job
-            state, text, seconds, steps, plot = run(program, name, reltol, work, a.limit)
+            state, text, seconds, analysis, steps, plot = run(program, name, reltol, work, a.limit)
             if state == "ran":
                 state, text = judge(name, reltol, plot, table)
-            return name, reltol, state, text, seconds, steps
+            return name, reltol, state, text, seconds, analysis, steps
 
-        for name, reltol, state, text, seconds, steps in pool.map(one, [(n, r) for n in names for r in reltols]):
+        for name, reltol, state, text, seconds, analysis, steps in pool.map(one, [(n, r) for n in names for r in reltols]):
             counts[state] = counts.get(state, 0) + 1
             before = wanted.get((name, reltol), "right")
             mark = ""
@@ -308,7 +316,8 @@ def main():
                 mark = f"  better, was {before}" if state == "right" else f"  WORSE, was {before}"
             # tools/check looks for what begins with one of these words.
             word = "FAIL " if "WORSE" in mark else ""
-            print(f"{word}{name:26} {reltol:<7g} {state:7} {steps:9d} steps {seconds:6.1f} s  {text}{mark}", flush=True)
+            alone = f"({analysis:.3f} s)" if analysis is not None else ""
+            print(f"{word}{name:26} {reltol:<7g} {state:7} {steps:9d} steps {seconds:6.1f} s {alone:>12}  {text}{mark}", flush=True)
     said = ", ".join(f"{counts[k]} {k}" for k in ("right", "WRONG", "stop", "crawls") if k in counts)
     print(f"{sum(counts.values())} runs: {said}; {worse} worse than expected")
     return 1 if worse else 0

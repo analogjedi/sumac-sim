@@ -15,6 +15,7 @@ mod cancel;
 mod drive;
 mod equations;
 mod error;
+mod few;
 mod follow;
 mod history;
 mod internals;
@@ -22,13 +23,16 @@ mod joined;
 mod noise;
 mod op;
 mod open;
+mod poles;
 mod pool;
 mod reduced;
 mod rest;
+mod sens;
 mod solver;
 mod steady;
 mod time;
 mod tran;
+mod transfer;
 
 pub use ac::frequencies;
 pub use cancel::Cancel;
@@ -38,13 +42,16 @@ pub use internals::Internal;
 pub use noise::{NoiseOrigin, NoisePoint, NoiseReport};
 pub use open::{Remark, Topic};
 pub use rest::{Growing, Stability, Verdict};
+pub use poles::PoleZero;
+pub use sens::{By, Sensitivity};
 pub use time::{instant, RESOLUTION};
 pub use tran::{Mark, Row};
+pub use transfer::Transfer;
 
 use drive::Drive;
 use equations::Equations;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Options, Sweep, SweepList, SweepScale, SweepTarget};
-use sumac_device::{lower, DeviceBuilder, System, UnknownKind};
+use sumac_device::{lower, AtEnd, DeviceBuilder, System, UnknownKind};
 use sumac_num::C64;
 use noise::{Density, Generators, Sum};
 use op::Dc;
@@ -102,6 +109,77 @@ pub struct Stats {
     pub short_questions: u64,
     /// Transient steps that are shorter only for the sake of an oscillation that no error shows.
     pub limited_steps: u64,
+    /// The accepted steps of transient analyses by what set their length, in the order of
+    /// [`SetBy::NAMES`]. Together they are `accepted`.
+    pub set_by: [u64; SetBy::NAMES.len()],
+    /// The same steps by the largest term of the estimate of their error, in the order of
+    /// [`ErrorTerm::NAMES`].
+    pub error_term: [u64; ErrorTerm::NAMES.len()],
+}
+
+/// What set the length of a step. Where several limits hold one step, the shortest counts, which
+/// is the last that made it shorter.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SetBy {
+    /// It ends at the end of the run or at a corner of a source.
+    End,
+    /// The longest step allowed.
+    Longest,
+    /// The question between the steps which modes grow: see `limited_steps`.
+    Held,
+    /// A source moves on a curve that a longer step would not show.
+    Wave,
+    /// The question at the step whether a mode grows too fast for it.
+    Growing,
+    /// The search for the moment at which a device changes its state.
+    Event,
+    /// It crosses a jump.
+    Jump,
+    /// It is as long as the jump before it, so that rates settle.
+    Settling,
+    /// A longer one from the same point was refused, or found no solution.
+    Refused,
+    /// Half of what is left to the end or a corner, so that no sliver is left before it.
+    Half,
+    /// An expression that contains the time does something within a longer one.
+    LookAhead,
+    /// The error of the step before.
+    Error,
+    /// That error allowed a longer one than a step may be after the one before it.
+    Growth,
+    /// A device asks for no longer one.
+    Device,
+    /// The start of the run or of what follows a corner.
+    Restart,
+}
+
+impl SetBy {
+    pub const NAMES: [&'static str; 15] = [
+        "end", "longest", "held", "wave", "growing", "event", "jump", "settling", "refused", "half", "look_ahead", "error",
+        "growth", "device", "restart",
+    ];
+}
+
+/// The terms of the estimate of a drawn step's error. See "Drawn steps" in docs/architecture.md.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ErrorTerm {
+    /// How far the solution is from where the last points said it would be.
+    Miss,
+    /// How far the drawing has moved a voltage, and a current of a source.
+    Guard,
+    CurrentsMoved,
+    /// The error of the third order, in the voltages and in the currents of sources.
+    VoltsOver,
+    CurrentsOver,
+    /// The current of a source breaks within the step.
+    Break,
+    /// The step was not drawn, or it is a first one and the estimate of its two stages was larger.
+    NotDrawn,
+}
+
+impl ErrorTerm {
+    pub const NAMES: [&'static str; 7] =
+        ["miss", "guard", "currents_moved", "volts_over", "currents_over", "break", "not_drawn"];
 }
 
 /// What a transient analysis should cover.
@@ -132,16 +210,69 @@ pub(crate) struct Core {
     opt: Options,
     drive: Drive,
     pool: Pool,
-    stats: Stats,
+    /// Not in line: a simulator is handed from function to function while it is made.
+    stats: Box<Stats>,
     cancel: Cancel,
     /// What the user should know about the analysis.
     warnings: Vec<String>,
     remarks: Vec<Remark>,
     /// States that cannot stand.
     notes: Vec<String>,
+    /// The devices that were held at the end of their range when an attempt at a solution
+    /// failed, what they said about it, and in how many attempts.
+    held: Vec<(String, AtEnd, usize)>,
+    /// Whether one of the warnings is about a division by 0.
+    divided: bool,
+}
+
+/// Where in the results a solution stands.
+#[derive(Clone, Copy)]
+enum Place {
+    OperatingPoint,
+    Sweep,
+    Time(f64),
 }
 
 impl Core {
+    /// `e`, and which device was held at the end of its range if that may be why. A search
+    /// that has gone wrong ends anywhere once in a while: what most attempts end with counts, and
+    /// before that an end to which a device gets by itself.
+    fn explained(&mut self, e: Error) -> Error {
+        let held = std::mem::take(&mut self.held);
+        let weight = |h: &(String, AtEnd, usize)| (h.1.by_itself, h.2);
+        let most = held.iter().map(weight).max();
+        match held.into_iter().find(|h| Some(weight(h)) == most) {
+            Some((device, AtEnd { how, .. }, _)) if e.no_solution() => Error::Held { error: Box::new(e), device, how },
+            _ => e,
+        }
+    }
+
+    /// Those there are belong to another analysis.
+    fn forget_warnings(&mut self) {
+        self.warnings.clear();
+        self.divided = false;
+    }
+
+    /// Say so if an expression divides by 0 at a solution. The numbers do not show it, and the
+    /// first one is reason enough to look at the netlist.
+    fn tell_division(&mut self, x: &[f64], place: Place) {
+        if self.divided {
+            return;
+        }
+        let time = if let Place::Time(t) = place { t } else { 0.0 };
+        let Some((device, why)) = self.eq.fault(x, time) else { return };
+        let at = match place {
+            Place::OperatingPoint => "at the operating point".to_string(),
+            Place::Sweep => "in the sweep".to_string(),
+            Place::Time(0.0) => "at t = 0".to_string(),
+            Place::Time(t) => format!("at t = {t:e} s"),
+        };
+        self.warnings.push(format!(
+            "'{device}': {why} {at}. The value there is the one a divisor of 1e-12 gives (further ones are not reported)"
+        ));
+        self.divided = true;
+    }
+
     /// A node has not kept its charge while a jump was crossed at time `t`, or a coil its flux,
     /// but has moved by so many tolerances.
     fn tell_let_go(&mut self, let_go: Option<(Unknown, f64)>, t: f64) {
@@ -161,6 +292,16 @@ pub struct Simulator {
     circuit: Circuit,
     core: Core,
     dc: Dc,
+    /// The nodes that are integrals, and 0 V: where a DC solution holds them that do not rest.
+    at_zero: Vec<(NodeId, f64)>,
+    /// Those of them that the last DC solution holds.
+    kept: Vec<(NodeId, f64)>,
+    /// The integrals that are part of loops, see [`op::loops`].
+    loops: Vec<Vec<Unknown>>,
+    /// The same for a transient analysis, in which one that `.ic` names is a number.
+    loops_started: Vec<Vec<Unknown>>,
+    /// Whether something flows into an integral that the last DC solution holds.
+    integrates: bool,
     /// What the DC equations do not say.
     open: Open,
     /// Last DC solution.
@@ -183,15 +324,25 @@ impl Simulator {
         let names = circuit.devices.iter().map(|d| d.name.clone()).collect();
         let mut sys = lower(&circuit, builders)?;
         let mut open = Open::close(&mut sys, &circuit);
-        let eq = Equations::new(sys, names, &circuit.options);
+        let mut eq = Equations::new(sys, names, &circuit.options);
+        eq.derivatives = !circuit.derivatives.is_empty();
         let laws = open.usual_laws(&eq.sys, &circuit);
-        let opt = circuit.options.clone();
-        let threads = match opt.threads {
-            0 => eq.useful_threads().min(fast_cores()),
-            n => n,
+        let at_zero: Vec<(NodeId, f64)> = circuit.integrals.iter().map(|&node| (node, 0.0)).collect();
+        let loops = if at_zero.is_empty() { Vec::new() } else { op::loops(&eq, &circuit, &circuit.given_integrals) };
+        let loops_started = if circuit.started_integrals.is_empty() {
+            loops.clone()
+        } else {
+            op::loops(&eq, &circuit, &[&circuit.given_integrals[..], &circuit.started_integrals].concat())
         };
+        let opt = circuit.options.clone();
+        let threads = threads(opt.threads, eq.useful_threads(), fast_cores);
         Ok(Simulator {
-            dc: Dc::with(&eq, laws),
+            dc: Dc::with(&eq, laws, &circuit.integrals),
+            kept: at_zero.clone(),
+            at_zero,
+            loops,
+            loops_started,
+            integrates: false,
             open,
             x: vec![0.0; eq.len()],
             solved: false,
@@ -202,11 +353,13 @@ impl Simulator {
             core: Core {
                 drive: Drive::new(&eq.sys),
                 pool: Pool::new(threads),
-                stats: Stats::default(),
+                stats: Box::default(),
                 cancel: Cancel::new(),
                 warnings: Vec::new(),
                 remarks: Vec::new(),
                 notes: Vec::new(),
+                held: Vec::new(),
+                divided: false,
                 opt,
                 eq,
             },
@@ -221,7 +374,7 @@ impl Simulator {
 
     /// Work done so far by all analyses.
     pub fn stats(&self) -> Stats {
-        self.core.stats
+        *self.core.stats
     }
     /// What the user should know about the present transient analysis: initial
     /// conditions that contradict each other, and the first jump. About any analysis: that
@@ -265,10 +418,18 @@ impl Simulator {
         &self.x
     }
 
-    /// Returns whether the solution is no steady state but the start of a movement.
+    /// Find an operating point. Returns whether it is no steady state but the start of a movement.
     fn solve_dc(&mut self, purpose: Purpose) -> Result<bool, Error> {
+        let moves = self.find_dc(purpose)?;
+        self.core.tell_division(&self.x, Place::OperatingPoint);
+        Ok(moves)
+    }
+
+    /// The same for a solution that becomes another row than that of an operating point.
+    fn find_dc(&mut self, purpose: Purpose) -> Result<bool, Error> {
         // Those of the point before say nothing about this one, nor if there is none.
         self.core.notes.clear();
+        self.core.held.clear();
         let mut b = vec![0.0; self.core.eq.len()];
         // Only a transient analysis holds initial conditions, and it starts
         // from the waveforms: a DC value given beside them does not apply.
@@ -279,37 +440,96 @@ impl Simulator {
             self.core.drive.dc(&mut b);
         }
         if purpose == Purpose::SmallSignals {
-            self.core.warnings.clear();
+            self.core.forget_warnings();
         }
-        let hold = if hold_ics { &self.circuit.ics[..] } else { &[] };
-        let mut other = self.solver_for(hold)?;
+        let mut hold = if hold_ics && !self.circuit.ics.is_empty() { self.circuit.ics.clone() } else { self.at_zero.clone() };
+        let mut other = self.solver_for(&hold, hold_ics)?;
         let dc = other.as_mut().unwrap_or(&mut self.dc);
+        dc.hold_exactly();
         let mut x = std::mem::take(&mut self.x);
-        let guess = if self.solved { &[][..] } else { &self.circuit.nodesets };
         let r = steady::may_rest(&self.core, &self.circuit, dc, purpose);
-        let mut r = r.and_then(|()| dc.solve(&mut self.core, &b, guess, hold, &mut x, self.solved));
+        // Where a loop rested at the point before it does so near by at this one, as a rule.
+        let mut near = false;
+        if !hold_ics && self.solved && r.is_ok() && self.kept.len() < hold.len() {
+            near = dc.solve(&mut self.core, &b, &[], &self.kept, &mut x, true).is_ok();
+            if near {
+                hold.clone_from(&self.kept);
+            } else {
+                x.fill(0.0);
+                self.solved = false;
+            }
+        }
+        let guess = if self.solved { &[][..] } else { &self.circuit.nodesets };
+        let mut r = r.and_then(|()| if near { Ok(()) } else { dc.solve(&mut self.core, &b, guess, &hold, &mut x, self.solved) });
         if let Some(conductances) = dc.misplaced(&self.core.eq, &r) {
-            r = self.open.laws(&self.core.eq.sys, &self.circuit, &held(hold), &conductances).and_then(|laws| {
+            r = self.open.laws(&self.core.eq.sys, &self.circuit, &held(&hold), &conductances).and_then(|laws| {
                 dc.place(&self.core.eq, laws);
-                dc.solve(&mut self.core, &b, guess, hold, &mut x, self.solved || r.is_ok())
+                dc.solve(&mut self.core, &b, guess, &hold, &mut x, self.solved || r.is_ok())
             });
         }
+        let loops = if hold_ics { &self.loops_started } else { &self.loops };
+        // A charge pump leaves a node open while the integrals are held.
+        let open = match &r {
+            _ if self.at_zero.is_empty() => false,
+            Err(Error::Singular { .. }) => true,
+            Err(Error::NoConvergence { .. }) => dc.left_open(&mut self.core, &b, &hold, None).is_some(),
+            Ok(()) => dc.left_open(&mut self.core, &b, &hold, Some(&x)).is_some(),
+            Err(_) => false,
+        };
+        if open {
+            let (nodesets, before) = (&self.circuit.nodesets, r.is_ok().then(|| x.clone()));
+            let mut found = dc.let_go_at_once(&mut self.core, &b, nodesets, loops, &mut hold, &mut x);
+            if let Ok(false) = found {
+                found = dc.hold_softly(&mut self.core, &b, nodesets, loops, &mut hold, &mut x);
+            }
+            r = match found {
+                Ok(true) => Ok(()),
+                Ok(false) if before.is_some() => {
+                    x = before.unwrap();
+                    dc.solve(&mut self.core, &b, &[], &hold, &mut x, true)
+                }
+                Ok(false) => {
+                    let given = op::given_in_loops(&self.core.eq, &self.circuit, loops);
+                    match dc.undecided_by(&mut self.core, &b, nodesets, &given, loops, &hold) {
+                        Ok(Some((u, open))) => Err(steady::undecided(&self.circuit, &hold, u, &open)),
+                        Ok(None) => r,
+                        Err(e) => Err(e),
+                    }
+                }
+                Err(e) => Err(e),
+            };
+        }
+        let r = r.and_then(|()| dc.let_rest(&mut self.core, &b, loops, &mut hold, &mut x));
         let r = r.and_then(|()| steady::settle(&mut self.core, &self.circuit, &self.open, dc, purpose, &mut b, &mut x));
         self.x = x;
         self.solved = r.is_ok();
         if r.is_err() {
             self.x.fill(0.0);
         }
-        let moves = r?;
+        let moves = r.map_err(|e| {
+            // The circuit may have no point to start from: more can be said about that.
+            let e = match e {
+                Error::NoConvergence { unknowns, .. } if hold_ics => Error::NoStart { unknowns },
+                other => other,
+            };
+            self.core.explained(e)
+        })?;
         if let Some(remark) = other.as_ref().unwrap_or(&self.dc).remark(&self.core.eq) {
             remark.join(&mut self.core.remarks);
         }
-        for &(node, v) in hold {
-            let got = self.x[node as usize];
-            if (got - v).abs() > 1e-3 * v.abs() + 1e-5 {
-                let name = self.circuit.node_name(node);
-                return Err(Error::Request(format!("cannot hold v({name}) at {v} V: the circuit fixes it at {got} V")));
-            }
+        if let Some((node, v)) = op::not_kept(&hold, &self.x) {
+            let (name, got) = (self.circuit.node_name(node), self.x[node as usize]);
+            return Err(Error::Request(format!("cannot hold v({name}) at {v} V: the circuit fixes it at {got} V")));
+        }
+        // Where something flows into an integral that is held, the circuit does not stay. The
+        // solver that found the solution knows it, and that need not be the usual one.
+        let flows = &other.as_ref().unwrap_or(&self.dc).values.current;
+        let moves_on = |u: &NodeId| self.circuit.integrals.contains(u) && flows[*u as usize].abs() > self.core.opt.abstol;
+        let moving: Vec<NodeId> = hold.iter().map(|h| h.0).filter(moves_on).collect();
+        self.integrates = !moving.is_empty();
+        self.tell_where_loops_rest(purpose, &hold, &moving);
+        if !hold_ics {
+            self.kept = hold;
         }
         Ok(moves)
     }
@@ -403,7 +623,8 @@ impl Simulator {
     }
 
     fn solve_and_remember(&mut self) -> Result<(), Error> {
-        self.solve_dc(Purpose::Rest)?;
+        self.find_dc(Purpose::Rest)?;
+        self.core.tell_division(&self.x, Place::Sweep);
         let v = &mut self.dc.values;
         v.memory.copy_from_slice(&v.new_memory);
         Ok(())
@@ -486,7 +707,14 @@ impl Simulator {
         self.core.drive.ac(&mut re, &mut im);
         for f in list {
             self.core.cancel.check()?;
-            s.set_frequency(&self.core.eq, f)?;
+            s.set_frequency(&self.core.eq, f).map_err(|e| match e {
+                // Unless something feeds it back, nothing holds an integral there.
+                Error::Singular { unknowns } if f == 0.0 && !self.at_zero.is_empty() => Error::NoSteadyState(format!(
+                    "at 0 Hz the integral over time at {} is infinite. Start the sweep above 0 Hz",
+                    unknowns.join(", ")
+                )),
+                e => e,
+            })?;
             s.respond(&self.core.eq, &re, &im, &mut x, &mut self.core.stats)?;
             each(f, &x);
         }
@@ -579,15 +807,23 @@ impl Simulator {
         if !ok(spec.step) || !ok(spec.stop) || !spec.max_step.is_none_or(ok) {
             return Err(Error::Request("transient analysis needs positive step and stop times".into()));
         }
+        for d in &self.circuit.devices {
+            let made = d.source.as_ref().and_then(|s| s.wave.as_ref()?.made_until());
+            if let Some((what, until)) = made.filter(|m| spec.stop > m.1) {
+                let (until, stop) = (open::amount(until, "s"), open::amount(spec.stop, "s"));
+                return Err(Error::Request(format!("the {what} of '{}' was made for {until}, and this analysis runs to {stop}", d.name)));
+            }
+        }
         self.stepper = None;
         self.watch = None;
-        self.core.warnings.clear();
+        self.core.forget_warnings();
         self.core.notes.clear();
         // The first of these in a run is reported.
         let stats = &mut self.core.stats;
         (stats.jumps, stats.unheld) = (0, 0);
         (stats.events_not_located, stats.blind_first_steps) = (0, 0);
         self.core.drive.settle();
+        self.core.eq.follow_integrals(&self.circuit.integrals, self.core.opt.vntol, spec.stop);
         let mut q_shift = Vec::new();
         let mut moves = false;
         if spec.uic {
@@ -619,10 +855,7 @@ impl Simulator {
             drive.at(0.0, &mut b);
             eq.settle_inside(&mut self.x, &b, &mut self.dc.values, opt.gmin, pool);
         } else {
-            moves = self.solve_dc(Purpose::Transient).map_err(|e| match e {
-                Error::NoConvergence { unknowns, .. } => Error::NoStart { unknowns },
-                other => other,
-            })?;
+            moves = self.find_dc(Purpose::Transient)?;
         }
         let max_step = spec.max_step.unwrap_or_else(|| spec.step.min(spec.stop / 50.0));
         let rates = if moves { steady::begin_moving(&mut self.core, max_step, &mut self.x) } else { None };
@@ -635,14 +868,18 @@ impl Simulator {
         if let Some(rates) = rates {
             s.moves_already(&rates);
         } else if spec.uic || moves || !self.circuit.ics.is_empty() {
-            let moved = s.begin(&mut self.core)?;
+            let moved = s.begin(&mut self.core).map_err(|e| s.explained(&mut self.core, e))?;
             if spec.uic {
                 self.core.warnings.extend(self.contradiction(s.committed(), &moved));
             }
         }
+        self.core.tell_division(s.committed(), Place::Time(0.0));
         if self.core.opt.stability > 0 {
             let mut watch = Box::new(Watch::new(&self.core, self.circuit.node_count(), spec.stop));
-            let rests = !spec.uic && !moves && self.circuit.ics.is_empty();
+            // The start that every integral has by itself is no initial condition of the netlist.
+            let (integrals, started) = (&self.circuit.integrals, &self.circuit.started_integrals);
+            let by_itself = |n: &NodeId| integrals.contains(n) && !started.contains(n);
+            let rests = !spec.uic && !moves && !self.integrates && self.circuit.ics.iter().all(|h| by_itself(&h.0));
             if let Err(e) = watch.start(&mut self.core, &mut s, rests) {
                 // Begin again from nothing: from this solution one would come out that differs in
                 // its last digits.
@@ -754,12 +991,12 @@ impl Simulator {
             // Only if this was stopped when the last step was committed.
             w.look(&mut self.core, s)?;
         }
-        let before = self.core.stats;
+        let before = *self.core.stats;
         let end = s.propose(&mut self.core, limit);
         if let Some(w) = &mut self.watch {
             w.proposed(&before, &self.core.stats);
         }
-        end
+        end.map_err(|e| s.explained(&mut self.core, e))
     }
     /// Accept the proposed step. Set `corner` if something outside the circuit
     /// changes abruptly at this time.
@@ -783,8 +1020,8 @@ impl Simulator {
     /// Let an external source move to `value` within `ramp` seconds, starting at
     /// the committed time.
     pub fn set_external(&mut self, dev: DeviceId, value: f64, ramp: f64) -> Result<(), Error> {
-        let t = self.stepper.as_ref().map_or(0.0, |s| s.time);
-        self.core.drive.set(&self.circuit, dev, value, t, ramp)?;
+        let (t, gap) = self.stepper.as_ref().map_or((0.0, 0.0), |s| (s.time, s.instant(s.time)));
+        self.core.drive.set(&self.circuit, dev, value, t, gap, ramp)?;
         if let Some(s) = &mut self.stepper {
             s.restart(&self.core.drive);
         }
@@ -796,9 +1033,9 @@ impl Simulator {
     /// shortened for the corner once, not once per source. It starts afresh even
     /// if nothing changes: a caller may know that the last points mislead.
     pub fn set_externals(&mut self, changes: &[(DeviceId, f64, f64)]) -> Result<(), Error> {
-        let t = self.stepper.as_ref().map_or(0.0, |s| s.time);
+        let (t, gap) = self.stepper.as_ref().map_or((0.0, 0.0), |s| (s.time, s.instant(s.time)));
         for &(dev, value, ramp) in changes {
-            self.core.drive.set(&self.circuit, dev, value, t, ramp)?;
+            self.core.drive.set(&self.circuit, dev, value, t, gap, ramp)?;
         }
         if let Some(s) = &mut self.stepper {
             s.restart(&self.core.drive);
@@ -827,7 +1064,29 @@ impl Simulator {
     }
 }
 
+/// Threads for a circuit that is worth `useful` ones, where the caller asks for `wanted` or, with 0,
+/// leaves it to us. On Linux the number of cores is read from several files, so it is asked for only
+/// where it matters: small circuits are simulated by the thousand.
+fn threads(wanted: usize, useful: usize, cores: impl FnOnce() -> usize) -> usize {
+    match wanted {
+        0 if useful > 1 => useful.min(cores()),
+        0 => 1,
+        n => n,
+    }
+}
+
 /// Processor cores worth using for numerical work.
 fn fast_cores() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_small_circuit_does_not_ask_for_the_cores() {
+        let asked = || -> usize { panic!("asked") };
+        assert_eq!(super::threads(0, 1, asked), 1);
+        assert_eq!(super::threads(3, 100, asked), 3);
+        assert_eq!((super::threads(0, 5, || 8), super::threads(0, 100, || 8), super::threads(0, 100, || 1)), (5, 8, 1));
+    }
 }

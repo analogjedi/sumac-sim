@@ -17,6 +17,7 @@ compile_error!(
 /// be there (see `.cargo/config.toml`), unless the build says `--cfg sumac_software_fma`:
 /// then our own code computes the same bits without it.
 #[inline(always)]
+#[allow(clippy::disallowed_methods)] // The one place for it: see clippy.toml.
 pub fn fma(a: f64, b: f64, c: f64) -> f64 {
     #[cfg(sumac_software_fma)]
     return crate::software_fma::fma(a, b, c);

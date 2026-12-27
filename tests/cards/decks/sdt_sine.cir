@@ -1,0 +1,9 @@
+The integral of a sine, and of a product, as Xyce writes it
+v1 1 0 sin(0 1 1k)
+b1 a 0 v={sdt(v(1))}
+b2 b 0 v={0.25+sdt(v(1)*v(1))}
+r1 a 0 1k
+r2 b 0 1k
+.tran 1u 2m
+.options timeint reltol=1e-6 abstol=1e-12
+.end

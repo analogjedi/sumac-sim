@@ -1,0 +1,25 @@
+transfer functions, sensitivities, poles and zeros of a tuned stage and of linear circuits beside it
+* The stage: a transistor, a tank with losses, a coil that couples it to the next resistor.
+v1 in 0 dc 5 ac 1
+r1 in b 100k
+r2 b 0 20k
+rc in x 500
+l1 x c 10u
+l2 y 0 2u
+k1 l1 l2 0.4
+r3 y 0 1k
+c1 x c 47p
+q1 c b e qn
+re e 0 500 m=2 tc1=1m
+ce e 0 1u
+.model qn npn(bf=100 is=1e-15 vaf=50 cje=1p cjc=0.5p tf=0.1n)
+.options temp=35
+.tf v(c) v1
+.tf i(v1) v1
+.sens v(c, e)
+.pz in 0 c 0 vol pz
+.pz b 0 y 0 cur pz
+.print tf all
+.print sens rc rc_scale re_m v1
+.print pz all
+.end

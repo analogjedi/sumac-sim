@@ -24,6 +24,6 @@ pub use expr::{calls, names, parse, parse_list, signals, Expr};
 pub use format::{digits, engineering, figure, number, short};
 pub use functions::built_in;
 pub use measure::{lacks_analysis, line, parse_measure, places, Measure};
-pub use spectrum::{fft, fourier, fourier_text, linearize, parse_fourier, Window, HARMONICS};
+pub use spectrum::{causal_sum, fft, fourier, fourier_text, linearize, parse_fourier, Window, HARMONICS};
 pub use table::{table, table_text};
 pub use types::{Fourier, Function, Harmonic, Kind, Measured, Plotted, Problem, Row, Scope, Table, Values, Vector};

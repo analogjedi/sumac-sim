@@ -199,6 +199,30 @@ fn a_solution_outside_the_domain_is_reported() {
     assert_eq!(exact(Expr::bin(BinOp::Or, Expr::Not(Box::new(positive())), above(ln(x()))), -1.0), Ok(1.0));
 }
 
+#[test]
+fn a_division_by_zero_is_found_behind_other_mistakes() {
+    let (x, num) = (|| Expr::Var(0), Expr::Num);
+    let over = |a, b| Expr::bin(BinOp::Div, a, b);
+    let root = || Expr::call1(Func::Sqrt, Expr::bin(BinOp::Sub, x(), num(1.0)));
+    let asked = |e: E, at: f64| {
+        let p = Program::new(e, 1);
+        assert!(p.can_divide_by_zero());
+        p.divides_by_zero(&[at])
+    };
+    assert!(asked(over(num(1.0), x()), 0.0) && !asked(over(num(1.0), x()), 1e-300));
+    assert!(asked(over(num(1.0), x()), -0.0));
+    assert!(asked(Expr::bin(BinOp::Rem, num(3.0), x()), 0.0));
+    assert!(asked(Expr::bin(BinOp::Rem, x(), num(0.0)), 2.0), "a number can be wrong as well");
+    assert!(asked(over(root(), x()), 0.0) && asked(Expr::call1(Func::Ln, over(num(-1.0), x())), 0.0));
+    // The branch that is not taken, and the root alone.
+    let choice = Expr::If(Box::new(Expr::bin(BinOp::Gt, x(), num(0.0))), Box::new(over(num(1.0), x())), Box::new(root()));
+    assert!(!asked(choice, 0.0));
+    for e in [over(x(), num(2.0)), Expr::bin(BinOp::Pow, x(), num(-2.0)), root(), Expr::bin(BinOp::Rem, x(), num(2.0))] {
+        let p = Program::new(e, 1);
+        assert!(!p.can_divide_by_zero() && !p.divides_by_zero(&[0.0]));
+    }
+}
+
 const ONE_ARGUMENT: [Func; 24] = [
     Func::Sqrt,
     Func::Exp,

@@ -1,0 +1,9 @@
+The resistance of an iswitch from its lower to its upper limit
+v1 a 0 1
+ic 0 c 0
+vm c 0 0
+w1 a b vm swn
+r1 b 0 1k
+.model swn iswitch(ion=2m ioff=1m ron=10 roff=1meg)
+.dc ic 0.5m 2.5m 0.125m
+.end

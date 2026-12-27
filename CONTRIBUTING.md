@@ -35,7 +35,8 @@ The rules are in [docs/architecture.md](docs/architecture.md#rules-for-contribut
 - The crates depend on nothing outside this repository. Ask before you change that.
 - New source files get the license notice from `tools/licence-headers`. `git add` them first: it sees what git tracks.
 - This tree is not formatted with rustfmt. Switch off "format on save", or your patch will be about everything.
-  `cargo clippy` runs through and has opinions that we have not followed. It is not part of the check.
+  `cargo clippy` runs through and has opinions that we have not followed. It is not part of the check, but for the methods
+  in `clippy.toml`, which the tests of `tools/` look for.
 
 ## The check
 

@@ -8,6 +8,9 @@
 //! `* / % \`, `+ -`, comparisons, `==` and `!=`, `&&`, `||`, `?:`. So `-2^2` is
 //! -4, and `a*-b^2` is `-(a*b^2)`; ngspice gets a sign after an operator wrong.
 //!
+//! PSpice writes `&`, `|` and `~` for `&&`, `||` and `!`. They mean nothing else, so both
+//! ways are read everywhere. Its `^`, an exclusive or, is the power here, as in ngspice.
+//!
 //! Quotes and braces only group, at any depth: `{a+{b}}`, `'a'`, `{"a"}`.
 
 use crate::number::{self, Place};
@@ -116,7 +119,7 @@ pub(crate) fn extent<'d>(s: &'d str, from: usize) -> Res<'d, usize> {
         let Some(&c) = b.get(at) else { break };
         if wants_value {
             match c {
-                b'+' | b'-' | b'!' => {
+                b'+' | b'-' | b'!' | b'~' => {
                     at += 1;
                     continue;
                 }
@@ -150,7 +153,7 @@ pub(crate) fn extent<'d>(s: &'d str, from: usize) -> Res<'d, usize> {
                 b'*' if two == b"**" => 2,
                 b'<' | b'>' | b'=' | b'!' if two == b"<=" || two == b">=" || two == b"==" || two == b"!=" || two == b"<>" => 2,
                 b'&' | b'|' if two == b"&&" || two == b"||" => 2,
-                b'+' | b'-' | b'*' | b'/' | b'^' | b'%' | b'\\' | b'<' | b'>' | b'?' | b':' => 1,
+                b'+' | b'-' | b'*' | b'/' | b'^' | b'%' | b'\\' | b'<' | b'>' | b'?' | b':' | b'&' | b'|' => 1,
                 _ => break,
             };
             wants_value = true;
@@ -287,6 +290,8 @@ impl<'d> Parser<'d> {
         let (token, op, own) = match rest {
             [b'|', b'|', ..] => (2, BinOp::Or, 1),
             [b'&', b'&', ..] => (2, BinOp::And, 2),
+            [b'|', ..] => (1, BinOp::Or, 1),
+            [b'&', ..] => (1, BinOp::And, 2),
             [b'=', b'=', ..] => (2, BinOp::Eq, self.equality),
             [b'!', b'=', ..] | [b'<', b'>', ..] => (2, BinOp::Ne, self.equality),
             [b'<', b'=', ..] => (2, BinOp::Le, 4),
@@ -339,7 +344,7 @@ impl<'d> Parser<'d> {
 
     fn sign(&mut self) -> Res<'d, Sized<'d>> {
         let c = self.peek();
-        if !matches!(c, b'+' | b'-' | b'!') {
+        if !matches!(c, b'+' | b'-' | b'!' | b'~') {
             return self.power();
         }
         self.at += 1;
@@ -350,7 +355,7 @@ impl<'d> Parser<'d> {
         Ok(match (c, e) {
             (b'-', Expr::Num(n)) => (Expr::Num(-n), d),
             (b'-', e) => (Expr::Neg(Box::new(e)), d + 1),
-            (b'!', e) => (Expr::Not(Box::new(e)), d + 1),
+            (b'!' | b'~', e) => (Expr::Not(Box::new(e)), d + 1),
             (_, e) => (e, d),
         })
     }
@@ -540,6 +545,21 @@ mod tests {
             ("1?2:0?3:4", 2.0),
             ("0?2:0?3:4", 4.0),
             ("1+1>1 ? 5 : 6", 5.0),
+            // PSpice's signs, with the precedence of the doubled ones.
+            ("1 > 2 | 3 >= 3 & 1", 1.0),
+            ("1 | 1 & 0", 1.0),
+            ("(1 | 1) & 0", 0.0),
+            ("0 | 0 || 0 | 1", 1.0),
+            ("2 & 3 && 4", 1.0),
+            ("1 & 0", 0.0),
+            ("0 & 1", 0.0),
+            ("0 & 0", 0.0),
+            ("0 | 0", 0.0),
+            ("0 | 1", 1.0),
+            ("~1 + 7", 7.0),
+            ("~0", 1.0),
+            ("~~5", 1.0),
+            ("~(~1&1)", 1.0),
             ("{1+{2*'3'}}", 7.0),
             ("\"-1*-2.071\"", 2.071),
             ("'100.001n'", 100.001e-9),
@@ -568,7 +588,8 @@ mod tests {
             ("f(1,", "expected a value"),
             ("f(1 2)", "expected ',' or ')' before '2'"),
             ("v()", "expected a node name"),
-            ("a & b", "expected an operator before '&'"),
+            ("a & & b", "expected a value before '&'"),
+            ("a ~ b", "expected an operator before '~'"),
             ("3*4k7", "'4k7' is not a number"),
             ("a \u{e9}+ $", "expected an operator before"),
         ] {
@@ -596,6 +617,7 @@ mod tests {
             ("-a off", "-a"),
             ("-1n,2", "-1n"),
             ("4.8.2 x=1", "4.8.2"),
+            ("~a & b |c d=5", "~a & b |c"),
         ] {
             assert_eq!(&text[..extent(text, 0).unwrap()], first);
         }

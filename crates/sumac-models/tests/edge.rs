@@ -120,7 +120,7 @@ fn a_switch_changes_on_solutions_not_on_predictions() {
     let mut limit = vec![0.0; batch.topology().limit_layout().len(1)];
     let mut eval = |control: f64, memory: &[f64], limiting| {
         let x = memory_of(control);
-        let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting, gmin: 1e-12 };
+        let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting, gmin: 1e-12 };
         let r = eval_with_memory(batch, &cx, &limit, memory, usize::MAX);
         limit.clone_from(&r.limit);
         (r.j[0] > 0.5, r.flags.limited, r.memory)
@@ -186,7 +186,7 @@ d2 c s d2
             // Internal nodes sit at their terminals or far away from them.
             for far in [0.0, -100.0, 100.0] {
                 x[sys.n_nodes()..].fill(far);
-                let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+                let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
                 for batch in &sys.batches {
                     let t = batch.topology();
                     let memory = vec![0.0; t.memory_layout().len(t.n_blocks())];
@@ -224,7 +224,7 @@ fn a_switch_says_when_it_is_thrown() {
     let sys = system("t\n.model s sw vt=0.5 vh=0.2 ron=1 roff=1e6\ns1 a 0 c 0 s\n.control\n", 27.0);
     let (batch, c) = (sys.batches[0].as_ref(), unknown(&sys, "c"));
     let x = vec![0.0; sys.len()];
-    let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+    let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
     let limit = vec![0.0; batch.topology().limit_layout().len(1)];
     let none = vec![0.0; batch.topology().memory_layout().len(1)];
     let open = eval_with_memory(batch, &cx, &limit, &none, usize::MAX).memory;

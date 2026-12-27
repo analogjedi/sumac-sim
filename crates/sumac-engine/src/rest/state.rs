@@ -5,7 +5,7 @@
 //! The question whether a state can stand, put to a circuit.
 
 use super::{ask, words, Answer, Factors, Linear, Mode, Question};
-use crate::equations::{Equations, Hold, Mode as How, Values};
+use crate::equations::{Equations, Hold, Mode as How, Values, Way};
 use crate::joined::{Joined, Links};
 use crate::pool::Pool;
 use crate::solver::describe;
@@ -102,7 +102,7 @@ impl Derivatives {
     /// count: the circuit does not have it.
     pub fn take(&mut self, eq: &Equations, pool: &mut Pool, x: &[f64], drive: &[f64], memory: &[f64], time: f64, hold: Hold, gmin: f64) {
         self.values.memory.copy_from_slice(memory);
-        let how = How { time, charges: true, derivatives: true, sums: true, limiting: Limiting::Off, hold, gmin };
+        let how = How { time, charges: true, way: Way::Here, derivatives: true, sums: true, limiting: Limiting::Off, hold, gmin };
         eq.eval(x, drive, how, &mut self.values, pool);
         if let Some(a) = &mut self.apart {
             eq.capacitances(&a.c0, &self.values, &mut a.plain);
@@ -217,6 +217,9 @@ impl Simulator {
     /// Say so if the circuit does not stay at the DC solution. A small-signal analysis describes
     /// something that is not there then, and that is a warning.
     pub(crate) fn look_at_the_operating_point(&mut self, small_signals: bool) -> Result<(), Error> {
+        if small_signals {
+            self.look_at_the_integrals();
+        }
         if self.core.opt.stability == 0 {
             return Ok(());
         }

@@ -1,0 +1,13 @@
+100,000 random values of each distribution
+.param seed=1
+.options seed={seed}
+v1 a 0 dc 0 trrandom(1 1u 0 2 3)
+v2 b 0 dc 0 trrandom(2 1u 0 2 3)
+v3 c 0 dc 0 trrandom(3 1u 0 2 3)
+v4 d 0 dc 0 trrandom(4 1u 0 2 3)
+r1 a 0 1k
+r2 b 0 1k
+r3 c 0 1k
+r4 d 0 1k
+.tran 1u 100m
+.end

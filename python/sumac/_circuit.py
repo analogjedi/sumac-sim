@@ -150,8 +150,11 @@ class Circuit:
     def Diode(self, name, anode, cathode, model, **params):
         return self._add(name, _D, [anode, cathode], params, model=model)
 
-    def BJT(self, name, c, b, e, model, substrate=None, **params):
+    def BJT(self, name, c, b, e, model, substrate=None, thermal=None, **params):
+        """``thermal`` is the node whose value is the rise of the temperature, for a VBIC model."""
         nodes = [c, b, e] if substrate is None else [c, b, e, substrate]
+        if thermal is not None:
+            nodes = [c, b, e, "0" if substrate is None else substrate, thermal]
         return self._add(name, _Q, nodes, params, model=model)
 
     def MOSFET(self, name, d, g, s, b, model, **params):

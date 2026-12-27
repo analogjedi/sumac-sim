@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+use crate::chance::{Noise, Random};
 use sumac_num::{math, real, Lane};
 use std::f64::consts::PI;
 
@@ -93,6 +94,10 @@ pub enum Wave {
     /// Driven from outside: a co-simulation agent or an API call sets the
     /// value, and the simulator ramps to it.
     External { initial: f64 },
+    /// White noise, 1/f noise and random steps.
+    Noise(Box<Noise>),
+    /// A new random value after each step.
+    Random(Random),
 }
 
 fn radians(degrees: f64) -> f64 {
@@ -106,7 +111,7 @@ fn sin_cos(angle: f64) -> (f64, f64) {
 /// computed in a few operations, and whoever steps through time may have
 /// reached it by adding up steps, so both can be off by a few units in the last
 /// place of the largest number involved.
-fn rounding(t: f64, delay: f64) -> f64 {
+pub(crate) fn rounding(t: f64, delay: f64) -> f64 {
     8.0 * f64::EPSILON * (t.abs() + delay.abs())
 }
 
@@ -189,6 +194,8 @@ impl Wave {
                 offset + envelope * real::sin(2.0 * PI * carrier * s + radians(phase_c))
             }
             Wave::External { initial } => initial,
+            Wave::Noise(ref n) => n.value(t),
+            Wave::Random(ref r) => r.value(t),
         }
     }
 
@@ -238,6 +245,8 @@ impl Wave {
             }
             Wave::Sin { delay, .. } | Wave::Sffm { delay, .. } | Wave::Am { delay, .. } => after(t, delay, 0.0),
             Wave::External { .. } => f64::INFINITY,
+            Wave::Noise(ref n) => n.next_corner(t),
+            Wave::Random(ref r) => r.next_corner(t),
         }
     }
 
@@ -297,6 +306,8 @@ impl Wave {
             Wave::Sin { offset, phase: 0.0, .. } => offset.abs(),
             Wave::Sin { offset, amplitude, .. } | Wave::Sffm { offset, amplitude, .. } => offset.abs() + amplitude.abs(),
             Wave::Am { offset, modulation_offset, amplitude, .. } => offset.abs() + modulation_offset.abs() + amplitude.abs(),
+            Wave::Noise(ref n) => n.offset.abs(),
+            Wave::Random(ref r) => r.offset.abs() + r.b.abs(),
             _ => 0.0,
         }
     }
@@ -374,7 +385,22 @@ impl Wave {
                 amplitude * turns(modulating) * cos_m * sin_c + envelope * turns(carrier) * cos_c
             }
             Wave::External { .. } => 0.0,
+            Wave::Noise(ref n) => n.slope(side),
+            Wave::Random(ref r) => r.slope(side),
         }
+    }
+
+    /// What of the wave was made for a limited time only, if anything, and for how long.
+    pub fn made_until(&self) -> Option<(&'static str, f64)> {
+        match self {
+            Wave::Noise(n) => n.made_until(),
+            _ => None,
+        }
+    }
+
+    /// Whether the DC value of its source is part of the wave.
+    pub fn adds_to_dc(&self) -> bool {
+        matches!(self, Wave::External { .. } | Wave::Noise(_) | Wave::Random(_))
     }
 
     /// Whether the numbers make sense. Says what is wrong if they do not.
@@ -441,6 +467,8 @@ impl Wave {
                 ("carrier phase", phase_c, Finite),
             ],
             Wave::External { initial } => vec![("initial value", initial, Finite)],
+            Wave::Noise(ref n) => return n.check(),
+            Wave::Random(ref r) => return r.check(),
         };
         let bad = numbers.into_iter().find(|&(_, v, rule)| match rule {
             Finite => !v.is_finite(),
@@ -464,7 +492,7 @@ enum Rule {
 }
 
 /// `delay + s` if that lies after `t` by more than rounding, else infinity.
-fn after(t: f64, delay: f64, s: f64) -> f64 {
+pub(crate) fn after(t: f64, delay: f64, s: f64) -> f64 {
     let corner = delay + s;
     if corner > t + rounding(t, delay) {
         corner
@@ -475,7 +503,7 @@ fn after(t: f64, delay: f64, s: f64) -> f64 {
 
 /// Start times of the period that contains time `s` and of the next two. The
 /// last is needed when `s` is just before a boundary, within rounding of it.
-fn periods(s: f64, period: f64) -> [f64; 3] {
+pub(crate) fn periods(s: f64, period: f64) -> [f64; 3] {
     let k = math::max((s / period).floor(), 0.0);
     // The first period starts at 0 even if it is infinitely long.
     [k, k + 1.0, k + 2.0].map(|k| if k > 0.0 { k * period } else { 0.0 })

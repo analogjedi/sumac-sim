@@ -1,0 +1,27 @@
+a half bridge of two packages with a load at each gate, switched on with uic
+.subckt part 2 1 3
+ca 12 8 9.214e-10
+cin 6 8 2.15e-09
+dbody 7 5 body
+ldrain 2 5 1.216e-09
+lsource 3 7 2.943e-10
+rldrain 2 5 10
+rlsource 3 7 10
+rlgate 1 9 30
+rgate 9 20 1.413
+rsource 8 7 0.0005204
+rlin 20 6 0.1
+rx 6 21 1k
+.model body d(is=7e-12 rs=2.5m n=1.04 cjo=4.201e-10 tt=30n m=0.55)
+.ends
+vd dd 0 41.37
+x1 dd gh sw part
+x2 sw gl 0 part
+vl gli 0 pulse(0 10 20n 5n 5n 1u 2u)
+rl gli gl 19.87
+rh gh sw 5
+l1 sw out 10u ic=-1.98
+c1 out 0 20u ic=15.56
+.options reltol=1e-4
+.tran 2n 0.1u uic
+.end

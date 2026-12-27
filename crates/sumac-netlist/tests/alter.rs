@@ -156,6 +156,21 @@ fn several_changes() {
     same(deck, &[("r1", 2e3), ("rm(tc1)", 2e-3), ("v1", 7.0), ("r1[tc1]", 5.0), ("rm(tc1)", 3e-3)], typed);
 }
 
+/// The word `pchan` makes a power transistor another kind, which is still of type `vdmos`, and the notes for
+/// people on its card are none of its parameters.
+#[test]
+fn the_card_of_a_power_transistor() {
+    let deck = "v1 a 0 1\nm1 a a 0 px\n.model px vdmos(pchan vto=-3 kp=5 mfg=acme vds=-60 ron=20m qg=30n)";
+    let typed = "v1 a 0 1\nm1 a a 0 px\n.model px vdmos(pchan vto=-2 kp=5)";
+    for target in ["px(vto)", "vdmos px(vto)", "vdmosp px(vto)"] {
+        same(deck, &[(target, -2.0)], typed);
+        same(deck, &[(target, -2.0)], &typed.replace("vdmos(pchan", "vdmosp("));
+    }
+    let wrong = variant(deck, &changes(&[("vdmosn px(vto)", 1.0)])).unwrap_err().to_string();
+    assert_eq!(wrong, "test.cir:4: model 'px' is of type 'vdmos', not 'vdmosn'");
+    same(&deck.replace("0 px", "0 px off ic=1,2"), &[("m1[icvgs]", 3.0)], &typed.replace("0 px", "0 px off ic=1,3").replace("vto=-2", "vto=-3"));
+}
+
 /// The last of two names for one parameter counts, so another value under any of them does.
 #[test]
 fn a_change_comes_last_on_a_card() {

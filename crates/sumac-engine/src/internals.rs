@@ -34,7 +34,7 @@ impl Simulator {
     /// Values of one device that stand next to each other cost one evaluation.
     pub fn internals(&self, wanted: &[Internal], x: &[f64], time: f64, mut each: impl FnMut(f64)) {
         let gmin = self.core.opt.gmin;
-        let cx = EvalCx { x, time, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+        let cx = EvalCx { x, from: x, time, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
         let mut values = Vec::new();
         let mut held = None;
         for w in wanted {

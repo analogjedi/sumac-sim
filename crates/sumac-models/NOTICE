@@ -1,10 +1,12 @@
 sumac-models is part of Sumac and is distributed under the Mozilla Public
 License, version 2.0 (https://mozilla.org/MPL/2.0/). Parts of it come from the
-work of others. Their notices and terms are in three files of this crate:
+work of others. Their notices and terms are in four files of this crate:
 
   LICENSE-BSIM3   the BSIM3 equations in src/bsim3.rs, translated from the
                   code of the UC Berkeley BSIM Research Group as ngspice 47
                   has it
+  LICENSE-VBIC    the VBIC equations in src/vbic.rs, translated from the code
+                  that ngspice 47 has
   NOTICE          this file: the other models, which follow ngspice 47, and
                   the reference data of the tests
   LICENSE-SKY130  the model cards marked SKY130 in the test circuits, which
@@ -12,16 +14,21 @@ work of others. Their notices and terms are in three files of this crate:
 
 The other models
 
-The models of diodes, bipolar transistors, switches, resistors, capacitors and
-inductors in this crate follow the equations of the corresponding models of
-ngspice 47 (https://ngspice.sourceforge.io): the same parameters with the same
-meaning, in code written for Sumac. Those models go back to SPICE3 of the
-University of California, Berkeley: "Copyright 1990 Regents of the University
-of California. All rights reserved. Author: 1985 Thomas L. Quarles", for the
-switches 1985 Gordon Jacobs and for noise 1987 Gary W. Ng, with later changes
-by Alan Gillespie, Paolo Nenzi, Dietmar Warning, Jon Engelbert, Arpad Buermen
-and others. src/bsim3.rs limits Newton steps with the functions of the crate
-sumac-bsim4, which restate functions of ngspice; the NOTICE there says so.
+The models of diodes, bipolar transistors, MOSFETs of SPICE's levels 1 to 3, power
+MOSFETs (VDMOS), switches, resistors, capacitors and inductors in this crate
+follow the equations of the corresponding models of ngspice 47
+(https://ngspice.sourceforge.io): the same parameters with the same meaning, in
+code written for Sumac. Those models go back to SPICE3 of the University of
+California, Berkeley: "Copyright 1990 Regents of the University of California.
+All rights reserved. Author: 1985 Thomas L. Quarles", for the switches 1985
+Gordon Jacobs and for noise 1987 Gary W. Ng, "Modified: 2000 AlansFixes", for
+the power MOSFETs "VDMOS: 2018 Holger Vogt, 2020 Dietmar Warning", with later
+changes by Alan Gillespie, Paolo Nenzi, Dietmar Warning, Jon Engelbert, Arpad
+Buermen and others. The smooth switches (vswitch, iswitch) have the resistance
+of ngspice's model src/xspice/icm/xtradev/pswitch/cfunc.mod, "Copyright 2020
+The ngspice team", "3-Clause BSD", by Holger Vogt and Yurii Demchyna.
+src/bsim3.rs limits Newton steps with the functions of the crate sumac-bsim4,
+which restate functions of ngspice; the NOTICE there says so.
 
 Reference data of the tests
 

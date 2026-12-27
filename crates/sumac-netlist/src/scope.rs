@@ -25,7 +25,7 @@ use crate::number::{self, Place};
 use crate::random::{self, Law};
 use crate::suggest::did_you_mean;
 use crate::warnings::Warnings;
-use sumac_circuit::NodeId;
+use sumac_circuit::{constants, NodeId};
 use sumac_expr::{BinOp, Expr, Func};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -210,6 +210,10 @@ pub(crate) enum Var<'d> {
     /// The points are given one coordinate after another.
     Table { x: Box<Expr<Var<'d>>>, points: Vec<Expr<Var<'d>>>, extend: bool },
     Derivative(Box<Expr<Var<'d>>>),
+    /// The integral over time of `of`, which begins at `start` or, if none is given, at 0.
+    Integral { of: Box<Expr<Var<'d>>>, start: Option<Box<Expr<Var<'d>>>> },
+    /// The variable of a transfer function.
+    S,
 }
 
 /// An expression with all names looked up.
@@ -235,6 +239,41 @@ impl<'d> Formula<'d> {
     }
 }
 
+/// Whether an expression as it is written is true or false, and no other number.
+fn is_condition<V>(e: &Expr<V>) -> bool {
+    use BinOp::*;
+    matches!(e, Expr::Not(_) | Expr::Bin(Lt | Le | Gt | Ge | Eq | Ne | And | Or, ..))
+}
+
+/// Whether `test` holds for a variable anywhere in the expression.
+pub(crate) fn any(e: &Expr<Var<'_>>, test: &impl Fn(&Var<'_>) -> bool) -> bool {
+    match e {
+        Expr::Num(_) => false,
+        Expr::Var(v) => {
+            test(v)
+                || match v {
+                    Var::Pow(args) => args.iter().any(|a| any(a, test)),
+                    Var::Random { args, .. } => args.iter().any(|a| any(a, test)),
+                    Var::Table { x, points, .. } => any(x, test) || points.iter().any(|a| any(a, test)),
+                    Var::Derivative(a) => any(a, test),
+                    Var::Integral { of, start } => any(of, test) || start.as_ref().is_some_and(|s| any(s, test)),
+                    _ => false,
+                }
+        }
+        Expr::Neg(a) | Expr::Not(a) | Expr::Table(a, _) => any(a, test),
+        Expr::Bin(_, a, b) => any(a, test) || any(b, test),
+        Expr::If(c, a, b) => any(c, test) || any(a, test) || any(b, test),
+        Expr::Call(_, args) => args.iter().any(|a| any(a, test)),
+    }
+}
+
+/// Whether the value depends on voltages, currents or time.
+fn moves(e: &Expr<Var<'_>>) -> bool {
+    any(e, &|v| {
+        matches!(v, Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Derivative(_) | Var::Integral { .. })
+    })
+}
+
 /// Where an expression stands.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -242,6 +281,8 @@ enum Mode {
     Number,
     /// It may depend on the solution.
     Live,
+    /// It is a function of `s`, and of nothing else that is no number.
+    Transfer,
 }
 
 /// Limits for expressions after functions have been replaced by their bodies.
@@ -309,6 +350,8 @@ pub(crate) struct Scope<'d> {
     /// Circuit temperature, Celsius.
     pub temp: f64,
     pub seed: u64,
+    /// The option of that name.
+    pub gmin: f64,
     pub warnings: RefCell<Warnings>,
     failures: RefCell<Vec<(&'d str, String)>>,
     /// Stack in use, in the units of `MAX_LOAD`.
@@ -328,6 +371,7 @@ impl<'d> Scope<'d> {
             frames: Vec::new(),
             temp: 27.0,
             seed: 1,
+            gmin: sumac_circuit::Options::default().gmin,
             warnings: RefCell::default(),
             failures: RefCell::new(Vec::new()),
             load: Cell::new(0),
@@ -367,6 +411,11 @@ impl<'d> Scope<'d> {
         self.read(ctx, text, key, Mode::Live, None)
     }
 
+    /// A transfer function: an expression of numbers and of `s`.
+    pub fn transfer(&self, ctx: &Context<'d>, text: &'d str, key: u64) -> Res<'d, Rc<Formula<'d>>> {
+        self.read(ctx, text, key, Mode::Transfer, None)
+    }
+
     /// The value of an element, which makes it a behavioural source if it
     /// depends on voltages, currents or time.
     pub fn number_or_behavior(&self, ctx: &Context<'d>, text: &'d str, key: u64) -> Res<'d, Rc<Formula<'d>>> {
@@ -391,7 +440,7 @@ impl<'d> Scope<'d> {
             return Ok(Formula::number(text, v));
         }
         let parsed = match mode {
-            Mode::Number => expr::parse(text)?,
+            Mode::Number | Mode::Transfer => expr::parse(text)?,
             Mode::Live => expr::parse_behavior(text)?,
         };
         let t = Translator { scope: self, ctx, skip, mode, key, draws: Cell::new(0), calls: Cell::new(0), live: Cell::new(false), text };
@@ -470,7 +519,7 @@ impl<'d> Scope<'d> {
                 if drawn.is_finite() { Ok(drawn) } else { Err("result is too large".into()) }
             }
             Var::Pow(args) => Ok(c_pow(self.value(&args[0])?, self.value(&args[1])?)?),
-            Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Temperature | Var::Table { .. } | Var::Derivative(_) => {
+            Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Temperature | Var::Table { .. } | Var::Derivative(_) | Var::Integral { .. } | Var::S => {
                 Err("a quantity that is only known during the simulation is used".into())
             }
         }
@@ -651,6 +700,10 @@ impl<'d> Translator<'_, 'd> {
                 }
             }
             Expr::Bin(op, a, b) => {
+                if *op == BinOp::Pow && is_condition(a) && is_condition(b) {
+                    let message = "'^' is the power here, as in ngspice, and no exclusive or as in PSpice: between two conditions write '!='";
+                    self.scope.warn(self.text, message);
+                }
                 let (a, b) = (part(a)?, part(b)?);
                 self.binary(*op, a, b)
             }
@@ -739,7 +792,7 @@ impl<'d> Translator<'_, 'd> {
         self.live.set(true);
         match self.mode {
             Mode::Live => Ok(()),
-            Mode::Number => {
+            Mode::Number | Mode::Transfer => {
                 fault(at, format!("{what} change during the simulation and cannot be used in '{}'", brief(self.text)))
             }
         }
@@ -748,6 +801,10 @@ impl<'d> Translator<'_, 'd> {
     fn name(&self, name: &'d str, call: Option<&Call<'_, 'd>>, depth: u32) -> Res<'d, Part<'d>> {
         if let Some(arg) = call.and_then(|c| c.argument(self.scope, name)) {
             return Ok(arg.clone());
+        }
+        // Also where a parameter has this name.
+        if name == "s" && self.mode == Mode::Transfer {
+            return Ok(Part::var(Var::S));
         }
         if let Some((level, slot)) = self.ctx.find_param(name, self.skip) {
             if level == 0 {
@@ -760,10 +817,20 @@ impl<'d> Translator<'_, 'd> {
             return Ok(Part::var(Var::Param { level, slot }));
         }
         match name {
-            "temper" => Ok(match self.mode {
+            // `temp`, `vt` and `gmin` are PSpice's.
+            "temper" | "temp" => Ok(match self.mode {
                 Mode::Live => Part::var(Var::Temperature),
-                Mode::Number => Part::number(self.scope.temp),
+                Mode::Number | Mode::Transfer => Part::number(self.scope.temp),
             }),
+            "vt" => {
+                let temperature = match self.mode {
+                    Mode::Live => Part::var(Var::Temperature),
+                    Mode::Number | Mode::Transfer => Part::number(self.scope.temp),
+                };
+                let kelvin = self.binary(BinOp::Add, temperature, Part::number(constants::CELSIUS))?;
+                self.binary(BinOp::Mul, Part::number(constants::K / constants::Q), kelvin)
+            }
+            "gmin" => Ok(Part::number(self.scope.gmin)),
             "time" => {
                 self.only_live(name, "time")?;
                 Ok(Part::var(Var::Time))
@@ -826,7 +893,11 @@ impl<'d> Translator<'_, 'd> {
         match meaning {
             Meaning::Plain(f) => count(f.arity(), f.arity())?,
             Meaning::Many(_) => count(1, usize::MAX)?,
-            Meaning::Square | Meaning::Step | Meaning::Ramp01 | Meaning::Compare(_) | Meaning::Ddt => count(1, 1)?,
+            Meaning::Square | Meaning::Step | Meaning::Ramp01 | Meaning::Compare(_) | Meaning::Ddt | Meaning::Sdt => count(1, 1)?,
+            Meaning::Idt if n == 1 || n == 2 => {}
+            Meaning::Idt => {
+                return fault(name, "idt() takes what is integrated and, if wanted, the value at the start: idt(x) or idt(x, ic)");
+            }
             Meaning::Pow | Meaning::Pwr => count(2, 2)?,
             Meaning::If => count(3, 3)?,
             Meaning::Limit => count(2, 3)?,
@@ -853,7 +924,7 @@ impl<'d> Translator<'_, 'd> {
                 if let (Some(x), Some(y)) = (args[0].constant(), args[1].constant()) {
                     // Behavioural sources give 0 where parameters give an error.
                     let v = match self.mode {
-                        Mode::Number => c_pow(x, y).ok(),
+                        Mode::Number | Mode::Transfer => c_pow(x, y).ok(),
                         Mode::Live if x == 0.0 || x < 0.0 && y.fract() != 0.0 => Some(0.0),
                         Mode::Live => BinOp::Pow.exact(x, y).ok(),
                     };
@@ -884,7 +955,7 @@ impl<'d> Translator<'_, 'd> {
             }
             Meaning::Compare(op) => self.binary(op, args.remove(0), Part::number(0.0)),
             Meaning::Table { extend } => {
-                if self.mode == Mode::Number {
+                if self.mode != Mode::Live {
                     return fault(name, format!("'{name}' can only be used in behavioral sources"));
                 }
                 self.join(args, |mut p| {
@@ -895,6 +966,18 @@ impl<'d> Translator<'_, 'd> {
             Meaning::Ddt => {
                 self.only_live(name, "time derivatives")?;
                 self.join(args, |mut p| Expr::Var(Var::Derivative(Box::new(p.remove(0)))))
+            }
+            Meaning::Idt | Meaning::Sdt => {
+                self.only_live(name, "integrals over time")?;
+                if args.get(1).is_some_and(|start| moves(&start.expr)) {
+                    return fault(name, "the start value of idt() must not depend on voltages, currents or time");
+                }
+                // The integral of PSpice and Xyce is 0 at every operating point, also in a loop.
+                let from_zero = matches!(meaning, Meaning::Sdt).then_some(Expr::Num(0.0));
+                self.join(args, |mut p| {
+                    let start = p.get(1).cloned().or(from_zero).map(Box::new);
+                    Expr::Var(Var::Integral { of: Box::new(p.swap_remove(0)), start })
+                })
             }
             Meaning::Unsupported => unreachable!("handled above"),
         }

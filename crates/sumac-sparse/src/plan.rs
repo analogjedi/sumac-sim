@@ -17,6 +17,7 @@
 //!   form a *front*, which is eliminated as one dense block.
 
 mod kernels;
+mod short;
 
 use crate::matching::NONE;
 use crate::pivoting::{larger, largest, to_u32, usable, Columns, Order};
@@ -124,6 +125,8 @@ pub struct Plan {
     place: Vec<u32>,
     /// Length of the value array.
     len: usize,
+    /// The substitution once more, if the matrix is small.
+    short: short::Short,
     work: Work,
 }
 
@@ -220,6 +223,9 @@ impl Plan {
         self.couple(p, stages);
         self.address(p, f, stages);
         self.check();
+        let mut short = std::mem::take(&mut self.short);
+        short.build(self);
+        self.short = short;
     }
 
     /// Row and column of the original matrix at each place.
@@ -237,6 +243,7 @@ impl Plan {
         let n = self.order.row.len();
         let below = |list: &[u32], limit: usize| list.iter().all(|&i| (i as usize) < limit);
         let fits = |start: usize, count: u32, each: usize, len: usize| start + count as usize * each <= len;
+        assert!(below(&self.order.row, n) && self.order.col.len() == n && below(&self.order.col, n));
         assert!(below(&self.rows, n) && below(&self.cols, n));
         assert!(below(&self.coupled_rows, n) && below(&self.coupled_cols, n));
         assert!(below(&self.slot, self.len) && below(&self.to, self.len));
@@ -781,7 +788,10 @@ mod tests {
             if transpose {
                 plan.solve_transpose(&v, &mut y);
             } else {
+                let mut by_groups = y.clone();
                 plan.solve(&v, &mut y);
+                plan.solve_groups(&v, &mut by_groups);
+                assert!(y == by_groups, "n {n}, seed {seed}: a small matrix is solved with other operations");
             }
             let mut x = b.clone();
             to.iter().zip(&y).for_each(|(&i, &y)| x[i as usize] = y);

@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-use sumac_num::{math, Dual, F64s, LaneWith, SimdLane};
+use sumac_num::{math, real, Dual, F64s, Lane, LaneWith, SimdLane};
 
 /// Distance in units in the last place.
 fn ulps(a: f64, b: f64) -> u64 {
@@ -71,6 +71,36 @@ fn ln_matches_std() {
     assert!(math::ln(f64::NAN).is_nan());
     assert!(ulps(math::ln(5e-324), 5e-324f64.ln()) <= 2);
     assert!(ulps(math::ln(1e-310), 1e-310f64.ln()) <= 2);
+}
+
+/// Against the functions for a single number, which are good to the last digit.
+#[test]
+fn atan_and_ln_1p_of_lanes_keep_all_digits() {
+    let mut r = Rng(3);
+    let (mut angle, mut logarithm) = (0, 0);
+    for i in 0..300_000 {
+        let x = match i % 4 {
+            0 => r.range(-1.0, 1.0),
+            1 => r.range(-10.0, 10.0),
+            2 => r.range(-40.0, 40.0).exp(),
+            _ => -r.range(-40.0, 0.0).exp(),
+        };
+        angle = angle.max(ulps(Lane::atan(x), real::atan(x)));
+        // The numbers for which the models ask: an exponential of something negative.
+        let y = r.range(-50.0, 0.0).exp();
+        logarithm = logarithm.max(ulps(Lane::ln_1p(y), real::ln_1p(y)));
+    }
+    assert!(angle <= 3 && logarithm <= 4, "the worst are off by {angle} and {logarithm} units in the last place");
+    // Where one formula takes over from another.
+    for edge in [0.25, 0.75, 1.5, 4.0f64] {
+        for x in [edge, f64::from_bits(edge.to_bits() - 1)] {
+            assert!(ulps(Lane::atan(x), real::atan(x)) <= 3, "{x}");
+            assert_eq!(Lane::atan(-x), -Lane::atan(x));
+        }
+    }
+    assert_eq!([Lane::atan(0.0), Lane::ln_1p(0.0)], [0.0; 2]);
+    assert_eq!(Lane::atan(f64::INFINITY), std::f64::consts::FRAC_PI_2);
+    assert!(Lane::atan(f64::NAN).is_nan());
 }
 
 /// A made-up function that uses every operation, with a data-dependent branch.

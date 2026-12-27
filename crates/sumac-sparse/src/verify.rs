@@ -213,53 +213,93 @@ fn verdict<T: Scalar>(b: T, products: impl ExactSizeIterator<Item = (T, T)> + Cl
 }
 
 /// The equations of the matrix, made of its rows.
+///
+/// Those with as many terms as each other stand together: a loop over terms whose number changes
+/// from row to row costs a small matrix more than the terms themselves.
 #[derive(Default)]
 pub struct Rows {
-    start: Vec<u32>,
+    /// First and last term of each row, by place.
+    ranges: Vec<(u32, u32)>,
     terms: Vec<(u32, u32)>,
+    /// Places of the rows in the order of their terms, and how many of them have the same number.
+    places: Vec<u32>,
+    alike: Vec<Alike>,
+}
+
+/// So many rows with so many terms each.
+#[derive(Clone, Copy)]
+struct Alike {
+    rows: u32,
+    terms: u32,
 }
 
 impl Rows {
     pub fn arrange(&mut self, p: &Pattern, order: &Order) {
         let n = p.n();
-        // Count the terms of row `i` in place `i + 2`, so that filling them in moves
-        // the start of the next row from place `i + 1` to where it belongs.
-        reset(&mut self.start, n + 2, 0);
+        // First the number of terms of each row, then where the next one of it goes.
+        reset(&mut self.ranges, n, (0, 0));
         reset(&mut self.terms, p.nnz(), (0, 0));
         for &r in p.row_idx() {
-            self.start[order.row_place[r as usize] as usize + 2] += 1;
+            self.ranges[order.row_place[r as usize] as usize].1 += 1;
         }
-        for i in 2..n + 2 {
-            self.start[i] += self.start[i - 1];
+        self.places.clear();
+        self.places.extend(0..to_u32(n));
+        self.places.sort_unstable_by_key(|&i| (self.ranges[i as usize].1, i));
+        self.alike.clear();
+        let mut next = 0;
+        for &i in &self.places {
+            let range = &mut self.ranges[i as usize];
+            let terms = range.1;
+            *range = (next, next);
+            next += terms;
+            match self.alike.last_mut() {
+                Some(last) if last.terms == terms => last.rows += 1,
+                _ => self.alike.push(Alike { rows: 1, terms }),
+            }
         }
         for (k, &c) in order.col.iter().enumerate() {
             for e in p.col(c as usize) {
-                let next = &mut self.start[order.row_place[p.row_idx()[e] as usize] as usize + 1];
+                let next = &mut self.ranges[order.row_place[p.row_idx()[e] as usize] as usize].1;
                 self.terms[*next as usize] = (k as u32, to_u32(e));
                 *next += 1;
             }
         }
-        self.start.truncate(n + 1);
     }
 
     /// The same as [`Equations::residual`], for the way every solve ends that is not
     /// transposed. It first runs the quick test on all equations without a branch and
     /// without testing each index, noting in `doubt` which of them do not pass.
     pub fn check<T: Scalar>(&self, a: &[T], x: &[T], b: &[T], missing: &mut [T], doubt: &mut [u32], extra: f64) -> bool {
-        let n = self.start.len() - 1;
+        let n = self.ranges.len();
         assert!(x.len() == n && b.len() == n && missing.len() == n && doubt.len() >= n && a.len() == self.terms.len());
         // SAFETY: `arrange` lists only places below `n` and entries below the number of
         // terms, and all lengths have just been compared with these.
         let factors = |(k, e)| unsafe { (*a.get_unchecked(e as usize), *x.get_unchecked(k as usize)) };
-        let (mut count, mut total) = (0, 0.0);
-        for (i, missing) in missing.iter_mut().enumerate() {
-            let (left, size) = compare(b[i], self.terms(i).map(factors));
-            *missing = left;
-            total += size;
-            // SAFETY: `count` is at most the number of equations seen before this one.
-            unsafe { *doubt.get_unchecked_mut(count) = i as u32 };
-            count += !quick(left, size) as usize;
+        let mut look = Look { b, missing: &mut *missing, doubt: &mut *doubt, count: 0, total: 0.0 };
+        let (mut places, mut terms) = (&self.places[..], &self.terms[..]);
+        for alike in &self.alike {
+            let (here, later) = places.split_at(alike.rows as usize);
+            let (these, others) = terms.split_at(here.len() * alike.terms as usize);
+            (places, terms) = (later, others);
+            // SAFETY: `arrange` lists each place once, and all are below `n`.
+            unsafe {
+                match alike.terms {
+                    1 => look.at_all::<1>(here, these, factors),
+                    2 => look.at_all::<2>(here, these, factors),
+                    3 => look.at_all::<3>(here, these, factors),
+                    4 => look.at_all::<4>(here, these, factors),
+                    5 => look.at_all::<5>(here, these, factors),
+                    6 => look.at_all::<6>(here, these, factors),
+                    terms => {
+                        for (k, &i) in here.iter().enumerate() {
+                            let row = &these[k * terms as usize..][..terms as usize];
+                            look.take(i, compare(*b.get_unchecked(i as usize), row.iter().copied().map(factors)));
+                        }
+                    }
+                }
+            }
         }
+        let Look { mut count, total, .. } = look;
         // Some size may be infinite, and the quick test does not see that, nor `extra`.
         if !(total < f64::INFINITY) || extra != 0.0 {
             doubt.iter_mut().take(n).enumerate().for_each(|(i, d)| *d = i as u32);
@@ -280,7 +320,51 @@ impl Rows {
 impl Equations for Rows {
     #[inline(always)]
     fn terms(&self, i: usize) -> impl ExactSizeIterator<Item = (u32, u32)> + Clone {
-        self.terms[self.start[i] as usize..self.start[i + 1] as usize].iter().copied()
+        let (first, end) = self.ranges[i];
+        self.terms[first as usize..end as usize].iter().copied()
+    }
+}
+
+/// The quick test of [`Rows::check`].
+struct Look<'a, T> {
+    b: &'a [T],
+    missing: &'a mut [T],
+    /// The first `count` of these are places of equations that do not pass.
+    doubt: &'a mut [u32],
+    count: usize,
+    total: f64,
+}
+
+impl<T: Scalar> Look<'_, T> {
+    /// Note what [`compare`] has made of equation `i`.
+    ///
+    /// # Safety
+    /// `i` must be a place, and none may be noted twice.
+    #[inline(always)]
+    unsafe fn take(&mut self, i: u32, (left, size): (T, f64)) {
+        *self.missing.get_unchecked_mut(i as usize) = left;
+        self.total += size;
+        // `count` is at most the number of equations seen before this one.
+        *self.doubt.get_unchecked_mut(self.count) = i;
+        self.count += !quick(left, size) as usize;
+    }
+    /// Look at equations with `N` terms each.
+    ///
+    /// # Safety
+    /// As for `take`, for all `places`.
+    #[inline(always)]
+    unsafe fn at_all<const N: usize>(&mut self, places: &[u32], terms: &[(u32, u32)], factors: impl Fn((u32, u32)) -> (T, T)) {
+        const { assert!(N <= PIECE) };
+        for (&i, row) in places.iter().zip(terms.as_chunks::<N>().0) {
+            let b = *self.b.get_unchecked(i as usize);
+            let (mut left, mut size) = (b, b.magnitude());
+            for &term in row {
+                let (a, x) = factors(term);
+                left = left.sub_mul(a, x);
+                size += a.magnitude() * x.magnitude();
+            }
+            self.take(i, (left, size));
+        }
     }
 }
 
@@ -301,7 +385,46 @@ impl Equations for Transposed<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{random_matrix, Rng};
+    use crate::{Settings, Symbolic};
     use sumac_num::C64;
+
+    /// The quick test goes through the equations by their number of terms. What is missing from each
+    /// and which of them are bad must be what the one-by-one test says.
+    #[test]
+    fn equations_of_every_length_are_looked_at_in_their_own_place() {
+        let mut r = Rng::new(5);
+        let mut lengths = std::collections::BTreeSet::new();
+        for (seed, n) in [3, 12, 40, 150].into_iter().cycle().take(80).enumerate() {
+            let (p, a) = random_matrix(n, seed % 3 == 0, &mut r, |re, _| re);
+            let symbolic = Symbolic::analyze(&p, None, &Settings::default()).unwrap();
+            let mut rows = Rows::default();
+            rows.arrange(&p, symbolic.order());
+            lengths.extend((0..n).map(|i| rows.terms(i).len()));
+            // The row and the column of each term are those of its entry.
+            let mut entries = vec![(0, 0); p.nnz()];
+            for c in 0..n {
+                p.col(c).for_each(|e| entries[e] = (p.row_idx()[e], c as u32));
+            }
+            for i in 0..n {
+                for (k, e) in rows.terms(i) {
+                    assert_eq!(entries[e as usize], (symbolic.order().row[i], symbolic.order().col[k as usize]));
+                }
+            }
+            let x: Vec<f64> = (0..n).map(|_| r.unit() - 0.5).collect();
+            let mut b: Vec<f64> = (0..n).map(|i| rows.terms(i).map(|(k, e)| a[e as usize] * x[k as usize]).sum()).collect();
+            for bad in [None, Some(r.below(n))] {
+                if let Some(bad) = bad {
+                    b[bad] += 1e-9;
+                }
+                let (mut missing, mut one_by_one, mut doubt) = (vec![1.0; n], vec![2.0; n], vec![0; n]);
+                assert_eq!(rows.check(&a, &x, &b, &mut missing, &mut doubt, 0.0), bad.is_none());
+                assert_eq!(rows.residual(&a, &x, &b, &mut one_by_one, 0.0), bad.is_none());
+                assert_eq!(missing, one_by_one);
+            }
+        }
+        assert!((1..=8).all(|n| lengths.contains(&n)) && lengths.iter().any(|n| *n > PIECE), "{lengths:?}");
+    }
 
     fn good<T: Scalar>(b: T, terms: &[(T, T)]) -> bool {
         verdict(b, terms.iter().copied(), 0.0).1 == 0.0

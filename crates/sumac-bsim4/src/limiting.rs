@@ -78,9 +78,15 @@ pub fn drain_reversed<L: Lane>(new: L, old: L) -> L {
 /// step in voltage is turned into the step in current it stands for.
 #[inline(always)]
 pub fn junction<L: Lane>(new: L, old: L, vt: f64, vcrit: f64) -> L {
+    junction_at(new, old, L::splat(vt), L::splat(vcrit))
+}
+
+/// [`junction`], where every transistor has its own temperature and saturation current.
+#[inline(always)]
+pub fn junction_at<L: Lane>(new: L, old: L, vt: L, vcrit: L) -> L {
     let k = L::splat;
     let step = new - old;
-    let up = new.is_gt(k(vcrit)).and(step.abs().is_gt(k(vt + vt)));
+    let up = new.is_gt(vcrit).and(step.abs().is_gt(vt + vt));
     let forward = || {
         let a = step / vt;
         // `a` exceeds 2, but only just when it has been rounded.

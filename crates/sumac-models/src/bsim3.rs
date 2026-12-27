@@ -23,6 +23,7 @@ use crate::card::constants::{CELSIUS, K, Q};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape};
 use crate::junction::{shortest, Depletion};
+use crate::mos_parts::{acting, limit, VBS, VDS, VGS};
 use crate::{error, only};
 use sumac_bsim4::limiting;
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
@@ -163,11 +164,6 @@ enum NoiseModel {
     Bsim3,
 }
 
-// Controlling voltages, against the inner source.
-const VGS: usize = 0;
-const VDS: usize = 1;
-const VBS: usize = 2;
-
 // Branches. The first three end at the inner source and carry all the charge of
 // gate, inner drain and body.
 const GATE: usize = 0;
@@ -204,6 +200,7 @@ impl Structure {
             inputs: vec![(gate, s), (d, s), (body, s)],
             branches: vec![((gate, s), all.clone()), ((d, s), all.clone()), ((body, s), all.clone()), ((body, d), all)],
             resistors,
+            capacitors: vec![],
             polarity: self.polarity(),
         }
     }
@@ -1026,15 +1023,6 @@ struct Transistor {
     noise_model: NoiseModel,
 }
 
-/// The voltages as seen from the side that acts as source, and whether that is
-/// the source.
-#[inline(always)]
-fn acting<L: LaneWith<Dual<L, V>>, const V: usize>(v: [Dual<L, V>; 3]) -> ([Dual<L, V>; 3], L::Mask) {
-    let forward = v[VDS].v.is_ge(L::splat(0.0));
-    let turned = [v[VGS] - v[VDS], -v[VDS], v[VBS] - v[VDS]];
-    (std::array::from_fn(|k| Dual::select(forward, v[k], turned[k])), forward)
-}
-
 impl<L: Lane> Junction<L> {
     #[inline(always)]
     fn current<const V: usize>(&self, v: Dual<L, V>, gmin: f64) -> Dual<L, V>
@@ -1135,30 +1123,8 @@ impl Model<3, 4, 2> for Transistor {
 
     #[inline(always)]
     fn limit<L: Lane>(&self, p: &Params<L>, v: [L; 3], old: [L; 3]) -> [L; 3] {
-        let zero = L::splat(0.0);
-        let forward = old[VDS].is_ge(zero);
-        let pick = |f: L, r: L| L::select(forward, f, r);
-        // `changed` where a limit acted. Elsewhere the voltage asked for, to the
-        // last digit.
-        let unless_kept = |limited: L, asked: L, changed: L, kept: L| {
-            L::select(limited.is_lt(asked).or(limited.is_gt(asked)), changed, kept)
-        };
-        // The gate against the side that acted as source. The other gate voltage
-        // stays, so a limited gate moves the drain.
-        let vgd = v[VGS] - v[VDS];
-        let asked = pick(v[VGS], vgd);
-        let gate = limiting::gate(asked, pick(old[VGS], old[VGS] - old[VDS]), p.vth0);
-        let vds = unless_kept(gate, asked, pick(gate - vgd, v[VGS] - gate), v[VDS]);
-        let vds = pick(limiting::drain(vds, old[VDS]), limiting::drain_reversed(vds, old[VDS]));
-        let moved = unless_kept(gate, asked, gate + vds, unless_kept(vds, v[VDS], gate + vds, v[VGS]));
-        let vgs = pick(gate, moved);
         let junction = |new: L, old: L| limiting::junction(new, old, limiting::VT, limiting::vcrit());
-        let from_source = junction(v[VBS], old[VBS]);
-        // The body against the drain, in the same way.
-        let asked = v[VBS] - v[VDS];
-        let vbd = junction(asked, old[VBS] - old[VDS]);
-        let from_drain = unless_kept(vbd, asked, vbd + vds, unless_kept(vds, v[VDS], vbd + vds, v[VBS]));
-        [vgs, vds, L::select(vds.is_ge(zero), from_source, from_drain)]
+        limit(v, old, p.vth0, junction, junction)
     }
 
     #[inline(always)]
@@ -1228,7 +1194,13 @@ impl Model<3, 4, 2> for Transistor {
         ]
     }
 
-    fn internals<L: LaneWith<Dual<L, 3>>>(&self, p: &Params<L>, v: &[L; 3], flows: &[Flow<L, 3>; 4]) -> Vec<L> {
+    fn internals<L: LaneWith<Dual<L, 3>>>(
+        &self,
+        p: &Params<L>,
+        v: &[L; 3],
+        _: &[L; 2],
+        flows: &[Flow<L, 3>; 4],
+    ) -> Vec<L> {
         let ([vgs, vds, vbs], _) = acting(std::array::from_fn(|i| Dual::constant(v[i])));
         let ch = channel(p, vgs, vds, vbs, false);
         let id = flows[CHANNEL].i;

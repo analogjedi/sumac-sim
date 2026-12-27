@@ -1,0 +1,21 @@
+Differential pair: transfer, small signals, noise and a signal that is too large for it
+.include cards.inc
+vcc vcc 0 3.3
+vcm cm 0 1.8
+vin ip cm dc 0 ac 1 sin(0 0.2 1g)
+rip ip b1 100
+rin cm b2 100
+rc1 vcc o1 500
+rc2 vcc o2 500
+q1 o1 b1 t 0 quiet
+q2 o2 b2 t 0 quiet
+q3 t bias r 0 quiet area=2
+rt r 0 200
+vbias bias 0 1.1
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(o1) v(o2) v(t) i(vcc)
+.dc vin -0.2 0.2 0.005
+.ac dec 5 1k 10g
+.noise v(o1,o2) vin dec 5 10 10g
+.tran 1p 3n 0 1p
+.end

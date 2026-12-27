@@ -6,9 +6,9 @@
 import ctypes
 import os
 import sys
-from ctypes import CFUNCTYPE, POINTER, c_char_p, c_double, c_int, c_size_t, c_uint32, c_uint64, c_void_p
+from ctypes import CFUNCTYPE, POINTER, c_char_p, c_double, c_int, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p
 
-API_VERSION = 4  # major * 1000 + minor of the header this file follows
+API_VERSION = 5  # major * 1000 + minor of the header this file follows
 
 _NAME = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
 
@@ -135,6 +135,7 @@ _STATUS = {
     "result_signal": [_H, c_size_t, c_size_t, _PSTR, _PSTR],
     "result_find": [_H, c_size_t, _STR, _PSIZE],
     "result_data": [_H, c_size_t, c_size_t, POINTER(_PD)],
+    "result_marks": [_H, c_size_t, POINTER(POINTER(c_uint8))],
     "result_stats_json": [_H, _PSTR],
     "result_write_raw": [_H, _STR, c_int],
     "sim_create": [_H, _PP],

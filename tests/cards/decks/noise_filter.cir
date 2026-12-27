@@ -1,0 +1,8 @@
+White noise through a low-pass filter: straight lines in, and what comes out is known
+.param seed=1
+.options seed={seed}
+v1 a 0 dc 0 trnoise(1 1u)
+r1 a b 1k
+c1 b 0 10n
+.tran 1u 20m
+.end

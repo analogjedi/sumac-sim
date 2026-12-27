@@ -11,7 +11,7 @@ use crate::expr::{fault, is_blank, skip_blanks, skip_group, Fault, Res};
 use crate::number::{self, show, Place};
 use crate::suggest::did_you_mean;
 use sumac_circuit::{
-    Analysis, Circuit, DeviceId, Kind, NodeId, Save, Sweep, SweepList, SweepScale, SweepTarget, GROUND,
+    Analysis, Circuit, DeviceId, Kind, NodeId, Output, Save, Sweep, SweepList, SweepScale, SweepTarget, GROUND,
 };
 use sumac_num::real;
 
@@ -53,6 +53,11 @@ pub fn saves(words: &[&str], circuit: &Circuit) -> Result<Vec<Save>, String> {
 fn plain(word: &str) -> Res<'_, f64> {
     let v = number::signed(word, Place::Value);
     v.ok_or_else(|| Fault::new(word, format!("'{word}' is not a number")))
+}
+
+/// Whether an output card means an analysis by this word: `.print tran v(out)`.
+pub(crate) fn is_analysis(word: &str) -> bool {
+    matches!(word, "tran" | "ac" | "dc" | "op" | "noise" | "tf" | "sens" | "pz" | "disto")
 }
 
 /// Words that LTspice has for `.tran`. Each changes what is computed.
@@ -113,6 +118,9 @@ impl<'w> Reader<'_, 'w> {
                 Analysis::Ac { scale, points, start, stop }
             }
             "noise" => self.noise(rest, at)?,
+            "tf" => self.transfer(rest, at)?,
+            "sens" => self.sensitivity(rest, at)?,
+            "pz" => self.poles(&items(rest)?, at)?,
             "tran" => self.transient(&self.words(rest, "step stop [start [max_step]] [uic]")?, at)?,
             _ => return Ok(None),
         }))
@@ -309,6 +317,69 @@ impl<'w> Reader<'_, 'w> {
         Ok((scale, points as usize, start, stop))
     }
 
+    fn node(&self, name: &'w str) -> Res<'w, NodeId> {
+        self.circuit.find_node(name).map_or_else(|| unknown(self.circuit, "", name, true), Ok)
+    }
+
+    /// An independent source.
+    fn source(&self, name: &'w str) -> Res<'w, DeviceId> {
+        match find_device(self.circuit, "", name) {
+            Some(id) if is_source(self.circuit, id) => Ok(id),
+            Some(_) => fault(name, format!("'{}': '{name}' is not an independent source", self.keyword)),
+            None => unknown(self.circuit, "", name, false),
+        }
+    }
+
+    /// `v(node)`, `v(node, node)` or `i(source)`.
+    fn output(&self, item: &'w str) -> Res<'w, Output> {
+        let what = || fault(item, format!("'{}': the output must be v(node), v(node,node) or i(voltage source)", self.keyword));
+        match function(item) {
+            Some(("v", nodes)) => match nodes.split(',').map(str::trim).collect::<Vec<_>>()[..] {
+                [a] if !a.is_empty() => Ok(Output::Voltage(self.node(a)?, GROUND)),
+                [a, b] if !a.is_empty() && !b.is_empty() => Ok(Output::Voltage(self.node(a)?, self.node(b)?)),
+                _ => what(),
+            },
+            Some(("i", name)) if !name.trim().is_empty() => match find_device(self.circuit, "", name.trim()) {
+                Some(id) if self.circuit.devices[id as usize].kind == Kind::VSource => Ok(Output::Current(id)),
+                Some(_) => what(),
+                None => unknown(self.circuit, "", name.trim(), false),
+            },
+            _ => what(),
+        }
+    }
+
+    fn transfer(&self, rest: &'w str, at: &'w str) -> Res<'w, Analysis> {
+        let keyword = self.keyword;
+        match items(rest)?[..] {
+            [output, input] => Ok(Analysis::Tf { output: self.output(output)?, input: self.source(input)? }),
+            _ => fault(at, format!("'{keyword}' needs an output and a source, as in '{keyword} v(out) vin'")),
+        }
+    }
+
+    fn sensitivity(&self, rest: &'w str, at: &'w str) -> Res<'w, Analysis> {
+        let keyword = self.keyword;
+        let ac = match items(rest)?[..] {
+            [_] | [_, "dc"] => None,
+            [_, "ac", ref sweep @ ..] if sweep.len() == 4 => Some(self.frequencies(sweep)?),
+            _ => return fault(at, format!("'{keyword}' needs an output, as in '{keyword} v(out)' or '{keyword} v(out) ac dec 10 1 1meg'")),
+        };
+        Ok(Analysis::Sens { output: self.output(items(rest)?[0])?, ac })
+    }
+
+    fn poles(&self, words: &[&'w str], at: &'w str) -> Res<'w, Analysis> {
+        let keyword = self.keyword;
+        let &[a, b, c, d, by @ ("vol" | "cur"), what @ ("pol" | "zer" | "pz")] = words else {
+            return fault(at, format!("'{keyword}' needs four nodes, 'cur' or 'vol', and 'pol', 'zer' or 'pz', as in '{keyword} in 0 out 0 vol pz'"));
+        };
+        let (input, output) = ((self.node(a)?, self.node(b)?), (self.node(c)?, self.node(d)?));
+        for (two, at, name) in [(input, b, "input"), (output, d, "output")] {
+            if two.0 == two.1 {
+                return fault(at, format!("'{keyword}': both nodes of the {name} are the same"));
+            }
+        }
+        Ok(Analysis::Pz { input, output, volts: by == "vol", poles: what != "zer", zeros: what != "pol" })
+    }
+
     fn noise(&self, rest: &'w str, at: &'w str) -> Res<'w, Analysis> {
         const FORM: &str = "v(out[, ref]) source dec|oct|lin points start stop";
         let items = items(rest)?;
@@ -316,10 +387,7 @@ impl<'w> Reader<'_, 'w> {
         let Some(("v", nodes)) = function(output) else { return self.form(at, FORM) };
         let mut nodes = nodes.split(',').map(str::trim);
         let mut node = |default: Option<NodeId>| match (nodes.next(), default) {
-            (Some(name), _) if !name.is_empty() => match self.circuit.find_node(name) {
-                Some(n) => Ok(n),
-                None => unknown(self.circuit, "", name, true),
-            },
+            (Some(name), _) if !name.is_empty() => self.node(name),
             (None, Some(d)) => Ok(d),
             _ => self.form(at, FORM),
         };

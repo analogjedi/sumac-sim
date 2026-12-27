@@ -4,16 +4,20 @@
 
 //! Small-signal analysis around an operating point.
 
-use crate::equations::{Equations, Hold, Mode, Values};
+use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::op::Laws;
+use crate::open::Law;
 use crate::solver::{counted, describe};
 use crate::{Core, Error, Stats};
 use sumac_circuit::SweepScale;
-use sumac_device::Limiting;
-use sumac_num::{real, C64};
+use sumac_device::{Limiting, Unknown};
+use sumac_num::{math, real, C64};
 use sumac_sparse::{Lu, Settings, Symbolic};
 use std::f64::consts::TAU;
 use std::sync::Arc;
+
+/// What counts for less than this part of the rest is rounding.
+const NOTHING: f64 = 1e-9;
 
 /// The circuit linearised at one operating point.
 ///
@@ -32,17 +36,34 @@ pub(crate) struct SmallSignal<'a> {
 
 impl<'a> SmallSignal<'a> {
     pub fn new(core: &mut Core, x: &[f64], drive: &[f64], laws: Option<&'a Laws>) -> SmallSignal<'a> {
+        let mut s = SmallSignal::of_the_state(core, x, drive, laws);
+        for stamp in &core.eq.sys.ac_stamps {
+            let k = core.eq.position(stamp.row, stamp.col).expect("an element has the same matrix entries in every analysis");
+            s.values.slopes.g[k] += stamp.g;
+            s.values.slopes.c[k] += stamp.c;
+        }
+        s
+    }
+
+    /// The same without what counts for small signals only, such as the `ac=` of a resistor. These
+    /// are the slopes that a DC sweep has.
+    pub fn of_the_state(core: &mut Core, x: &[f64], drive: &[f64], laws: Option<&'a Laws>) -> SmallSignal<'a> {
         let eq = &core.eq;
         let mut values = eq.values();
-        let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: true, limiting: Limiting::Off, hold: Hold::None, gmin: core.opt.gmin };
+        let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: true, limiting: Limiting::Off, hold: Hold::None, gmin: core.opt.gmin };
         eq.eval(x, drive, mode, &mut values, &mut core.pool);
-        for s in &eq.sys.ac_stamps {
-            let k = eq.position(s.row, s.col).expect("an element has the same matrix entries in every analysis");
-            values.slopes.g[k] += s.g;
-            values.slopes.c[k] += s.c;
-        }
         let size = laws.map_or(&eq.pattern, |l| &l.pattern).nnz();
         SmallSignal { values, laws, omega: 0.0, a: vec![C64::ZERO; size], lu: None, common: Vec::new() }
+    }
+
+    /// `G` and `C`, on the pattern of the equations.
+    pub fn slopes(&self) -> (&[f64], &[f64]) {
+        (&self.values.slopes.g, &self.values.slopes.c)
+    }
+
+    /// Let this conductance hold a node.
+    pub fn hold(&mut self, eq: &Equations, node: Unknown, by: f64) {
+        self.values.slopes.g[eq.position(node, node).expect("every node has a diagonal entry")] += by;
     }
 
     /// Prepare for solving at frequency `f` in hertz.
@@ -91,6 +112,38 @@ impl<'a> SmallSignal<'a> {
             let angle = s.ac_phase * (std::f64::consts::PI / 180.0);
             C64::new(-s.ac_mag * real::cos(angle), -s.ac_mag * real::sin(angle))
         };
+        self.solve(eq, signal, x, stats);
+        if let Some(law) = self.runs_away(x, |k| -signal(k), &[]) {
+            return Err(Error::NoSteadyState(format!(
+                "at 0 Hz the signal at {} is infinite, as nothing but capacitance or inductance limits it. Start the sweep \
+                 above 0 Hz",
+                describe(&eq.sys, law.row)
+            )));
+        }
+        all_finite(eq, x)
+    }
+
+    /// The law that has no answer to a signal of zero frequency, if this is one: see
+    /// [`Laws::runs_away`].
+    fn runs_away(&self, x: &[C64], source: impl Fn(u32) -> C64, into: &[f64]) -> Option<&'a Law> {
+        self.laws.filter(|_| self.omega == 0.0).and_then(|l| l.runs_away(&self.values, x, source, into))
+    }
+
+    /// Response at zero frequency to these contributions to the equations. They must not be those
+    /// of a source that feeds a law. Returns the law that has no answer to them, if one has none.
+    pub fn steady(&mut self, eq: &Equations, b: &[f64], x: &mut [C64], stats: &mut Stats) -> Result<Option<&'a Law>, Error> {
+        debug_assert_eq!(self.omega, 0.0);
+        x.iter_mut().zip(b).for_each(|(x, b)| *x = C64::from(-b));
+        x[0] = C64::ZERO;
+        self.solve(eq, |_| C64::ZERO, x, stats);
+        if let Some(law) = self.runs_away(x, |_| C64::ZERO, b) {
+            return Ok(Some(law));
+        }
+        all_finite(eq, x).map(|()| None)
+    }
+
+    /// `x` comes with the right-hand side of the circuit's equations and leaves with the solution.
+    fn solve(&mut self, eq: &Equations, signal: impl Fn(u32) -> C64, x: &mut [C64], stats: &mut Stats) {
         let mut before = None;
         if let Some(laws) = self.laws {
             let plain = x.to_vec();
@@ -107,14 +160,47 @@ impl<'a> SmallSignal<'a> {
                 x.iter_mut().zip(&wrong).for_each(|(x, d)| *x = *x - *d);
             }
         }
-        if let Some(law) = self.laws.filter(|_| self.omega == 0.0).and_then(|l| l.runs_away(&self.values, x, |k| -signal(k))) {
-            return Err(Error::NoSteadyState(format!(
-                "at 0 Hz the signal at {} is infinite, as nothing but capacitance or inductance limits it. Start the sweep \
-                 above 0 Hz",
-                describe(&eq.sys, law.row)
-            )));
+    }
+
+    /// Influence of each equation on a sum of unknowns, laws in place of some of them.
+    pub fn reached_by(&mut self, sum: &[(Unknown, f64)], y: &mut [C64], stats: &mut Stats) {
+        y.fill(C64::ZERO);
+        sum.iter().for_each(|&(u, w)| y[u as usize] += C64::from(w));
+        y[0] = C64::ZERO;
+        self.solve_transposed(&mut y[1..], stats);
+    }
+
+    /// A law that counts in `y`, as [`SmallSignal::reached_by`] leaves it: what it says about is a
+    /// level that no direct current sets.
+    pub fn level_counts(&self, eq: &Equations, y: &[C64]) -> Option<&'a Law> {
+        let laws = self.laws?;
+        let pattern = &laws.pattern;
+        let mut largest = vec![0.0; eq.len()];
+        for (k, &row) in pattern.row_idx().iter().enumerate() {
+            let most: &mut f64 = &mut largest[row as usize + 1];
+            *most = math::max(*most, self.a[k].abs());
         }
-        all_finite(eq, x)
+        let influence = |u: usize| y[u].abs() * largest[u];
+        let most = (1..eq.len()).map(influence).fold(0.0, f64::max);
+        laws.rows().find(|law| influence(law.row as usize) > NOTHING * most)
+    }
+
+    /// The larger of the currents that nodes on both sides of a voltage source, whose current is the
+    /// unknown `i`, exchange with all else: the smaller sum of magnitudes of the two.
+    pub fn others(&self, eq: &Equations, i: Unknown, x: &[C64]) -> f64 {
+        let mut sums = vec![0.0; eq.len()];
+        let mut ends = vec![false; eq.len()];
+        for col in 1..eq.len() {
+            for k in eq.pattern.col(col - 1) {
+                let row = eq.pattern.row_idx()[k] as usize + 1;
+                if col == i as usize {
+                    ends[row] |= self.values.slopes.g[k] != 0.0;
+                } else {
+                    sums[row] += (self.values.slopes.g[k] * x[col].re).abs();
+                }
+            }
+        }
+        (1..eq.len()).filter(|&u| ends[u]).map(|u| sums[u]).fold(f64::INFINITY, f64::min)
     }
 
     /// What the laws add to the influence of each equation on the output, if there are any:

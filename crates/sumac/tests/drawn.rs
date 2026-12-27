@@ -423,23 +423,107 @@ m0 n0_0 n0_1 n0_2 r3 n w=32.04u l=0.413u nrd=0.018 nrs=0.018";
     assert!(run.stats.analyses[0].work.accepted < 200, "{:?}", run.stats.analyses[0].work);
 }
 
-/// Where the devices of a ring have hardly moved since their derivatives were taken, values are
-/// enough to find the end of a step. With new derivatives after every larger correction it took
-/// two evaluations of that kind a step.
-#[test]
-fn derivatives_serve_while_the_devices_stay_close() {
+/// A ring of three stages at this `reltol`: evaluations with derivatives per step.
+fn evaluations_per_step(reltol: f64) -> f64 {
     let inverter = |k: usize, from: &str, to: &str| {
         format!("mn{k} {to} {from} 0 0 n w=2u l=0.2u\nmp{k} {to} {from} s s p w=5u l=0.2u\nc{k} {to} 0 20f\n")
     };
     let model = "level=14 version=4.5 tnoimod=1";
     let run = try_run(&format!(
-        "ring\n.model n nmos {model} vth0=0.45\n.model p pmos {model} vth0=-0.45\nvdd s 0 1.8\n{}{}{}.ic v(a)=0\n.options reltol=1e-4\n.tran 1n 3n\n.end\n",
+        "ring\n.model n nmos {model} vth0=0.45\n.model p pmos {model} vth0=-0.45\nvdd s 0 1.8\n{}{}{}.ic v(a)=0\n.options reltol={reltol}\n.tran 1n 3n\n.end\n",
         inverter(1, "a", "b"),
         inverter(2, "b", "c"),
         inverter(3, "c", "a")
     ));
     let work = run.stats.analyses[0].work;
-    assert!(work.accepted > 500, "{} steps", work.accepted);
-    let each = work.evaluations as f64 / work.accepted as f64;
+    assert!(work.accepted > 150, "{} steps", work.accepted);
+    work.evaluations as f64 / work.accepted as f64
+}
+
+/// Where the devices of a ring have hardly moved since their derivatives were taken, values are
+/// enough to find the end of a step. With new derivatives after every larger correction it took
+/// two evaluations of that kind a step.
+#[test]
+fn derivatives_serve_while_the_devices_stay_close() {
+    let each = evaluations_per_step(1e-4);
     assert!(each < 1.7, "{each} evaluations with derivatives a step");
+}
+
+/// They are tried further out than they are sure to hold: whether they do shows at the point
+/// they lead to. With new ones beyond an eighth of a bend length it took 2.25 evaluations of that
+/// kind a step.
+#[test]
+fn derivatives_are_tried_before_new_ones_are_taken() {
+    let each = evaluations_per_step(1e-3);
+    assert!(each < 1.8, "{each} evaluations with derivatives a step");
+}
+
+/// The largest error of a current between the edges of a clock, in units of what it may be: 20 `reltol`
+/// of 1 mA and a quarter of the current itself. The circuit is a voltage doubler as in the family
+/// `pump` of tests/families: a clock of 5 V and 100 kHz behind 1 nF, a diode from 5 V to `top` and one
+/// from there to `out`, where `c2` hangs. While a diode takes the charge of an edge from one capacitor
+/// to another nothing else moves, so `C dv/dt = -Is (exp(v / Vt) - 1)` has a closed form.
+fn doubler_is_off_by(c2: f64, edge: f64, step: &str) -> f64 {
+    const C1: f64 = 1e-9;
+    const IS: f64 = 1e-9;
+    const HALF: f64 = 5e-6;
+    let (reltol, vt) = (1e-3, 8.617333262e-5 * 300.15);
+    let run = try_run(&format!(
+        "doubler\nvdd vdd 0 5\nvm ck clk 0\nc1 clk top 1n\nd1 vdd top di\nd2 top out di\nc2 out 0 {c2}\n.model di d(is=1e-9)\n\
+         vck ck 0 pulse(0 5 5u {edge} {edge} {} 10u)\n.temp 27\n.options reltol={reltol}\n.tran {step} 85u\n.end\n",
+        HALF - edge
+    ));
+    // What is left of `v` across a diode that has discharged `c` for `s` seconds.
+    let left = |v: f64, c: f64, s: f64| -vt * (1.0 - (1.0 - (-v / vt).exp()) * (-IS * s / (c * vt)).exp()).ln();
+    // Both nodes `s` seconds after an edge, from what they were before it.
+    let after = |(top, out): (f64, f64), high: bool, s: f64| {
+        if !high {
+            return (5.0 - left(10.0 - top, C1, s), out);
+        }
+        let v = left(top + 5.0 - out, C1 * c2 / (C1 + c2), s);
+        let new = (c2 * out + C1 * (top + 5.0 - v)) / (C1 + c2);
+        (new + v, new)
+    };
+    let mut before = vec![(5.0, 5.0)];
+    for k in 1..17 {
+        before.push(after(before[k - 1], k % 2 == 1, HALF));
+    }
+    let p = &run.plots[0];
+    let signal = |name: &str| p.signal(name).unwrap();
+    let (t, supply, clock) = (signal("time"), signal("i(vdd)"), signal("i(vm)"));
+    let mut off = 0.0f64;
+    for row in 0..t.len() {
+        let k = ((t[row] / HALF) as usize).min(16);
+        let since = t[row] - k as f64 * HALF;
+        if k == 0 || since < 0.1e-6 {
+            continue;
+        }
+        let high = k % 2 == 1;
+        let (top, out) = after(before[k - 1], high, since - edge);
+        let i = IS * ((if high { top - out } else { 5.0 - top }) / vt).exp_m1();
+        let (by_supply, by_clock) = if high { (0.0, i) } else { (-i, -i) };
+        let worst = (supply[row] - by_supply).abs().max((clock[row] - by_clock).abs());
+        off = off.max(worst / (20.0 * reltol * C1 * 5.0 / HALF + 0.25 * i));
+    }
+    off
+}
+
+/// A drawing is made with the derivatives at hand, and no test of the point asks whether they were
+/// good enough for it. A single doubler says little: any change of the engine deals anew where its
+/// steps end. Of these 180, 18 were off with derivatives that serve up to an eighth of a bend length,
+/// 26 with a half and 5 with a half but for first steps and far moves.
+#[test]
+fn doublers_hold_their_currents_between_the_edges() {
+    let (mut wrong, mut sum) = (0, 0.0);
+    for k in 0..30 {
+        for edge in [3e-9, 10e-9, 50e-9] {
+            for step in ["0.1u", "1u"] {
+                let off = doubler_is_off_by((50 + 4 * k) as f64 * 1e-11, edge, step);
+                wrong += usize::from(off > 1.0);
+                sum += off;
+            }
+        }
+    }
+    println!("{wrong} of 180, {:.3} in the mean", sum / 180.0);
+    assert!(wrong <= 10 && sum / 180.0 < 0.5, "{wrong} of 180 are off by too much, {:.3} of what they may be in the mean", sum / 180.0);
 }

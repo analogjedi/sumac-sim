@@ -263,7 +263,7 @@ class Recognising(Case):
         self.assertEqual(self.unchanged("b.rs", "\n\n", "empty"), 0)
 
     def test_kinds_that_take_no_notice(self):
-        for name in ("a.cir", "b.inc", "c.md", "d.toml", "Cargo.lock", "e.json", "f.txt", "g.patch", ".gitignore",
+        for name in ("a.cir", "b.inc", "b.lib", "p.csv", "q.pwl", "c.md", "d.toml", "Cargo.lock", "e.json", "f.txt", "g.patch", ".gitignore",
                      "LICENSE", "LICENSE-BSIM4", "NOTICE", "COPYRIGHT", "h.golden", "i.inst"):
             with self.subTest(name):
                 self.assertEqual(self.unchanged(os.path.join("x", name), "* title\n.end\n", "no notice"), 0)
@@ -581,7 +581,7 @@ class ThisRepository(unittest.TestCase):
 
     def test_netlists_and_data_take_no_notice(self):
         for rel, verdict in self.table.items():
-            if rel.endswith((".cir", ".inc", ".md", ".toml", ".lock", ".json", ".gz", ".raw", ".f64", ".golden", ".inst")):
+            if rel.endswith((".cir", ".inc", ".csv", ".pwl", ".md", ".toml", ".lock", ".json", ".gz", ".raw", ".f64", ".golden", ".inst")):
                 self.assertIn(verdict, ("no notice", "of others"), rel)
 
 

@@ -9,9 +9,10 @@
 //! matrix to the solver. This is ordinary Gaussian elimination in another order,
 //! so the solutions are the same up to rounding.
 
-use crate::equations::{members, pieces, with_lanes, workspace, Equations, Gather, Lanes, Shared, Values, SMALL};
+use crate::equations::{members, pieces, with_lanes, Equations, Gather, Lanes, Shared, Values, Workspace, SMALL};
+use crate::few::{are_few, Inside};
 use crate::joined::Joined;
-use crate::pool::{Counter, Pool};
+use crate::pool::Pool;
 use sumac_device::{Topology, Unknown, UnknownKind};
 use sumac_sparse::Pattern;
 use std::ops::Range;
@@ -115,6 +116,8 @@ pub(crate) struct Reduced {
     own: Vec<f64>,
     /// No device has private unknowns: there is nothing to eliminate.
     whole: bool,
+    /// The same elimination for a circuit of a few devices.
+    few: Option<Inside>,
     /// The large capacitors, if there are any, and the matrix without them. `pattern` is then that
     /// of the matrix with them.
     joined: Option<(Joined, Vec<f64>)>,
@@ -146,6 +149,7 @@ impl Reduced {
         let plans: Vec<Plan> = sys.batches.iter().map(|b| Plan::new(b.topology(), b.topology().n_private)).collect();
         let (mut starts, mut end) = (Vec::new(), Start::default());
         let (mut sources, mut row_pairs) = (Vec::new(), Vec::new());
+        let mut few = are_few(sys).then(Inside::default);
         for (b, p) in sys.batches.iter().zip(&plans) {
             let (t, w) = (b.topology(), b.topology().block);
             starts.push(end);
@@ -161,6 +165,20 @@ impl Reduced {
                     if let Some(r) = place[u as usize] {
                         row_pairs.push((r, at(end.r, p.n_outer, k)));
                     }
+                }
+                let Some(few) = &mut few else { continue };
+                // As `forward` and `backward` go through the factors.
+                let mut next = 0;
+                for (k, v) in p.pivots.iter().enumerate() {
+                    let factor = |k: usize| at(end.factors, p.factors, next + k) as usize;
+                    let own = |k: usize| at(end.own, p.pivots.len(), k) as usize;
+                    let below = || v.below.iter().enumerate().map(|(e, &(row, _))| (factor(1 + e), row));
+                    let outer = below().filter(|b| b.1 < p.n_outer).map(|(f, row)| (f, at(end.r, p.n_outer, row) as usize));
+                    let place = |row: usize| p.pivots.iter().position(|v| v.k == row).expect("it is eliminated later");
+                    let inner = below().filter(|b| b.1 >= p.n_outer).map(|(f, row)| (f, own(place(row))));
+                    let right = v.right.iter().enumerate().map(|(c, &(col, _))| (factor(1 + v.below.len() + c), local[col] as usize));
+                    few.add((local[v.k], own(k), factor(0)), outer, inner, right);
+                    next += 1 + v.below.len() + v.right.len();
                 }
             }
             let blocks = t.n_blocks() * w;
@@ -194,6 +212,7 @@ impl Reduced {
             matrix,
             rows: Gather::new(n, &row_pairs),
             entry_pieces,
+            few,
             a: vec![0.0; end.a],
             r: vec![0.0; end.r],
             factors: vec![0.0; end.factors],
@@ -208,9 +227,8 @@ impl Reduced {
     pub fn matrix(&mut self, eq: &Equations, v: &Values, alpha: f64, a: &mut [f64], pool: &mut Pool) -> bool {
         let singular = AtomicBool::new(false);
         let (out_a, out_factors) = (Shared::new(&mut self.a), Shared::new(&mut self.factors));
-        let work = Counter::new(eq.device_pieces.len());
+        let work = pool.counter(eq.device_pieces.len());
         pool.run(&|| {
-            let mut local = Vec::new();
             while let Some(k) = work.take() {
                 let (batch, ref blocks) = eq.device_pieces[k];
                 let (t, at) = (eq.sys.batches[batch].topology(), eq.places[batch]);
@@ -224,7 +242,7 @@ impl Reduced {
                     };
                     let live = members(t, b).len();
                     let (j, jc) = (&v.slopes.j[from.clone()], &v.slopes.jc[from]);
-                    if !with_lanes!(t.block, eliminate(p, live, j, jc, alpha, a, factors, &mut local)) {
+                    if !with_lanes!(t.block, eliminate(p, live, j, jc, alpha, a, factors)) {
                         singular.store(true, Relaxed);
                     }
                 }
@@ -248,14 +266,15 @@ impl Reduced {
     /// Add up what linear elements and devices contribute.
     fn sum(&self, alpha: f64, a: &mut [f64], pool: &mut Pool) {
         let a = Shared::new(a);
-        let entries = Counter::new(self.entry_pieces.len());
+        let sums = self.matrix.with(&self.a);
+        let entries = pool.counter(self.entry_pieces.len());
         pool.run(&|| {
             while let Some(k) = entries.take() {
                 let piece = self.entry_pieces[k].clone();
                 // SAFETY: as above.
                 for (k, out) in piece.clone().zip(unsafe { a.part_mut(piece) }) {
                     let first = self.g0[k] + alpha * self.c0[k];
-                    *out = self.matrix.of(k).iter().fold(first, |s, &e| s + self.a[e as usize]);
+                    *out = sums.onto(k, first);
                 }
             }
         });
@@ -276,8 +295,19 @@ impl Reduced {
             }
             return;
         }
+        if let Some(few) = &self.few {
+            few.forward(full, &self.factors, &mut self.r, &mut self.own);
+        } else {
+            self.gather_blocks(eq, full, pool);
+        }
+        let sums = self.rows.with(&self.r);
+        for (k, (out, &u)) in out.iter_mut().zip(&self.unknown).enumerate() {
+            *out = sums.onto(k, full[u as usize]);
+        }
+    }
+    fn gather_blocks(&mut self, eq: &Equations, full: &[f64], pool: &mut Pool) {
         let (out_r, out_own) = (Shared::new(&mut self.r), Shared::new(&mut self.own));
-        let work = Counter::new(eq.device_pieces.len());
+        let work = pool.counter(eq.device_pieces.len());
         pool.run(&|| {
             while let Some(k) = work.take() {
                 let (batch, ref blocks) = eq.device_pieces[k];
@@ -292,9 +322,6 @@ impl Reduced {
                 with_lanes!(t.block, forward(p, t, blocks.clone(), full, factors, r, own));
             }
         });
-        for (k, (out, &u)) in out.iter_mut().zip(&self.unknown).enumerate() {
-            *out = self.rows.of(k).iter().fold(full[u as usize], |s, &e| s + self.r[e as usize]);
-        }
     }
 
     /// The unknown that the matrix has in this column, if the voltages are `full`. `u` is what stands there
@@ -317,8 +344,14 @@ impl Reduced {
         if self.whole {
             return;
         }
+        if let Some(few) = &self.few {
+            return few.backward(&self.factors, &self.own, full);
+        }
+        self.expand_blocks(eq, full, pool);
+    }
+    fn expand_blocks(&self, eq: &Equations, full: &mut [f64], pool: &mut Pool) {
         let full = Shared::new(full);
-        let work = Counter::new(eq.device_pieces.len());
+        let work = pool.counter(eq.device_pieces.len());
         pool.run(&|| {
             while let Some(k) = work.take() {
                 let (batch, ref blocks) = eq.device_pieces[k];
@@ -337,10 +370,13 @@ impl Reduced {
     }
 }
 
+/// A local matrix with no more places than this needs no memory from the heap: that of a transistor
+/// with four unknowns outside and two of its own.
+const PLACES: usize = 36;
+
 /// Form the local matrix `j + alpha jc` of each instance in one block and
 /// eliminate its private unknowns. Returns false if one of the first `live`
-/// instances has no pivot. `local` is work space.
-#[allow(clippy::too_many_arguments)]
+/// instances has no pivot.
 fn eliminate<const W: usize>(
     p: &Plan,
     live: usize,
@@ -349,11 +385,9 @@ fn eliminate<const W: usize>(
     alpha: f64,
     a: &mut [f64],
     factors: &mut [f64],
-    local: &mut Vec<f64>,
 ) -> bool {
-    local.clear();
-    local.resize(p.size * W, 0.0);
-    let m = local.as_chunks_mut::<W>().0;
+    let mut room = Workspace::<W, PLACES>::new();
+    let m = room.zeros(p.size);
     for ((&at, g), c) in p.entry.iter().zip(j.as_chunks::<W>().0).zip(jc.as_chunks::<W>().0) {
         m[at] = std::array::from_fn(|l| g[l] + alpha * c[l]);
     }
@@ -413,11 +447,12 @@ fn forward<const W: usize>(
     assert!(p.n == t.n_local && factors.len() == blocks.len() * p.factors);
     assert!(out.len() == blocks.len() * no && own.len() == blocks.len() * np);
     let lanes = Lanes::<W>::new(t, &blocks);
-    let (mut near, mut far) = ([[0.0f64; W]; SMALL], Vec::new());
-    let r = workspace(p.n, &mut near, &mut far);
+    let mut room = Workspace::<W, SMALL>::new();
+    let r = room.zeros(p.n);
+    out.as_flattened_mut().fill(0.0);
     let mut f = 0;
     for (b, block) in blocks.enumerate() {
-        r[..no].fill([0.0; W]);
+        let out = &mut out[b * no..(b + 1) * no];
         // SAFETY: the lengths have just been checked. `Equations::new` has checked that the unknowns
         // are below the length of `full`, and the plan's rows and columns are local numbers.
         unsafe {
@@ -426,7 +461,8 @@ fn forward<const W: usize>(
                 let rk = *r.get_unchecked(v.k);
                 *own.get_unchecked_mut(b * np + i) = rk;
                 for (e, &(row, _)) in v.below.iter().enumerate() {
-                    let (factor, r) = (factors.get_unchecked(f + 1 + e), r.get_unchecked_mut(row));
+                    let factor = factors.get_unchecked(f + 1 + e);
+                    let r = if row < no { out.get_unchecked_mut(row) } else { r.get_unchecked_mut(row) };
                     for l in 0..W {
                         r[l] -= factor[l] * rk[l];
                     }
@@ -434,7 +470,6 @@ fn forward<const W: usize>(
                 f += 1 + v.below.len() + v.right.len();
             }
         }
-        out[b * no..(b + 1) * no].copy_from_slice(&r[..no]);
     }
 }
 
@@ -455,8 +490,8 @@ unsafe fn backward<const W: usize>(
     let (factors, own) = (factors.as_chunks::<W>().0, own.as_chunks::<W>().0);
     assert!(p.n == t.n_local && factors.len() == blocks.len() * p.factors && own.len() == blocks.len() * np);
     let lanes = Lanes::<W>::new(t, &blocks);
-    let (mut near, mut far) = ([[0.0f64; W]; SMALL], Vec::new());
-    let d = workspace(p.n, &mut near, &mut far);
+    let mut room = Workspace::<W, SMALL>::new();
+    let d = room.zeros(p.n);
     for (b, block) in blocks.enumerate() {
         // As in `forward`. `full` checks its places itself.
         lanes.each(block, 0..p.n_outer, |lane, k, u| d.get_unchecked_mut(k)[lane] = full.get(u));
@@ -484,23 +519,67 @@ unsafe fn backward<const W: usize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::equations::{Hold, Mode};
+    use crate::equations::{Hold, Mode, Way};
     use crate::solver::Solver;
     use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, GROUND};
     use sumac_device::{lower, Limiting};
 
     /// What is left out and put back solves the whole equations, also where the last block of
-    /// devices is not full.
+    /// devices is not full. A few devices are worked on by lists and more of them by blocks, with the
+    /// same bits.
     #[test]
     fn the_unknowns_left_out_solve_the_whole_equations() {
-        for (n, threads) in (1..=9).flat_map(|n| [(n, 1), (n, 4)]) {
+        // Diodes, Gummel-Poon transistors, VBIC transistors that stay cold and that heat themselves, MOSFETs of
+        // levels 1 to 3, and VDMOS without and with quasi-saturation: so many unknowns inside each.
+        const INSIDE: [usize; 9] = [1, 3, 9, 9, 4, 4, 4, 4, 4];
+        let mut by_lists = [0; INSIDE.len()];
+        let cases = (1..=9).chain([20]).flat_map(|n| (0..INSIDE.len()).flat_map(move |kind| [(n, 1, kind), (n, 4, kind)]));
+        for (n, threads, kind) in cases {
             let mut c = Circuit::new("");
             let mut card = Params::default();
             [("is", 1e-14), ("cjo", 2e-12), ("tt", 1e-9), ("rs", 2.0)].iter().for_each(|(name, value)| card.set(name, *value));
             let diode = c.add_model(ModelCard { name: "dm".into(), kind: ModelKind::D, params: card });
+            let mut card = Params::default();
+            let numbers = [("is", 1e-16), ("cje", 1e-12), ("cjc", 5e-13), ("tf", 1e-10), ("rb", 100.0), ("rc", 20.0), ("re", 1.0)];
+            numbers.iter().for_each(|(name, value)| card.set(name, *value));
+            let transistor = c.add_model(ModelCard { name: "qm".into(), kind: ModelKind::Npn, params: card });
+            let mut vbic = |name: &str, rth: f64| {
+                let mut card = Params::default();
+                let numbers = [
+                    ("level", 4.0), ("rcx", 10.0), ("rci", 40.0), ("rbx", 15.0), ("rbi", 40.0), ("re", 1.0), ("rs", 30.0), ("cje", 4e-14),
+                    ("cjc", 2e-14), ("cjep", 3e-14), ("cjcp", 5e-14), ("tf", 1e-11), ("td", 2e-12), ("rth", rth), ("cth", 1e-11),
+                ];
+                numbers.iter().for_each(|(name, value)| card.set(name, *value));
+                c.add_model(ModelCard { name: name.into(), kind: ModelKind::Npn, params: card })
+            };
+            let (cold, warm) = (vbic("cold", 0.0), vbic("warm", 300.0));
+            let classic = [1.0, 2.0, 3.0].map(|level| {
+                let numbers = [("level", level), ("tox", 2e-8), ("nsub", 1e16), ("cgso", 1e-10), ("rd", 5.0), ("rs", 4.0), ("rg", 30.0), ("rb", 50.0)];
+                let params = numbers.into_iter().collect();
+                c.add_model(ModelCard { name: format!("m{level}"), kind: ModelKind::Nmos, params })
+            });
+            let power = [0.0, 0.5].map(|rq| {
+                let numbers = [("vto", 0.3), ("kp", 2.0), ("rd", 0.1), ("rs", 0.05), ("rg", 3.0), ("rb", 0.02), ("cgs", 1e-10), ("cjo", 1e-10)];
+                let quasi = [("rq", rq), ("vq", 2.0)].into_iter().filter(|_| rq > 0.0);
+                c.add_model(ModelCard { name: format!("vd{rq}"), kind: ModelKind::VdmosN, params: numbers.into_iter().chain(quasi).collect() })
+            });
             for k in 0..n {
                 let (a, b) = (c.node(&format!("n{k}")), c.node(&format!("n{}", k + 1)));
-                c.add(Device::new(format!("d{k}"), Kind::Diode, &[a, b]).with_model(diode)).unwrap();
+                let device = match kind {
+                    0 => Device::new(format!("d{k}"), Kind::Diode, &[a, b]).with_model(diode),
+                    1 => Device::new(format!("q{k}"), Kind::Bjt, &[b, a, GROUND, GROUND]).with_model(transistor),
+                    2 => Device::new(format!("q{k}"), Kind::Bjt, &[b, a, GROUND, GROUND]).with_model(cold),
+                    4..=6 => {
+                        let m = Device::new(format!("m{k}"), Kind::Mosfet, &[b, a, GROUND, GROUND]).with_model(classic[kind - 4]);
+                        m.with("l", 1e-6).with("w", 1e-5)
+                    }
+                    7 | 8 => Device::new(format!("m{k}"), Kind::Mosfet, &[b, a, GROUND]).with_model(power[kind - 7]),
+                    _ => {
+                        let rise = c.node(&format!("t{k}"));
+                        Device::new(format!("q{k}"), Kind::Bjt, &[b, a, GROUND, GROUND, rise]).with_model(warm)
+                    }
+                };
+                c.add(device).unwrap();
                 c.add(Device::new(format!("r{k}"), Kind::Resistor, &[b, GROUND]).with("r", 10.0 + k as f64)).unwrap();
             }
             let first = c.node("n0");
@@ -508,12 +587,12 @@ mod tests {
             let eq = Equations::new(lower(&c, &sumac_models::builders()).unwrap(), Vec::new(), &c.options);
             let (mut v, mut pool) = (eq.values(), Pool::new(threads));
             let x: Vec<f64> = (0..eq.len()).map(|u| if u == 0 { 0.0 } else { 0.7 - 0.05 * u as f64 }).collect();
-            let mode = Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
+            let mode = Mode { time: 0.0, charges: true, way: Way::Here, derivatives: true, sums: false, limiting: Limiting::Off, hold: Hold::None, gmin: 0.0 };
             eq.eval(&x, &vec![0.0; eq.len()], mode, &mut v, &mut pool);
 
             let alpha = 1e9;
             let mut reduced = Reduced::new(&eq);
-            assert_eq!(eq.len() - 1 - reduced.unknown.len(), n, "each diode has a node of its own");
+            assert_eq!(eq.len() - 1 - reduced.unknown.len(), n * INSIDE[kind], "each device has nodes of its own");
             let mut solver = Solver::new(&reduced.pattern);
             assert!(reduced.matrix(&eq, &v, alpha, &mut solver.a, &mut pool));
             solver.factor(&reduced.pattern).unwrap();
@@ -521,7 +600,17 @@ mod tests {
             let (mut rhs, mut found) = (vec![0.0; reduced.unknown.len()], vec![0.0; eq.len()]);
             reduced.reduce(&eq, &right, &mut rhs, &mut pool);
             solver.solve_unchecked(&mut rhs);
+            let solution = rhs.clone();
             reduced.expand(&eq, &mut rhs, &mut found, &mut pool);
+            if reduced.few.take().is_some() {
+                by_lists[kind] += 1;
+                let (mut by_blocks, mut full) = (vec![0.0; rhs.len()], vec![0.0; eq.len()]);
+                reduced.reduce(&eq, &right, &mut by_blocks, &mut pool);
+                solver.solve_unchecked(&mut by_blocks);
+                assert_eq!(by_blocks, solution, "{n} devices");
+                reduced.expand(&eq, &mut by_blocks, &mut full, &mut pool);
+                assert_eq!(full, found, "{n} devices");
+            }
 
             // The whole matrix times that, device by device.
             let (mut sum, mut size) = (vec![0.0; eq.len()], vec![0.0f64; eq.len()]);
@@ -540,8 +629,9 @@ mod tests {
                 }
             }
             for u in 1..eq.len() {
-                assert!((sum[u] - right[u]).abs() <= 1e-12 * size[u].max(right[u]), "{n} diodes, unknown {u}: {:e} for {:e}", sum[u], right[u]);
+                assert!((sum[u] - right[u]).abs() <= 1e-12 * size[u].max(right[u]), "{n} devices, unknown {u}: {:e} for {:e}", sum[u], right[u]);
             }
         }
+        assert!(by_lists[0] > by_lists[1] && by_lists.iter().all(|&n| n > 0), "{by_lists:?}");
     }
 }

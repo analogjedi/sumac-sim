@@ -30,6 +30,10 @@ const FORMS: &[(&str, &str, &str)] = &[
 ];
 
 fn refuse<'d>(name: &str, word: &'d str) -> Res<'d, ()> {
+    if word == "laplace" && name.starts_with(['e', 'g']) {
+        let message = "'laplace' with lists of coefficients is not supported: write laplace {v(in)} = {(1+s*t1)/(1+s*t2)}";
+        return fault(word, format!("'{name}': {message}"));
+    }
     match FORMS.iter().find(|f| f.0 == word) {
         Some((_, what, instead)) => fault(word, format!("'{name}': '{word}' ({what}) is not supported{instead}")),
         None => Ok(()),

@@ -230,8 +230,11 @@ OPEN = set("""sin cos tan asin acos atan atan2 sincos sinh cosh tanh asinh acosh
 log10 log1p pow powi powidf2 powisf2 powr pown rootn compoundn cbrt hypot rsqrt erf erfc lgamma tgamma gamma sinpi cospi tanpi
 sincospi asinpi acospi atanpi atan2pi j0 j1 jn y0 y1 yn fmax fmin cexp clog cpow cabs carg csqrt csin ccos ctan casin
 cacos catan csinh ccosh ctanh casinh cacosh catanh""".split())
+# This one has one right result. But every build has an instruction for it, or a function of its own, so who calls the
+# library's has passed sumac_num::math::fma by, and the bits would rest on that library.
+OPEN.add("fma")
 # Those that have one right result, which IEEE 754 or the C standard defines.
-EXACT = set("""fmod remainder remquo rint nearbyint round roundeven lround llround lrint llrint trunc floor ceil fma sqrt fabs
+EXACT = set("""fmod remainder remquo rint nearbyint round roundeven lround llround lrint llrint trunc floor ceil sqrt fabs
 copysign nextafter nexttoward ldexp scalbn scalbln frexp modf ilogb logb fdim""".split())
 
 

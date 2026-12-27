@@ -51,7 +51,7 @@ from ._errors import (
 )
 from ._measure import Measure, Table
 from ._outcome import Outcome, Step
-from ._result import ComplexView, Plot, Result
+from ._result import AFTER, POINT, WITHIN, ComplexView, Plot, Result
 from ._sim import Growing, Simulation
 
 __all__ = [
@@ -65,6 +65,9 @@ __all__ = [
     "Result",
     "Plot",
     "ComplexView",
+    "POINT",
+    "AFTER",
+    "WITHIN",
     "Simulation",
     "Growing",
     "Cancel",

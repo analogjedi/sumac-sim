@@ -18,7 +18,7 @@ use crate::models;
 use crate::scope::{Context, Scope};
 use crate::step::Swept;
 use crate::suggest::did_you_mean;
-use sumac_circuit::{ModelKind, Wave};
+use sumac_circuit::ModelKind;
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::str::FromStr;
@@ -192,6 +192,8 @@ impl<'d> Scope<'d> {
         let model = &self.index.models[id as usize];
         let name = self.index.text(model.name);
         let mut card = Card::new(self.index.text(model.body))?;
+        card.words.retain(|w| !models::is_a_note(kind, w));
+        card.pairs.retain(|p| !models::is_a_note(kind, p.name));
         for c in &self.changes.0 {
             let Target::Model { name: wanted, param, kind: word } = c.target else { continue };
             // A set of cards, one for each range of sizes, is called by what they share.
@@ -199,8 +201,9 @@ impl<'d> Scope<'d> {
             if wanted != name && Some(wanted.as_str()) != shared {
                 continue;
             }
-            if word.as_deref().is_some_and(|w| models::kind_of(w) != Some(kind)) {
-                let is = self.index.text(model.kind);
+            let is = self.index.text(model.kind);
+            // A `vswitch` may be read as a `sw`: then either word is right.
+            if word.as_deref().is_some_and(|w| w != is && !models::is_of_type(kind, w)) {
                 return fault(name, format!("model '{wanted}' is of type '{is}', not '{}'", word.as_deref().unwrap_or("")));
             }
             // At the end, where it counts more than the same value under another name.
@@ -263,6 +266,6 @@ impl<'d> Elaborator<'d> {
     fn has_waveform(&self, name: &str) -> bool {
         let device = analysis::find_device(&self.circuit, "", name).map(|id| &self.circuit.devices[id as usize]);
         let wave = device.and_then(|d| d.source.as_ref()).and_then(|s| s.wave.as_ref());
-        wave.is_some_and(|w| !matches!(w, Wave::External { .. }))
+        wave.is_some_and(|w| !w.adds_to_dc())
     }
 }

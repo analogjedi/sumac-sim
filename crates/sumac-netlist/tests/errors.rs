@@ -73,7 +73,9 @@ fn numbers_and_expressions() {
         ("r1 a 0 {1+2)}", "expected '}' before ')' in '{1+2)}'"),
         ("r1 a 0 {1 2}", "expected '}' before '2' in '{1 2}'"),
         ("r1 a 0 {}", "expected a value before '}' in '{}'"),
-        ("r1 a 0 {1k&2}", "expected '}' before '&' in '{1k&2}'"),
+        ("r1 a 0 {1k#2}", "expected '}' before '#2' in '{1k#2}'"),
+        ("r1 a 0 {1k&}", "expected a value before '}' in '{1k&}'"),
+        ("r1 a 0 {~}", "expected a value before '}' in '{~}'"),
         ("r1 a 0 {5?1}", "expected ':' before '}' in '{5?1}'"),
         ("r1 a 0 {foo(1)}", "unknown function 'foo'"),
         ("r1 a 0 {tahn(4)}", "unknown function 'tahn' (did you mean 'tanh'?)"),
@@ -107,8 +109,12 @@ fn controlled_and_behavioural_sources() {
         ("b1 a 0 v=v()", "expected a node name before ')' in 'v()'"),
         ("b1 a 0 v=v(nope)", "nothing is connected to a node 'nope'"),
         ("b1 out 0 v=v(outt)", "nothing is connected to a node 'outt' (did you mean 'out'?)"),
-        ("b1 a 0 v=ddt(v(a))", "ddt() can only be used for currents"),
-        ("b1 a 0 i=ddt(v(a))**2", "ddt() may only be added to other terms or multiplied by a constant"),
+        ("b1 a 0 v=idt()", "idt() takes what is integrated and, if wanted, the value at the start: idt(x) or idt(x, ic)"),
+        ("b1 a 0 v=idt(time,0,1)", "idt() takes what is integrated and, if wanted, the value at the start: idt(x) or idt(x, ic)"),
+        ("b1 a 0 v=idt(time,v(a))", "the start value of idt() must not depend on voltages, currents or time"),
+        ("b1 a 0 v=idt(time,time)", "the start value of idt() must not depend on voltages, currents or time"),
+        ("b1 a 0 v=idtmod(time,0,1)", "function 'idtmod' is not supported"),
+        ("b1 a 0 v=laplace(v(a),1)", "function 'laplace' is not supported"),
         ("b1 a 0 v=hertz", "expressions that depend on frequency ('hertz') are not supported"),
         ("r1 a 0 1 tc1={v(a)}", "node voltages change during the simulation and cannot be used in '{v(a)}'"),
     ]);
@@ -118,11 +124,11 @@ fn controlled_and_behavioural_sources() {
 #[test]
 fn forms_of_controlled_sources() {
     let (s, e) = ("a transfer function", "write r1 a b r={expression}");
+    let lists = "'laplace' with lists of coefficients is not supported: write laplace {v(in)} = {(1+s*t1)/(1+s*t2)}";
     let table = "(a piecewise linear function) is not supported: write table {v(a)} = (0, 0) (1, 5)";
     let cases = [
-        ("e1 a 0 laplace {v(b)} {1/(1+s)}", format!("'e1': 'laplace' ({s}) is not supported")),
-        ("e1 a 0 laplace {v(b)} = {1/(1+s)}", format!("'e1': 'laplace' ({s}) is not supported")),
-        ("g1 a 0 LAPLACE b 0 1 / 1 1u", format!("'g1': 'laplace' ({s}) is not supported")),
+        ("e1 a 0 laplace b 0 1 / 1 1u", format!("'e1': {lists}")),
+        ("g1 a 0 LAPLACE b 0 1 / 1 1u", format!("'g1': {lists}")),
         ("f1 a 0 laplace v1 1 / 1", format!("'f1': 'laplace' ({s}) is not supported")),
         ("e1 a 0 pole b 0 1 / 1", format!("'e1': 'pole' ({s} given by its poles and zeros) is not supported")),
         ("e1 a 0 foster b 0 1 1", format!("'e1': 'foster' ({s} given by poles and residues) is not supported")),
@@ -251,9 +257,9 @@ fn an_error_comes_with_what_was_noticed_before_it() {
     assert_eq!(e.to_string(), "test.cir:2: unknown model 'dd'");
     assert_eq!(e.warnings, ["test.cir:1: the first line is the title and was not read as a card: '.model dd d'"]);
     // Noticed while the text is read, and while the circuit is made from it.
-    let e = failure("t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n");
-    assert_eq!(e.warnings, ["test.cir:2: '.tf' is not supported: ignored"]);
-    let e = failure("t\n.tf v(a) v1\nr1 a 0 r=1k r=2k\nr2 a 0 4k7\n");
+    let e = failure("t\n.disto dec 10 1 1g\n.subckt s a\nr1 a 0 1\n");
+    assert_eq!(e.warnings, ["test.cir:2: '.disto' is not supported: ignored"]);
+    let e = failure("t\n.disto dec 10 1 1g\nr1 a 0 r=1k r=2k\nr2 a 0 4k7\n");
     assert_eq!(e.warnings.len(), 2, "{:?}", e.warnings);
     assert!(e.warnings[1].contains("'r' is given more than once"), "{:?}", e.warnings);
 }

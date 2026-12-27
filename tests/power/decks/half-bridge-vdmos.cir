@@ -1,0 +1,17 @@
+Half bridge of two 100 V power transistors at 100 kHz drives a coil: the plateau of the gate at every edge
+* The load returns to the middle of the supply, so its current changes its sign in every half period, and each
+* transistor turns on while its own body diode conducts.
+vbus bus 0 48
+vmid mid 0 24
+vgh ghx sw pulse(0 10 0.2u 20n 20n 4.7u 10u)
+rgh ghx gh 10
+vgl glx 0 pulse(0 10 5.2u 20n 20n 4.7u 10u)
+rgl glx gl 10
+m1 bus gh sw fet
+m2 sw gl 0 fet
+.model fet vdmos vto=3.5 kp=35 theta=0.03 mtriode=1.2 rd=12m rs=5m rg=2 rb=6m rds=50meg bv=100 ibv=250u nbv=3
++ is=5p n=1.05 tt=60n cjo=1n vj=0.8 m=0.45 cgs=1.6n cgdmin=25p cgdmax=1.5n a=0.5
+l1 sw a 22u
+rload a mid 2
+.tran 20n 100u
+.end

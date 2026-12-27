@@ -177,7 +177,7 @@ fn time_and_temperature_are_inputs() {
     let sys = build(&c);
     let batch = sys.batches[0].as_ref();
     assert!(!batch.depends_on_x_only());
-    let cx = EvalCx { x: &[0.0, 2.0], time: 3.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
+    let cx = EvalCx { x: &[0.0, 2.0], from: &[], time: 3.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
     let r = eval_all(batch, &cx, &[], usize::MAX);
     assert_eq!(r.f[0], 3.0 * 2.0 * 85.0);
     // Outside transient analysis time stands still at zero.
@@ -238,7 +238,7 @@ fn noise_of_resistor(ohms: Result<E, f64>, model: Option<&[(&str, f64)]>, params
     }
     let mut sources = Vec::new();
     for batch in &sys.batches {
-        let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+        let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
         batch.noise(&cx, 0, &mut sources);
         if let Some(why) = batch.no_noise(&cx, 0) {
             assert_eq!(why, sumac_device::NO_THERMAL_NOISE);
@@ -309,7 +309,7 @@ fn a_resistance_by_expression_is_as_noisy_as_a_resistor() {
     c.devices[1].params.set("m", 2.0);
     let mut sources = Vec::new();
     for b in &build(&c).batches {
-        let cx = EvalCx { x: &[0.5; 5], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
+        let cx = EvalCx { x: &[0.5; 5], from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
         b.noise(&cx, 0, &mut sources);
     }
     assert!(sources.is_empty());
@@ -374,7 +374,7 @@ fn a_resistance_can_be_held_in_parts() {
     let mut batch = build(&c).batches.pop().unwrap();
     // 6 V across them.
     let x = [0.0, 7.0, 1.0];
-    let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
+    let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 0.0 };
     let currents = |batch: &dyn DeviceBatch| [0, 1, 2].map(|k| eval_all(batch, &cx, &[], usize::MAX).f[batch.topology().n_local * k]);
     assert_eq!([0, 1, 2].map(|k| batch.resistance(&cx, k)), [Some(-12.5), Some(-12.5), None]);
     let free = currents(batch.as_ref());
@@ -422,7 +422,7 @@ fn a_source_says_when_it_jumps() {
         let sys = build(&c);
         let (batch, u) = (sys.batches[0].as_ref(), unknown(&sys, "c"));
         let x = vec![0.0; sys.len()];
-        let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+        let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
         let none = vec![0.0; batch.topology().memory_layout().len(1)];
         let memory = eval_with_memory(batch, &cx, &[], &none, usize::MAX).memory;
         let ramp = |v: u32, t: f64| if v == u { t } else { 0.0 };

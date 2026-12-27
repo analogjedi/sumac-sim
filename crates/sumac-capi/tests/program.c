@@ -305,7 +305,7 @@ static void noticed(sumac_circuit *c, const char *what) {
 /* The cause of an error is often a card that was skipped or taken for the title. */
 static void explained(void) {
     const char *title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n";
-    const char *open = "t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n.end\n";
+    const char *open = "t\n.disto dec 10 1 1g\n.subckt s a\nr1 a 0 1\n.end\n";
     const char *fine = "t\nv1 a 0 1\nr1 a 0 1k\n.op\n.end\n";
     sumac_circuit *c = NULL;
     sumac_result *r = NULL;
@@ -327,7 +327,7 @@ static void explained(void) {
     /* What cannot be read leaves the circuit empty, and the next one starts afresh. */
     CHECK(sumac_circuit_create(&c) == SUMAC_OK);
     CHECK(sumac_circuit_load_string(c, open, "open.cir") == SUMAC_ERR_NETLIST);
-    noticed(c, "'.tf'");
+    noticed(c, "'.disto'");
     COK(sumac_circuit_load_string(c, fine, "fine.cir"));
     COK(sumac_circuit_warning_count(c, &count));
     CHECK(count == 0);
@@ -780,6 +780,162 @@ static void block(void) {
     sumac_circuit_free(c);
 }
 
+/* What the two calls for one transient analysis give is what sumac_circuit_run gives. */
+struct scan {
+    sumac_circuit *c;
+    /* time, i(v1), v(out) of the run that kept everything */
+    const double *want[3];
+    const uint8_t *marks;
+    size_t rows, next, calls, full, short_calls, stop_after;
+    sumac_cancel *cancel;
+};
+
+static int chunk(void *user, size_t rows, size_t columns, const double *values, const uint8_t *marks) {
+    struct scan *a = user;
+    size_t k, j, ignored;
+    CHECK(sumac_circuit_warning_count(a->c, &ignored) == SUMAC_ERR_STATE);
+    sumac_circuit_free(a->c); /* does nothing: it is in use */
+    CHECK(columns == 3 && rows > 0 && rows <= a->full && a->next + rows <= a->rows);
+    if (columns != 3 || a->next + rows > a->rows) return 1;
+    CHECK(a->short_calls == 0); /* only the last block may be shorter */
+    a->short_calls += rows < a->full;
+    a->calls++;
+    for (k = 0; k < rows; k++, a->next++) {
+        for (j = 0; j < 3; j++) CHECK(memcmp(&values[3 * k + j], &a->want[j][a->next], sizeof(double)) == 0);
+        CHECK(marks[k] == a->marks[a->next]);
+    }
+    if (a->cancel) sumac_cancel_request(a->cancel);
+    return a->calls == a->stop_after;
+}
+
+/* So many rows in blocks of at most so many bytes, compared with those of the whole run. */
+static int stream(struct scan *a, size_t max_rows, size_t bytes, size_t stop_after) {
+    static const char *const names[] = {"i(v1)", "OUT"};
+    a->next = a->calls = a->short_calls = 0;
+    a->full = bytes / 25 < 65536 ? bytes / 25 : 65536;
+    if (max_rows && max_rows < a->full) a->full = max_rows;
+    a->stop_after = stop_after;
+    return sumac_circuit_tran_stream(a->c, max_rows, bytes, 2, names, chunk, a);
+}
+
+static int count_rows(void *user, size_t rows, size_t columns, const double *values, const uint8_t *marks) {
+    (void)values, (void)marks;
+    *(size_t *)user += rows * (columns == 1);
+    return 0;
+}
+
+/* The plot of a run with a limit: its rows are the first `rows` of the whole run. */
+static void begins_as(sumac_result *part, sumac_result *whole, size_t rows, const char *why) {
+    sumac_result *r = part;
+    size_t signals, n, k;
+    int is_complex;
+    const char *error;
+    const double *x, *y;
+    CHECK(part != NULL);
+    if (part == NULL) return;
+    ROK(sumac_result_plot_shape(part, 0, &signals, &n, &is_complex));
+    CHECK(n == rows);
+    ROK(sumac_result_plot_error(part, 0, &error));
+    CHECK(why ? strstr(error, why) != NULL : !*error);
+    for (k = 0; k < signals && n == rows; k++) {
+        ROK(sumac_result_data(part, 0, k, &x));
+        ROK(sumac_result_data(whole, 0, k, &y));
+        CHECK(memcmp(x, y, n * sizeof(double)) == 0);
+    }
+    sumac_result_free(part);
+}
+
+static void little_memory(void) {
+    static const char *const twice[] = {"out", "v(out)"}, *const time[] = {"time"}, *const missing[] = {"v(bogus)"};
+    sumac_circuit *c = low_pass();
+    sumac_result *r = NULL, *part = NULL;
+    struct scan a = {.c = c};
+    size_t signals, k, bytes, rows = 0;
+    int is_complex;
+    sumac_cancel *cancel = NULL;
+
+    CHECK(sumac_circuit_tran_bounded(c, 9, 0, &part) == SUMAC_ERR_ARGUMENT && !part);
+    CHECK(strstr(sumac_circuit_error(c), "asks for: none") != NULL);
+    /* The first microsecond is not recorded. */
+    COK(sumac_circuit_add_tran(c, 1e-8, 1e-5, 1e-6, 0, 0));
+    COK(sumac_circuit_run(c, NULL, 0, &r));
+    ROK(sumac_result_plot_shape(r, 0, &signals, &a.rows, &is_complex));
+    CHECK(!is_complex && a.rows > 600);
+    ROK(sumac_result_data(r, 0, 0, &a.want[0]));
+    ROK(sumac_result_marks(r, 0, &a.marks));
+    CHECK(a.marks[a.rows - 1] == SUMAC_ROW_POINT);
+    CHECK(sumac_result_marks(r, 1, &a.marks) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_result_marks(r, 0, NULL) == SUMAC_ERR_ARGUMENT);
+    ROK(sumac_result_find(r, 0, "i(v1)", &k));
+    ROK(sumac_result_data(r, 0, k, &a.want[1]));
+    ROK(sumac_result_find(r, 0, "out", &k));
+    ROK(sumac_result_data(r, 0, k, &a.want[2]));
+
+    /* A limit that is just enough, and one that is just not. */
+    bytes = (8 * signals + 1) * a.rows;
+    COK(sumac_circuit_tran_bounded(c, a.rows, bytes, &part));
+    begins_as(part, r, a.rows, NULL);
+    CHECK(sumac_circuit_tran_bounded(c, a.rows - 1, 0, &part) == SUMAC_ERR_SOLVE);
+    CHECK(strstr(sumac_circuit_error(c), "limit") != NULL);
+    begins_as(part, r, a.rows - 1, "limit");
+    CHECK(sumac_circuit_tran_bounded(c, 0, bytes - 1, &part) == SUMAC_ERR_SOLVE);
+    begins_as(part, r, a.rows - 1, "limit");
+    CHECK(sumac_circuit_tran_bounded(c, 0, 0, &part) == SUMAC_ERR_ARGUMENT && !part);
+    CHECK(sumac_circuit_tran_bounded(c, 1, 0, NULL) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_bounded(c, 0, 8 * signals, &part) == SUMAC_ERR_ARGUMENT);
+    sumac_result_free(part);
+
+    /* Mistakes, before any step. */
+    CHECK(stream(&a, 0, 24, 0) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_stream(c, 0, 999, 2, twice, chunk, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_stream(c, 0, 999, 1, time, chunk, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_stream(c, 0, 999, 1, missing, chunk, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(strstr(sumac_circuit_error(c), "v(bogus)") != NULL);
+    CHECK(sumac_circuit_tran_stream(c, 0, 999, 2, NULL, chunk, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_stream(c, 0, 999, 1, twice, NULL, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_tran_stream(NULL, 0, 999, 0, NULL, chunk, &a) == SUMAC_ERR_ARGUMENT);
+    CHECK(a.calls == 0);
+
+    /* One row at a time, seven, all at once. */
+    COK(stream(&a, 0, 25, 0));
+    CHECK(a.calls == a.rows && a.next == a.rows);
+    COK(stream(&a, a.rows, 7 * 25 + 24, 0));
+    CHECK(a.calls == (a.rows + 6) / 7 && a.next == a.rows);
+    COK(stream(&a, 0, (size_t)-1, 0));
+    CHECK(a.calls == 1 && a.next == a.rows);
+    COK(sumac_circuit_tran_stream(c, 0, 90, 0, NULL, count_rows, &rows));
+    CHECK(rows == a.rows);
+
+    /* What there is before the end is handed out, however the run ends... */
+    CHECK(stream(&a, 10, 7 * 25, 0) == SUMAC_ERR_SOLVE);
+    CHECK(a.calls == 2 && a.next == 10);
+    COK(sumac_cancel_create(&cancel));
+    COK(sumac_circuit_set_cancel(c, cancel));
+    a.cancel = cancel;
+    CHECK(stream(&a, 0, 7 * 25, 0) == SUMAC_ERR_CANCELLED);
+    CHECK(a.next >= 7 && a.next < 21);
+    /* ...unless the receiver itself has had enough. */
+    a.cancel = NULL;
+    sumac_cancel_reset(cancel);
+    CHECK(stream(&a, 0, 7 * 25, 2) == SUMAC_ERR_CANCELLED);
+    CHECK(a.calls == 2 && a.next == 14);
+    CHECK(stream(&a, 10, 7 * 25, 2) == SUMAC_ERR_SOLVE && a.calls == 2);
+    /* Nothing of that stays behind. */
+    COK(stream(&a, 0, 7 * 25, 0));
+    CHECK(a.next == a.rows);
+
+    sumac_cancel_request(cancel);
+    CHECK(sumac_circuit_tran_bounded(c, 9, 0, &part) == SUMAC_ERR_CANCELLED && part);
+    sumac_result_free(part);
+    sumac_circuit_set_cancel(c, NULL);
+    COK(sumac_circuit_add_op(c));
+    CHECK(stream(&a, 0, 999, 0) == SUMAC_ERR_ARGUMENT && a.calls == 0);
+    CHECK(strstr(sumac_circuit_error(c), "tran, op") != NULL);
+    sumac_cancel_free(cancel);
+    sumac_result_free(r);
+    sumac_circuit_free(c);
+}
+
 int main(int argc, char **argv) {
     pthread_t threads[4];
     int k;
@@ -788,6 +944,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     run(argv[1]);
+    little_memory();
     step();
     mistakes();
     explained();

@@ -68,14 +68,25 @@ parameters! {
 
 impl Depletion<f64> {
     /// `fc` is the fraction of the built-in potential where the straight line
-    /// begins.
+    /// begins. The grading `m` is below 1.
     pub fn new(c: f64, potential: f64, m: f64, fc: f64) -> Result<Self, String> {
+        // This order, so that of several faults the same one is told as ever.
+        let layer = Self::graded(c, potential, m, fc);
+        match layer {
+            Ok(_) if m >= 1.0 => Err(format!("a junction has a grading coefficient of {m}")),
+            _ => layer,
+        }
+    }
+
+    /// The same for every grading but 1, where the charge is a logarithm: its formula divides by
+    /// `1 - m`. Whoever calls this keeps the cards away from there.
+    pub fn graded(c: f64, potential: f64, m: f64, fc: f64) -> Result<Self, String> {
         for (what, value, ok) in [
             ("a capacitance", c, c >= 0.0),
             // Without capacitance the potential shapes no charge, and its
             // temperature dependence may well have taken it below zero.
             ("a built-in potential", potential, potential > 0.0 || c == 0.0),
-            ("a grading coefficient", m, (0.0..1.0).contains(&m)),
+            ("a grading coefficient", m, m >= 0.0 && m != 1.0),
             ("a limit fc", fc, (0.0..1.0).contains(&fc)),
         ] {
             if !ok || value.is_infinite() {

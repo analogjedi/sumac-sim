@@ -3,7 +3,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """The references obey laws that no simulator has a part in, and the judge sees what is wrong."""
 import os
+import stat
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -59,6 +61,29 @@ class Judge(unittest.TestCase):
         for (name, _), state in power.expected().items():
             self.assertIn(name, CIRCUITS)
             self.assertIn(state, ("WRONG", "stop", "crawls"))
+
+
+class Seconds(unittest.TestCase):
+    """The time of the analysis by itself, as each program tells it."""
+    RAW = "Title: t\nDate: d\nPlotname: Transient Analysis\nFlags: real\nNo. Variables: 2\nNo. Points: 2\n" \
+          "Variables:\n\t0\ttime\ttime\n\t1\tv(out)\tvoltage\nValues:\n0\t0\n\t1\n1\t1e3\n\t1\n"
+
+    def seconds(self, name, says):
+        with tempfile.TemporaryDirectory() as work:
+            program = os.path.join(work, name)
+            with open(program, "w") as f:
+                f.write(f"#!/bin/sh\ncat > out.raw <<'END'\n{self.RAW}END\n{says}\n")
+            os.chmod(program, os.stat(program).st_mode | stat.S_IXUSR)
+            state, message, _, analysis, steps, _ = power.run(program, "buck-schottky", 1e-3, work, 20)
+            self.assertEqual(state, "ran", message)
+            return analysis, steps
+
+    def test_ours_come_from_the_stats(self):
+        stats = '{"load_s":3.0,"analyses":[{"type":"op","seconds":2.0,"accepted":0},{"type":"tran","seconds":0.125,"accepted":77}]}'
+        self.assertEqual(self.seconds("sumac", f"echo '{stats}' > stats"), (0.125, 77))
+
+    def test_those_of_ngspice_from_what_it_prints(self):
+        self.assertEqual(self.seconds("ngspice", "echo 'Total analysis time (seconds) = 0.0625'"), (0.0625, 2))
 
 
 if __name__ == "__main__":

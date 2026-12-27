@@ -24,7 +24,7 @@ pub const SUMAC_ERR_INTERNAL: c_int = 8;
 pub const SUMAC_ERR_CANCELLED: c_int = 9;
 
 pub const SUMAC_API_VERSION_MAJOR: u32 = 0;
-pub const SUMAC_API_VERSION_MINOR: u32 = 4;
+pub const SUMAC_API_VERSION_MINOR: u32 = 5;
 
 /// `major * 1000 + minor` of the library in use.
 #[no_mangle]

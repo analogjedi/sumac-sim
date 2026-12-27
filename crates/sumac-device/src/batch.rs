@@ -80,10 +80,21 @@ impl Topology {
     }
 }
 
+/// What a device says that is held at an end of the range of its model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtEnd {
+    /// The end of a sentence that begins with the name of the device.
+    pub how: String,
+    /// A device gets there by itself, as a transistor gets hot. The other end takes a source, or
+    /// a search for a solution that has gone astray.
+    pub by_itself: bool,
+}
+
 /// How to treat junction and channel voltages that jump too far.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Limiting {
-    /// Evaluate exactly at `x`; do not read or write the limiting state.
+    /// Evaluate exactly at `x`; do not read or write the limiting state. A device whose model
+    /// ends somewhere is evaluated there if `x` lies beyond, and says that it was limited.
     Off,
     /// First iteration with no history: evaluate at the device's own starting
     /// bias, whatever `x` says, and store it as the state.
@@ -100,6 +111,10 @@ pub enum Limiting {
 pub struct EvalCx<'a> {
     /// Values of all unknowns; `x[0]` is 0.
     pub x: &'a [f64],
+    /// Values of all unknowns at the place from which a batch that
+    /// [counts along the way](DeviceBatch::counts_along) counts its charges. All other
+    /// batches leave it alone, and it may be empty for them.
+    pub from: &'a [f64],
     pub time: f64,
     /// Whether charges are needed. If false, leave `q` and `jc` alone and skip
     /// the work.
@@ -122,7 +137,8 @@ pub struct EvalCx<'a> {
 pub struct EvalOut<'a> {
     /// Current leaving each local unknown's node into the device.
     pub f: &'a mut [f64],
-    /// Charge, with the same sign convention.
+    /// Charge, with the same sign convention. Of a batch that counts along the way:
+    /// what has flowed in since the place `from`.
     pub q: &'a mut [f64],
     /// `dF/dx`, one number per entry of [`Topology::jacobian`].
     pub j: &'a mut [f64],
@@ -284,6 +300,20 @@ pub trait DeviceBatch: Send + Sync {
         0.0
     }
 
+    /// The same for one local unknown of the instance, if that is no voltage and has a length of
+    /// its own: a transistor that heats itself has its temperature among its unknowns, and
+    /// bends within kelvins. Only where [`DeviceBatch::bend`] is not 0.
+    fn bend_at(&self, instance: usize, _local: usize) -> f64 {
+        self.bend(instance)
+    }
+
+    /// Whether the instance is held at the end of the range of its model, and could therefore
+    /// not follow. `x` is the last point that was tried and `limit` the limiting state of the
+    /// whole batch. Asked only when an analysis has failed.
+    fn held(&self, _instance: usize, _x: &[f64], _limit: &[f64]) -> Option<AtEnd> {
+        None
+    }
+
     /// So many of the first entries of the Jacobian are the wiring of a source and the same
     /// wherever the circuit is: that its current flows through its nodes, and that it holds
     /// the voltage between them. A row without them is what the law of the device gives,
@@ -311,6 +341,13 @@ pub trait DeviceBatch: Send + Sync {
         _memory: &[f64],
         _size: Option<Unnoticed<'_>>,
     ) -> Option<f64> {
+        None
+    }
+
+    /// The first instance whose equations divide by 0 at the solution `x`, and what is wrong
+    /// there. Iterations may pass such a point. A solution at one has a value that the device
+    /// made up, and nothing in the numbers shows it.
+    fn fault(&self, _x: &[f64], _time: f64) -> Option<(usize, &'static str)> {
         None
     }
 
@@ -346,6 +383,19 @@ pub trait DeviceBatch: Send + Sync {
     /// Whether a charge of the device contains the time, so that it may change while every
     /// voltage stays what it is.
     fn moves_charge_by_itself(&self) -> bool {
+        false
+    }
+
+    /// Whether some capacitance of the batch is the derivative of no charge, such as those that
+    /// the first MOSFET models of SPICE give the gate. What flows into them depends on the way.
+    /// So `q` is not the charge at `cx.x` then, but what every branch of the device has taken up
+    /// from the place [`EvalCx::from`] to `cx.x`, along the straight line between the two, and
+    /// `jc` is the derivative of that. At `cx.x == cx.from` the charges are 0, and `jc` has the
+    /// capacitances of that point.
+    ///
+    /// In a transient analysis the place is the last point that was accepted, so that the sum
+    /// of all steps is the integral along the way.
+    fn counts_along(&self) -> bool {
         false
     }
 

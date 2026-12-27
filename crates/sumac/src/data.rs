@@ -18,6 +18,9 @@ pub enum Unit {
     /// Noise density, V per square root of a hertz.
     VoltPerRootHertz,
     AmperePerRootHertz,
+    Ohm,
+    Siemens,
+    RadPerSecond,
 }
 
 impl Unit {
@@ -31,6 +34,9 @@ impl Unit {
             Unit::Celsius => "degC",
             Unit::VoltPerRootHertz => "V/sqrt(Hz)",
             Unit::AmperePerRootHertz => "A/sqrt(Hz)",
+            Unit::Ohm => "Ohm",
+            Unit::Siemens => "S",
+            Unit::RadPerSecond => "rad/s",
         }
     }
 }
@@ -56,6 +62,9 @@ pub enum PlotKind {
     Transient,
     NoiseSpectrum,
     NoiseTotal,
+    TransferFunction,
+    Sensitivity,
+    PoleZero,
 }
 
 impl PlotKind {
@@ -68,6 +77,9 @@ impl PlotKind {
             PlotKind::Transient => "Transient Analysis",
             PlotKind::NoiseSpectrum => "Noise Spectral Density Curves",
             PlotKind::NoiseTotal => "Integrated Noise",
+            PlotKind::TransferFunction => "Transfer Function",
+            PlotKind::Sensitivity => "Sensitivity Analysis",
+            PlotKind::PoleZero => "Pole-Zero Analysis",
         }
     }
 }
@@ -81,12 +93,16 @@ pub struct PlotInfo {
     pub name: String,
     /// Each value is a pair, real and imaginary.
     pub complex: bool,
-    /// Except for an operating point and integrated noise, the first is the
-    /// independent variable.
+    /// Except for an operating point, integrated noise, a transfer function and what was found at
+    /// an operating point, the first is the independent variable.
     pub signals: Vec<Signal>,
 }
 
 impl PlotInfo {
+    /// Position of a signal: see [`Plot::find`].
+    pub fn find(&self, name: &str) -> Option<usize> {
+        crate::signals::find(self.signals.iter().map(|s| s.name.as_str()), name)
+    }
     /// Numbers per value: 2 if complex, else 1.
     pub fn width(&self) -> usize {
         1 + self.complex as usize
@@ -95,6 +111,11 @@ impl PlotInfo {
 
 /// Receives results while an analysis runs.
 pub trait Sink {
+    /// What the plot of a transient analysis will be, before its first step. `begin` comes only with the
+    /// first row, which may be the end of a long run: what cannot be done has to be refused here.
+    fn announce(&mut self, _info: &PlotInfo) -> Result<(), Error> {
+        Ok(())
+    }
     fn begin(&mut self, info: &PlotInfo) -> Result<(), Error>;
     /// One value of every signal, `signals.len() * width()` numbers.
     fn point(&mut self, row: &[f64]) -> Result<(), Error>;
@@ -156,8 +177,7 @@ impl Plot {
     /// inside a subcircuit may be named `i(x1.v1)` or, as ngspice writes it,
     /// `i(v.x1.v1)`.
     pub fn find(&self, name: &str) -> Option<usize> {
-        let names = self.info.signals.iter().map(|s| s.name.as_str());
-        crate::signals::find(names, name)
+        self.info.find(name)
     }
     pub fn signal(&self, name: &str) -> Option<&[f64]> {
         self.find(name).map(|k| &self.columns[k][..])

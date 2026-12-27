@@ -8,14 +8,14 @@
 //! voltage, a current or a charge. Parameters are replaced by their values here,
 //! so what is left depends on the simulator's unknowns only.
 
-use crate::elaborate::{Elaborator, Wanted};
+use crate::elaborate::{Elaborator, Initial, Wanted};
 use crate::elements::{Body, Element, NodeRef};
 use crate::elaborate::single_voltage;
 use crate::expr::{fault, Res};
 use crate::models::{ModelRef, Size};
 use crate::number::show;
-use crate::scope::{Formula, Scope, Var};
-use sumac_circuit::{Behavior, Device, DeviceId, Kind, Quantity, Source, GROUND};
+use crate::scope::{any, Formula, Scope, Var};
+use sumac_circuit::{Behavior, Circuit, Device, DeviceId, Kind, NodeId, Quantity, Source, GROUND};
 use sumac_expr::{BinOp, Expr, Func, Program};
 use sumac_num::real;
 use std::collections::HashMap;
@@ -38,6 +38,8 @@ pub(crate) struct Live<'d> {
     pub gives: Gives,
     pub nodes: [NodeRef; 2],
     pub formula: Rc<Formula<'d>>,
+    /// What comes out is the expression behind this function of `s`.
+    pub transfer: Option<Rc<Formula<'d>>>,
     pub m: Option<Rc<Formula<'d>>>,
     /// Resistors and capacitors can take temperature coefficients from it, and
     /// resistors their noise.
@@ -58,6 +60,7 @@ impl<'d> Live<'d> {
             gives,
             nodes,
             formula,
+            transfer: None,
             m: None,
             model: None,
             l: None,
@@ -74,7 +77,7 @@ impl<'d> Live<'d> {
 
 type Symbolic<'d> = Expr<Var<'d>>;
 
-fn sum<V>(mut terms: Vec<Expr<V>>) -> Option<Expr<V>> {
+pub(crate) fn sum<V>(mut terms: Vec<Expr<V>>) -> Option<Expr<V>> {
     // Adding halves keeps long polynomials from nesting deeply.
     match terms.len() {
         0 | 1 => terms.pop(),
@@ -146,13 +149,21 @@ pub(crate) fn table<'d>(text: &'d str, x: &Formula<'d>, points: &[Rc<Formula<'d>
     Ok(Rc::new(Formula { text, expr, live: true, depth: x.depth + 1 }))
 }
 
-/// Splits a current into a part without time derivatives and a charge.
-fn split<'d>(e: Symbolic<'d>, text: &'d str) -> Res<'d, (Option<Symbolic<'d>>, Option<Symbolic<'d>>)> {
+/// The voltage between two nodes, as `v(a)` or `v(a,b)` would give it.
+pub(crate) fn between<'d>(text: &'d str, nodes: [&'d str; 2]) -> Rc<Formula<'d>> {
+    let [a, b] = nodes.map(|n| Expr::Var(Var::Voltage(n)));
+    let expr = if nodes[1] == "0" { a } else { Expr::bin(BinOp::Sub, a, b) };
+    Rc::new(Formula { text, expr, live: true, depth: 2 })
+}
+
+/// Splits a current into a charge and the rest. A derivative that is not a term of the
+/// current, or such a term times a constant, stays in the rest: see [`Inner`].
+fn split(e: Symbolic<'_>) -> (Option<Symbolic<'_>>, Option<Symbolic<'_>>) {
     if !has_derivative(&e) {
-        return Ok((Some(e), None));
+        return (Some(e), None);
     }
     let both = |op: BinOp, (a, qa), (b, qb)| {
-        let join = |a: Option<Symbolic<'d>>, b: Option<Symbolic<'d>>| match (a, b) {
+        let join = |a: Option<_>, b: Option<_>| match (a, b) {
             (a, None) => a,
             (None, Some(b)) if op == BinOp::Sub => Some(Expr::Neg(Box::new(b))),
             (None, b) => b,
@@ -161,46 +172,25 @@ fn split<'d>(e: Symbolic<'d>, text: &'d str) -> Res<'d, (Option<Symbolic<'d>>, O
         (join(a, b), join(qa, qb))
     };
     match e {
-        Expr::Var(Var::Derivative(q)) if !has_derivative(&q) => Ok((None, Some(*q))),
+        Expr::Var(Var::Derivative(q)) => (None, Some(*q)),
         Expr::Neg(a) => {
-            let (rest, charge) = split(*a, text)?;
+            let (rest, charge) = split(*a);
             let negative = |e| Expr::Neg(Box::new(e));
-            Ok((rest.map(negative), charge.map(negative)))
+            (rest.map(negative), charge.map(negative))
         }
-        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => Ok(both(op, split(*a, text)?, split(*b, text)?)),
+        Expr::Bin(op @ (BinOp::Add | BinOp::Sub), a, b) => both(op, split(*a), split(*b)),
         // A factor may only move inside the derivative if it does not change.
         Expr::Bin(BinOp::Mul, a, b) if is_fixed(&a) => {
-            let (rest, charge) = split(*b, text)?;
+            let (rest, charge) = split(*b);
             let times = |e| Expr::bin(BinOp::Mul, (*a).clone(), e);
-            Ok((rest.map(times), charge.map(times)))
+            (rest.map(times), charge.map(times))
         }
         Expr::Bin(op @ (BinOp::Mul | BinOp::Div), a, b) if is_fixed(&b) => {
-            let (rest, charge) = split(*a, text)?;
+            let (rest, charge) = split(*a);
             let with = |e| Expr::bin(op, e, (*b).clone());
-            Ok((rest.map(with), charge.map(with)))
+            (rest.map(with), charge.map(with))
         }
-        _ => fault(text, "ddt() may only be added to other terms or multiplied by a constant"),
-    }
-}
-
-/// Whether `test` holds for a variable anywhere in the expression.
-fn any(e: &Symbolic<'_>, test: &impl Fn(&Var<'_>) -> bool) -> bool {
-    match e {
-        Expr::Num(_) => false,
-        Expr::Var(v) => {
-            test(v)
-                || match v {
-                    Var::Pow(args) => args.iter().any(|a| any(a, test)),
-                    Var::Random { args, .. } => args.iter().any(|a| any(a, test)),
-                    Var::Table { x, points, .. } => any(x, test) || points.iter().any(|a| any(a, test)),
-                    Var::Derivative(a) => any(a, test),
-                    _ => false,
-                }
-        }
-        Expr::Neg(a) | Expr::Not(a) | Expr::Table(a, _) => any(a, test),
-        Expr::Bin(_, a, b) => any(a, test) || any(b, test),
-        Expr::If(c, a, b) => any(c, test) || any(a, test) || any(b, test),
-        Expr::Call(_, args) => args.iter().any(|a| any(a, test)),
+        e => (Some(e), None),
     }
 }
 
@@ -210,7 +200,12 @@ fn has_derivative(e: &Symbolic<'_>) -> bool {
 
 /// Whether an expression has the same value throughout the simulation.
 fn is_fixed(e: &Symbolic<'_>) -> bool {
-    !any(e, &|v| matches!(v, Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Temperature | Var::Derivative(_)))
+    !any(e, &|v| {
+        matches!(
+            v,
+            Var::Voltage(_) | Var::Current(_) | Var::Time | Var::Temperature | Var::Derivative(_) | Var::Integral { .. }
+        )
+    })
 }
 
 /// An input of a program. Devices and the nodes inside other subcircuits may
@@ -222,17 +217,60 @@ pub(crate) enum Input<'d> {
     Current(&'d str),
 }
 
-/// Replaces parameters by numbers and names by inputs.
-struct Lowering<'a, 'd> {
+/// A finished expression and what its variables stand for.
+pub(crate) type Lowered<'d> = (Expr<usize>, Vec<Input<'d>>);
+
+/// Replaces parameters by numbers, names by inputs, and integrals and derivatives by the
+/// voltages of nodes made for them.
+pub(crate) struct Lowering<'a, 'd> {
     scope: &'a Scope<'d>,
     body: &'a Body<'d>,
-    globals: &'a [Option<sumac_circuit::NodeId>],
+    globals: &'a [Option<NodeId>],
+    circuit: &'a mut Circuit,
+    element: &'d str,
     text: &'d str,
     inputs: Vec<Input<'d>>,
+    inner: &'a mut Vec<Inner<'d>>,
+}
+
+/// An integral or a derivative over time, which is the voltage of a node of its own: what is
+/// integrated flows into 1 F, and what is differentiated is a charge that sends its current
+/// through 1 ohm. So both follow the integration method and its tolerances, as every charge does.
+pub(crate) struct Inner<'d> {
+    /// The [`Var`] it stands for. The same one again has the same node.
+    is: Var<'d>,
+    /// `b1#idt1`, without the path.
+    name: String,
+    node: NodeId,
+    of: Expr<usize>,
+    inputs: Vec<Input<'d>>,
+    /// Whether some use of this integral gives it a start.
+    given: bool,
 }
 
 impl<'d> Lowering<'_, 'd> {
-    fn input(&mut self, input: Input<'d>) -> Expr<usize> {
+    /// The node whose voltage is this derivative, or this integral without its start.
+    fn inner(&mut self, is: &Var<'d>, of: &Symbolic<'d>) -> Res<'d, Expr<usize>> {
+        let known = self.inner.iter().find(|i| i.is == *is).map(|i| i.node);
+        let node = match known {
+            Some(node) => node,
+            None => {
+                let kind = if matches!(is, Var::Integral { .. }) { "idt" } else { "ddt" };
+                let alike = self.inner.iter().filter(|i| std::mem::discriminant(&i.is) == std::mem::discriminant(is));
+                let name = format!("{}#{kind}{}", self.element, 1 + alike.count());
+                let node = own_node(self.circuit, &self.scope.frame().path, &name, self.text)?;
+                let at = self.inner.len();
+                self.inner.push(Inner { is: is.clone(), name, node, of: Expr::Num(0.0), inputs: Vec::new(), given: false });
+                let outside = std::mem::take(&mut self.inputs);
+                let of = self.lower(of)?;
+                (self.inner[at].of, self.inner[at].inputs) = (of, std::mem::replace(&mut self.inputs, outside));
+                node
+            }
+        };
+        Ok(self.input(Input::Known(Quantity::Voltage(node))))
+    }
+
+    pub fn input(&mut self, input: Input<'d>) -> Expr<usize> {
         let k = self.inputs.iter().position(|i| *i == input).unwrap_or_else(|| {
             self.inputs.push(input);
             self.inputs.len() - 1
@@ -316,9 +354,30 @@ impl<'d> Lowering<'_, 'd> {
                 }
                 interpolation(x, list, *extend)
             }
-            Var::Derivative(_) => return fault(self.text, "ddt() can only be used for currents"),
+            Var::S => return fault(self.text, "'s' stands in a transfer function only"),
+            Var::Derivative(of) => return self.inner(v, of),
+            Var::Integral { of, start } => {
+                let start = start.as_ref().map(|s| self.lower(s)).transpose()?;
+                // Two that differ in their start alone are one node.
+                let is = Var::Integral { of: of.clone(), start: None };
+                let node = self.inner(&is, of)?;
+                self.inner.iter_mut().filter(|i| i.is == is).for_each(|i| i.given |= start.is_some());
+                match start {
+                    None | Some(Expr::Num(0.0)) => node,
+                    Some(start) => Expr::bin(BinOp::Add, start, node),
+                }
+            }
         })
     }
+}
+
+/// A node that a part of an element needs for itself.
+pub(crate) fn own_node<'d>(circuit: &mut Circuit, path: &str, name: &str, at: &'d str) -> Res<'d, NodeId> {
+    let name = format!("{path}{name}");
+    if circuit.find_node(&name).is_some() {
+        return fault(at, format!("the name '{name}' is needed for a node inside this element"));
+    }
+    Ok(circuit.helper_node(&name))
 }
 
 fn number(e: &Expr<usize>) -> Option<f64> {
@@ -356,7 +415,7 @@ fn interpolation(x: Expr<usize>, points: Vec<(f64, f64)>, extend: bool) -> Expr<
     Expr::bin(BinOp::Add, inside, Expr::bin(BinOp::Add, below, above))
 }
 
-fn times(e: Expr<usize>, k: f64) -> Expr<usize> {
+pub(crate) fn times(e: Expr<usize>, k: f64) -> Expr<usize> {
     match e {
         _ if k == 1.0 => e,
         Expr::Num(v) => Expr::Num(v * k),
@@ -421,7 +480,10 @@ impl<'d> Elaborator<'d> {
             let message = format!("the temperature coefficients of model '{}' count here, although ngspice ignores them", m.name);
             self.scope.warn(m.name, message);
         }
-        let t = value(&l.temp)?.unwrap_or(self.scope.temp + value(&l.dtemp)?.unwrap_or(0.0));
+        // Only a resistor's card has it. That it is a temperature is checked with the noise.
+        let own = if l.gives == Gives::Resistance { card(&["t_abs"])? } else { None };
+        let around = own.unwrap_or(self.scope.temp);
+        let t = value(&l.temp)?.unwrap_or(around + value(&l.dtemp)?.unwrap_or(0.0));
         let dt = t - tnom.unwrap_or(self.circuit.options.tnom);
         Ok(match tce {
             Some(tce) => real::pow(1.01, tce * dt),
@@ -430,8 +492,41 @@ impl<'d> Elaborator<'d> {
     }
 
     pub fn live(&mut self, body: &Body<'d>, e: &Element<'d>, l: &Live<'d>) -> Res<'d, ()> {
-        let own = l.m.as_ref().map_or(Ok(1.0), |m| self.multiplier(m))?;
-        let m = own * self.scope.frame().m;
+        let mut inner = Vec::new();
+        self.live_itself(body, e, l, &mut inner)?;
+        for i in inner {
+            let integral = matches!(i.is, Var::Integral { .. });
+            let kind = if integral { Kind::BehavioralI } else { Kind::BehavioralQ };
+            self.behavioral(e, &i.name, kind, [GROUND, i.node], i.of, i.inputs)?;
+            if integral {
+                self.storage(e, &i.name, i.node, 1.0)?;
+                self.starts_at_zero(i.node, i.given);
+            } else {
+                self.circuit.derivatives.push(i.node);
+                let name = format!("{}{}#r", self.scope.frame().path, i.name);
+                self.add(e, Device::new(name, Kind::Resistor, &[i.node, GROUND]).with("r", 1.0).with("noisy", 0.0))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The capacitor of a node inside an element.
+    pub fn storage(&mut self, e: &Element<'d>, name: &str, node: NodeId, farads: f64) -> Res<'d, ()> {
+        let name = format!("{}{name}#c", self.scope.frame().path);
+        self.add(e, Device::new(name, Kind::Capacitor, &[node, GROUND]).with("c", farads)).map(|_| ())
+    }
+
+    /// The voltage of `node` is an integral over time. `given`: the netlist says where it starts.
+    pub fn starts_at_zero(&mut self, node: NodeId, given: bool) {
+        self.circuit.integrals.push(node);
+        self.circuit.given_integrals.extend(given.then_some(node));
+        // An `.ic` card that names the node comes later and wins.
+        self.initial.push(Initial { node: Some(node), path: String::new(), name: "", value: 0.0, guess: false });
+    }
+
+    fn live_itself(&mut self, body: &Body<'d>, e: &Element<'d>, l: &Live<'d>, inner: &mut Vec<Inner<'d>>) -> Res<'d, ()> {
+        let own_copies = l.m.as_ref().map_or(Ok(1.0), |m| self.multiplier(m))?;
+        let m = own_copies * self.scope.frame().m;
         let factor = self.temperature_factor(l)?;
         if !(factor.is_finite() && (factor * m).is_finite()) {
             return fault(e.line, format!("the value of '{}' is too large for its temperature and multiplier", e.name));
@@ -443,19 +538,52 @@ impl<'d> Elaborator<'d> {
         }
         let text = l.formula.text;
         let nodes = [self.resolve(l.nodes[0]), self.resolve(l.nodes[1])];
-        let mut low = Lowering { scope: &self.scope, body, globals: &self.global_nodes, text, inputs: Vec::new() };
+        let transfer = l.transfer.as_ref().map(|t| self.transfer(e, t)).transpose()?;
+        let mut low = Lowering {
+            scope: &self.scope,
+            body,
+            globals: &self.global_nodes,
+            circuit: &mut self.circuit,
+            element: e.name,
+            text,
+            inputs: Vec::new(),
+            inner,
+        };
 
         // The voltage across the element.
         let across = |low: &mut Lowering<'_, 'd>| {
-            let mut v = |n: sumac_circuit::NodeId| match n {
+            let mut v = |n: NodeId| match n {
                 GROUND => Expr::Num(0.0),
                 n => low.input(Input::Known(Quantity::Voltage(n))),
             };
             Expr::bin(BinOp::Sub, v(nodes[0]), v(nodes[1]))
         };
+        if let Some((states, own)) = transfer {
+            let feedback: Vec<f64> = states.feedback.iter().map(|a| -a).collect();
+            let x = low.lower(&l.formula.expr)?;
+            let into = low.weighted(&own, &feedback, Some(x));
+            let into = (into, std::mem::take(&mut low.inputs));
+            let through = match states.through {
+                0.0 => None,
+                k => Some(times(low.lower(&l.formula.expr)?, k)),
+            };
+            let out = low.weighted(&own, &states.out, through);
+            let inputs = low.inputs;
+            if !own.is_empty() {
+                self.integrators(e, &states, &own, into)?;
+            }
+            let (kind, out) = if l.gives == Gives::Voltage {
+                single_voltage(e, own_copies)?;
+                (Kind::BehavioralV, out)
+            } else {
+                (Kind::BehavioralI, times(out, m))
+            };
+            self.behavioral(e, e.name, kind, nodes, out, inputs)?;
+            return Ok(());
+        }
         match l.gives {
             Gives::Voltage => {
-                single_voltage(e, own)?;
+                single_voltage(e, own_copies)?;
                 let v = times(low.lower(&l.formula.expr)?, factor);
                 let inputs = low.inputs;
                 self.behavioral(e, e.name, Kind::BehavioralV, nodes, v, inputs)?;
@@ -480,7 +608,7 @@ impl<'d> Elaborator<'d> {
                 self.resistor_noise(e, l, id, r, m)
             }
             Gives::Current => {
-                let (rest, charge) = split(l.formula.expr.clone(), text)?;
+                let (rest, charge) = split(l.formula.expr.clone());
                 let mut part = |of: Expr<Var<'d>>| -> Res<'d, _> {
                     let value = times(low.lower(&of)?, factor * m);
                     Ok((value, std::mem::take(&mut low.inputs)))
@@ -546,7 +674,7 @@ impl<'d> Elaborator<'d> {
     fn capacitance(
         &mut self,
         e: &Element<'d>,
-        nodes: [sumac_circuit::NodeId; 2],
+        nodes: [NodeId; 2],
         c: Expr<usize>,
         mut inputs: Vec<Input<'d>>,
     ) -> Res<'d, ()> {
@@ -565,12 +693,12 @@ impl<'d> Elaborator<'d> {
         Ok(())
     }
 
-    fn behavioral(
+    pub fn behavioral(
         &mut self,
         e: &Element<'d>,
         name: &str,
         kind: Kind,
-        nodes: [sumac_circuit::NodeId; 2],
+        nodes: [NodeId; 2],
         value: Expr<usize>,
         inputs: Vec<Input<'d>>,
     ) -> Res<'d, DeviceId> {

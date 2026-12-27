@@ -1,0 +1,44 @@
+Transistors of SPICE's level 3, with every parameter of their cards, and level 1 beside them
+.options tnom=26 defad=5p defas=6p
+* everything given: the channel by its speed, with weak inversion
+.model n1 nmos level=3 vto=0.7 kp=110u gamma=0.45 phi=0.65 rd=20 rs=30 cbd=20f cbs=25f is=2e-15 js=1e-6 pb=0.8 cgso=0.2n cgdo=0.3n
++ cgbo=0.4n cj=2e-4 cjsw=0.2n mj=0.45 mjsw=0.35 fc=0.4 tox=15n ld=0.05u u0=600 nsub=4e16 nss=1e10 tpg=1 tnom=30 kf=1e-26 af=1.1 nlev=3
++ gdsnoi=1.2 xl=0.02u wd=0.05u xw=0.03u delvto=0.05 vmax=1.6e5 xj=0.2u nfs=3e11 eta=0.03 delta=0.5 theta=0.08 kappa=0.4
+* computed from the process, without a limit to the speed, for all three gates; the last becomes shorter very much
+.model p1 pmos level=3 tox=18n nsub=3e16 nss=2e10 tpg=1 u0=250 rsh=40 cj=3e-4 cjsw=0.3n mj=0.5 pb=0.9 xj=0.25u theta=0.1 kf=1e-26 nlev=0
+.model p2 pmos level=3 vt0=-0.8 uo=200 tox=25n nsub=8e15 tpg=0 cgso=0.2n cgdo=0.2n delvt0=-0.1 nfs=5e11 eta=0.05 kf=1e-27 nlev=1 l=2u w=20u
+.model n2 nmos level=3 tox=15n nsub=3e15 tpg=-1 kappa=1.5 kf=1e-25 nlev=2
+* SPICE's own values, and fast carriers without a doping
+.model n0 nmos level=3
+.model n3 nmos level=3 vto=0.8 vmax=1e5 theta=0.05
+.model n9 nmos level=1 vto=0.7 kp=60u
+VDD vdd 0 5
+VIN in 0 dc 2.0 ac 1 pulse(0 5 1n 0.3n 0.5n 8n 20n)
+VB b 0 pulse(0 -1 5n 1n 1n 9n 23n)
+* a chain, the second stage with resistances in its diffusions
+M1 a in 0 b n1 w=10u l=0.8u ad=20p as=22p pd=14u ps=15u
+M2 a in vdd vdd p1 w=24u l=0.8u ad=40p as=44p pd=28u ps=30u nrd=0.4 nrs=0.5
+M3 c a 0 b n2 w=8u l=1.5u m=2 dtemp=10
+M4 c a vdd vdd p2 ad=30p as=30p pd=20u ps=20u
+* a switch onto a capacitor, whose source and drain change their roles, and one at a temperature of its own
+M5 a c s b n1 w=5u l=0.6u
+CS s 0 50f
+RS s 0 200k
+M6 s s e b n0 w=3u l=30u temp=60
+RE e 0 100k
+* off, and with voltages where the search begins
+M7 c 0 f b n3 w=4u l=1u off
+M8 c a f b n3 w=2u l=0.7u
+RF f 0 100k
+CF f 0 20f
+M9 vdd s g 0 n9 w=2u l=20u ic=1,2,-0.5
+RG g 0 50k
+CG g 0 10f
+.save all @m1[id] @m1[ibd] @m1[ibs] @m1[vgs] @m1[vds] @m1[vbs] @m1[vbd] @m1[von] @m1[vth] @m1[vdsat] @m1[gm] @m1[gds] @m1[gmbs]
++ @m2[gmb] @m2[gbd] @m2[gbs] @m2[cgs] @m2[cgd] @m2[cgb] @m2[cbd] @m2[cbs] @m5[id] @m5[cgs] @m3[id] @m4[vdsat] @m8[id]
+.op
+.dc VIN 0 5 0.25 VB -1 0.6 0.8
+.ac dec 5 1k 10g
+.noise v(c) VIN dec 3 1 1g
+.tran 0.1n 60n
+.end

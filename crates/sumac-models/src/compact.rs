@@ -12,7 +12,7 @@
 //! physics: collecting voltages into SIMD lanes, limiting, adding up.
 
 use sumac_circuit::DeviceId;
-use sumac_device::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Paths, Rule, Topology, Unknown};
+use sumac_device::{AtEnd, DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, NoiseSource, Paths, Rule, Topology, Unknown};
 use sumac_num::{Dual, F64s, Lane, LaneWith, SimdLane};
 use std::ops::Range;
 
@@ -80,9 +80,17 @@ pub(crate) trait Model<const V: usize, const B: usize, const R: usize>: Send + S
     const INTERNALS: &'static [&'static str];
     /// Branches that never carry a direct current.
     const CHARGE_ONLY: &'static [usize] = &[];
+    /// Of a device that heats itself: the controlling voltage that is its rise above ambient,
+    /// in kelvins, one of the limited ones, and the branch that carries heat instead of a
+    /// current. The polarity turns neither round.
+    const RISE: Option<(usize, usize)> = None;
 
     /// See [`DeviceBatch::bend`].
     fn bend(&self, p: &Self::Params<f64>) -> f64;
+    /// The same for the rise, in kelvins.
+    fn bend_of_rise(&self, _: &Self::Params<f64>) -> f64 {
+        f64::INFINITY
+    }
 
     /// Currents and charges. `charges` tells whether the latter are needed.
     fn flows<L: LaneWith<Dual<L, V>>>(
@@ -93,14 +101,63 @@ pub(crate) trait Model<const V: usize, const B: usize, const R: usize>: Send + S
         charges: bool,
     ) -> [Flow<L, V>; B];
 
+    /// The same, for a model whose results are many and mostly zeros: what is not written stays
+    /// zero. `to` is zero at first and then holds the results of other instances, so a model
+    /// must write the same places every time.
+    #[inline(always)]
+    fn flows_to<L: LaneWith<Dual<L, V>>>(
+        &self,
+        p: &Self::Params<L>,
+        v: &[L; V],
+        gmin: f64,
+        charges: bool,
+        to: &mut [Flow<L, V>; B],
+    ) {
+        *to = self.flows(p, inputs(*v), gmin, charges);
+    }
+
+    /// Whether the model has capacitances that are the derivative of no charge: see
+    /// [`DeviceBatch::counts_along`].
+    fn counts_along(&self) -> bool {
+        false
+    }
+
+    /// For such a model: turn the charges of `flows`, which belong to `v`, into what the branches
+    /// take up on the straight way from `from` to `v`.
+    fn count_from<L: LaneWith<Dual<L, V>>>(
+        &self,
+        _p: &Self::Params<L>,
+        _v: [Dual<L, V>; V],
+        _from: [L; V],
+        _flows: &mut [Flow<L, V>; B],
+    ) {
+    }
+
     /// Controlling voltages for the very first iteration.
     fn start<L: Lane>(&self, p: &Self::Params<L>) -> [L; V];
 
     /// Restrict a step from `old` to `v`.
     fn limit<L: Lane>(&self, p: &Self::Params<L>, v: [L; V], old: [L; V]) -> [L; V];
 
+    /// The voltages with the rise held within the range of the model, outside of which no
+    /// evaluation may go: not even one that limits nothing.
+    #[inline(always)]
+    fn hold<L: Lane>(&self, _: &Self::Params<L>, v: [L; V]) -> [L; V] {
+        v
+    }
+    /// See [`DeviceBatch::held`]. `asked` is the rise in the last solution that was tried and
+    /// `used` that of the last evaluation.
+    fn held(&self, _: &Self::Params<Lanes>, _lane: usize, _asked: f64, _used: f64) -> Option<AtEnd> {
+        None
+    }
+
     /// Conductances of the series resistances.
     fn conductances<L: Lane>(&self, p: &Self::Params<L>) -> [L; R];
+
+    /// Farads of the constant capacitances that the shape names.
+    fn capacitances<L: Lane>(&self, _: &Self::Params<L>) -> [L; CAPACITORS] {
+        [L::splat(0.0); CAPACITORS]
+    }
 
     /// Four times the thermal energy kT, which sets the noise of resistances.
     fn four_kt<L: Lane>(&self, p: &Self::Params<L>) -> L;
@@ -113,11 +170,13 @@ pub(crate) trait Model<const V: usize, const B: usize, const R: usize>: Send + S
         flows: &[Flow<L, V>; B],
     ) -> Vec<BranchNoise<L>>;
 
-    /// Values for the names in `INTERNALS`.
+    /// Values for the names in `INTERNALS`. `series` are the voltages across the series
+    /// resistances, in the order of `conductances`, 0 for one that is not there.
     fn internals<L: LaneWith<Dual<L, V>>>(
         &self,
         p: &Self::Params<L>,
         v: &[L; V],
+        series: &[L; R],
         flows: &[Flow<L, V>; B],
     ) -> Vec<L>;
 }
@@ -138,6 +197,9 @@ pub(crate) struct Shape {
     /// Each branch, and the inputs it depends on.
     pub branches: Vec<((u8, u8), Vec<usize>)>,
     pub resistors: Vec<SeriesResistor>,
+    /// Constant capacitances, such as overlaps: which of [`Model::capacitances`], and its ends.
+    /// They are linear, so they need no controlling voltage.
+    pub capacitors: Vec<(usize, (u8, u8))>,
     /// -1 turns all voltages and currents round, as in a PNP transistor.
     pub polarity: f64,
 }
@@ -147,8 +209,9 @@ pub(crate) struct Shape {
 pub(crate) struct SeriesResistor {
     /// Which of [`Model::conductances`] it is.
     pub which: usize,
+    /// The outer one first, if it leads from a terminal to a private unknown and holds that where it is.
     pub ends: (u8, u8),
-    /// Name of its noise.
+    /// Name of its noise. Without one it makes none: it is there for the solver.
     pub label: &'static str,
 }
 
@@ -175,28 +238,36 @@ struct Term {
     sign: f64,
 }
 
-struct Resistor {
+/// A linear element between two local unknowns.
+struct Linear {
     which: usize,
     ends: [usize; 2],
     /// Matrix entries ++, +-, -+, --.
     entries: [usize; 4],
 }
 
-const MAX_LOCAL: usize = 10;
+/// One more than the local unknowns that a model may have. VBIC has the most: 13, four
+/// terminals, seven inner nodes and two for the delay of its transport current.
+const MAX_LOCAL: usize = 16;
+
+/// Constant capacitances that a model may have.
+const CAPACITORS: usize = 2;
 
 pub(crate) struct Batch<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> {
     model: M,
     shape: Shape,
     topology: Topology,
-    /// See [`DeviceBatch::bend`].
+    /// See [`DeviceBatch::bend`], and the same for the rise, if there is one.
     bend: Vec<f64>,
+    bend_of_rise: Vec<f64>,
     /// One per block. Lanes past the last instance repeat it.
     params: Vec<M::Params<Lanes>>,
     /// Global unknowns by block, local unknown and lane, padded likewise.
     unknowns: Vec<[Unknown; W]>,
     ends: Vec<End>,
     terms: Vec<Term>,
-    resistors: Vec<Resistor>,
+    resistors: Vec<Linear>,
+    capacitors: Vec<Linear>,
 }
 
 impl<M, const V: usize, const B: usize, const R: usize> Batch<M, V, B, R>
@@ -223,6 +294,7 @@ where
                 ends.push(End { local: row as usize, branch, sign });
                 for &input in inputs {
                     let (a, b) = shape.inputs[input];
+                    let sign = sign * Self::sign_of_branch(&shape, branch) * Self::sign_of_input(&shape, input);
                     for (col, sign) in [(a, sign), (b, -sign)] {
                         if col != NOWHERE {
                             terms.push(Term { entry: entry(row, col), branch, input, sign });
@@ -231,12 +303,12 @@ where
                 }
             }
         }
-        let resistor = |r: &SeriesResistor| {
-            let (p, n) = r.ends;
+        let mut linear = |which: usize, (p, n): (u8, u8)| {
             let entries = [entry(p, p), entry(p, n), entry(n, p), entry(n, n)];
-            Resistor { which: r.which, ends: [p as usize, n as usize], entries }
+            Linear { which, ends: [p as usize, n as usize], entries }
         };
-        let resistors = shape.resistors.iter().map(resistor).collect();
+        let resistors = shape.resistors.iter().map(|r| linear(r.which, r.ends)).collect();
+        let capacitors = shape.capacitors.iter().map(|&(which, ends)| linear(which, ends)).collect();
 
         let n = instances.len();
         let n_blocks = n.div_ceil(W);
@@ -258,41 +330,59 @@ where
         };
         assert_eq!(topology.index.len(), n * shape.n_local);
         let bend = instances.iter().map(|i| model.bend(&i.params)).collect();
+        let hot = instances.iter().filter(|_| M::RISE.is_some());
+        let bend_of_rise = hot.map(|i| model.bend_of_rise(&i.params)).collect();
         let params = (0..n_blocks).map(|b| Pack::pack(|w| padded(b, w).params)).collect();
-        Batch { model, shape, topology, bend, params, unknowns, ends, terms, resistors }
+        Batch { model, shape, topology, bend, bend_of_rise, params, unknowns, ends, terms, resistors, capacitors }
     }
 }
 
 impl<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> Batch<M, V, B, R> {
+    #[inline(always)]
+    fn sign_of_input(shape: &Shape, input: usize) -> f64 {
+        if M::RISE.is_some_and(|r| r.0 == input) { 1.0 } else { shape.polarity }
+    }
+    #[inline(always)]
+    fn sign_of_branch(shape: &Shape, branch: usize) -> f64 {
+        if M::RISE.is_some_and(|r| r.1 == branch) { 1.0 } else { shape.polarity }
+    }
+    /// The local unknown that is the rise.
+    fn rise(&self) -> Option<usize> {
+        M::RISE.map(|(input, _)| self.shape.inputs[input].0 as usize)
+    }
+
     /// Values of a block's local unknowns, followed by zeros for ground.
     #[inline(always)]
-    fn gather(&self, x: &[f64], block: usize) -> [Lanes; MAX_LOCAL] {
+    fn gather(&self, x: &[f64], block: usize, local: &mut [Lanes; MAX_LOCAL]) {
         let n = self.shape.n_local;
-        let mut local = [Lanes::default(); MAX_LOCAL];
         for (v, u) in local.iter_mut().zip(&self.unknowns[block * n..][..n]) {
             *v = Lanes::from_fn(|w| x[u[w] as usize]);
         }
-        local
     }
 
     #[inline(always)]
     fn controls(&self, x: &[Lanes; MAX_LOCAL]) -> [Lanes; V] {
         // `NOWHERE` ends up at the zero after the last unknown.
         let at = |local: u8| x[(local as usize).min(self.shape.n_local)];
-        std::array::from_fn(|k| (at(self.shape.inputs[k].0) - at(self.shape.inputs[k].1)) * self.shape.polarity)
+        std::array::from_fn(|k| {
+            let (from, to) = self.shape.inputs[k];
+            (at(from) - at(to)) * Self::sign_of_input(&self.shape, k)
+        })
     }
 
     /// Evaluate the block of one instance exactly at `cx.x`.
     fn inspect(&self, cx: &EvalCx<'_>, instance: usize) -> (&M::Params<Lanes>, [Lanes; V], [Flow<Lanes, V>; B]) {
         let block = instance / W;
         let p = &self.params[block];
-        let v = self.controls(&self.gather(cx.x, block));
+        let mut x = [Lanes::default(); MAX_LOCAL];
+        self.gather(cx.x, block, &mut x);
+        let v = self.model.hold(p, self.controls(&x));
         (p, v, self.model.flows(p, inputs(v), cx.gmin, true))
     }
 }
 
 #[inline(always)]
-fn inputs<const V: usize>(v: [Lanes; V]) -> [Dual<Lanes, V>; V] {
+fn inputs<L: Lane, const V: usize>(v: [L; V]) -> [Dual<L, V>; V] {
     std::array::from_fn(|k| Dual::input(v[k], k))
 }
 
@@ -306,6 +396,8 @@ fn add(block: &mut [f64], at: usize, v: Lanes) {
 impl<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> Batch<M, V, B, R> {
     /// Without `SLOPES` nothing reads the derivatives, so the compiler drops
     /// their computation, and the values stay the same to the last bit.
+    ///
+    /// A rise that is held at the end of its range counts as limited whatever is asked for.
     #[inline(always)]
     fn run<const SLOPES: bool>(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags {
         // Limited voltages call for the tangent, which needs the slopes.
@@ -313,14 +405,17 @@ impl<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> Batch<M,
         let t = &self.topology;
         let (rl, jl, ll) = (t.residual_layout(), t.jacobian_layout(), t.limit_layout());
         let mut limited = false;
+        let mut x = [Lanes::default(); MAX_LOCAL];
+        let none = Dual::constant(Lanes::splat(0.0));
+        let mut flows = [Flow { i: none, q: none }; B];
         for (slot, block) in blocks.enumerate() {
             let p = &self.params[block];
-            let x = self.gather(cx.x, block);
+            self.gather(cx.x, block, &mut x);
             let v = self.controls(&x);
 
             let state = &mut out.limit[ll.len(slot)..ll.len(slot + 1)];
             let used = match limiting {
-                Limiting::Off | Limiting::Adopt => v,
+                Limiting::Off | Limiting::Adopt => self.model.hold(p, v),
                 Limiting::Start => self.model.start(p),
                 Limiting::On => {
                     let old = |k: usize| if k < M::LIMITED { Lanes::load(&state[k * W..]) } else { v[k] };
@@ -333,18 +428,24 @@ impl<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> Batch<M,
                 }
             }
             let moved: [Lanes; V] = std::array::from_fn(|k| v[k] - used[k]);
-            for m in moved.into_iter().filter(|_| SLOPES) {
+            for m in moved.into_iter().filter(|_| SLOPES || M::RISE.is_some()) {
                 limited |= Lanes::any(m.abs().is_gt(Lanes::splat(0.0)));
             }
 
-            let flows = self.model.flows(p, inputs(used), cx.gmin, cx.charges);
+            self.model.flows_to(p, &used, cx.gmin, cx.charges, &mut flows);
+            if cx.charges && self.model.counts_along() {
+                let mut from = [Lanes::default(); MAX_LOCAL];
+                self.gather(cx.from, block, &mut from);
+                self.model.count_from(p, inputs(used), self.controls(&from), &mut flows);
+            }
             // The value at the voltages asked for, on the tangent at those used.
             let value = |y: &Dual<Lanes, V>, branch: usize| {
+                let sign = Self::sign_of_branch(&self.shape, branch);
                 if !SLOPES {
-                    return y.v * self.shape.polarity;
+                    return y.v * sign;
                 }
                 let inputs = &self.shape.branches[branch].1;
-                inputs.iter().fold(y.v, |v, &k| v + y.d[k] * moved[k]) * self.shape.polarity
+                inputs.iter().fold(y.v, |v, &k| v + y.d[k] * moved[k]) * sign
             };
 
             let f = &mut out.f[rl.len(slot)..rl.len(slot + 1)];
@@ -384,6 +485,18 @@ impl<M: Model<V, B, R>, const V: usize, const B: usize, const R: usize> Batch<M,
                 for t in self.terms.iter().filter(|_| SLOPES) {
                     add(jc, t.entry, flows[t.branch].q.d[t.input] * t.sign);
                 }
+                if !self.capacitors.is_empty() {
+                    let capacitances = self.model.capacitances(p);
+                    for e in &self.capacitors {
+                        let c = capacitances[e.which];
+                        let charge = (x[e.ends[0]] - x[e.ends[1]]) * c;
+                        add(q, e.ends[0], charge);
+                        add(q, e.ends[1], -charge);
+                        for (entry, c) in e.entries.iter().zip([c, -c, -c, c]).filter(|_| SLOPES) {
+                            add(jc, *entry, c);
+                        }
+                    }
+                }
             }
         }
         EvalFlags { limited }
@@ -407,19 +520,40 @@ where
         }
     }
 
+    /// On where a batch that counts along the way counts from, too, but that moves only with an
+    /// accepted point.
     fn depends_on_x_only(&self) -> bool {
         true
+    }
+
+    fn counts_along(&self) -> bool {
+        self.model.counts_along()
     }
 
     fn bend(&self, instance: usize) -> f64 {
         self.bend[instance]
     }
 
+    fn bend_at(&self, instance: usize, local: usize) -> f64 {
+        if self.rise() == Some(local) { self.bend_of_rise[instance] } else { self.bend[instance] }
+    }
+
+    fn held(&self, instance: usize, x: &[f64], limit: &[f64]) -> Option<AtEnd> {
+        let t = &self.topology;
+        let asked = x[t.index[instance * t.n_local + self.rise()?] as usize];
+        let used = limit[t.limit_layout().at(instance, M::RISE?.0)];
+        self.model.held(&self.params[instance / W], instance % W, asked, used)
+    }
+
     fn ties(&self, tie: &mut dyn FnMut(Unknown, Unknown, f64)) {
         let t = &self.topology;
         for (i, unknowns) in t.index.chunks_exact(t.n_local).enumerate() {
             let conductances = self.model.conductances(&self.params[i / W]);
-            for r in &self.shape.resistors {
+            // What lies between two nodes of the circuit ties nothing of the device's own, and what lies along a
+            // channel is not what holds the nodes at its ends: each has a resistance of its own if it is private.
+            let terminals = t.n_local - t.n_private;
+            let leads_in = |r: &&SeriesResistor| (r.ends.0 as usize) < terminals && r.ends.1 as usize >= terminals;
+            for r in self.shape.resistors.iter().filter(leads_in) {
                 let (outer, inner) = r.ends;
                 tie(unknowns[inner as usize], unknowns[outer as usize], conductances[r.which].get(i % W));
             }
@@ -437,7 +571,7 @@ where
         };
         let four_kt = self.model.four_kt(p);
         let conductances = self.model.conductances(p);
-        for r in &self.shape.resistors {
+        for r in self.shape.resistors.iter().filter(|r| !r.label.is_empty()) {
             add(r.ends, (conductances[r.which] * four_kt).get(lane), 0.0, 1.0, r.label);
         }
         for n in self.model.noise(p, &v, &flows) {
@@ -451,7 +585,13 @@ where
 
     fn internals(&self, cx: &EvalCx<'_>, instance: usize, out: &mut [f64]) {
         let (p, v, flows) = self.inspect(cx, instance);
-        for (out, value) in out.iter_mut().zip(self.model.internals(p, &v, &flows)) {
+        let mut x = [Lanes::default(); MAX_LOCAL];
+        self.gather(cx.x, instance / W, &mut x);
+        let mut series = [Lanes::default(); R];
+        for r in &self.resistors {
+            series[r.which] = (x[r.ends[0]] - x[r.ends[1]]) * self.shape.polarity;
+        }
+        for (out, value) in out.iter_mut().zip(self.model.internals(p, &v, &series, &flows)) {
             *out = value.get(instance % W);
         }
     }
@@ -461,9 +601,14 @@ where
         let branches = self.shape.branches.iter().map(|b| b.0).enumerate();
         let steady = branches.clone().filter(|(k, _)| !M::CHARGE_ONLY.contains(k)).map(|(_, ends)| ends);
         let current = steady.chain(self.shape.resistors.iter().map(|r| r.ends)).filter_map(pair);
-        let charge = branches.clone().filter_map(|(_, ends)| pair(ends));
+        let capacitors = self.shape.capacitors.iter().map(|c| c.1);
+        let charge = branches.clone().map(|(_, ends)| ends).chain(capacitors).filter_map(pair);
         let own = branches.filter(|(_, ends)| ends.0 != NOWHERE && ends.1 == NOWHERE);
         let paths = Paths::joined(Rule::Contact, self.shape.n_local, current, charge);
-        own.fold(paths, |paths, (_, ends)| paths.with_own(ends.0 as usize))
+        own.fold(paths, |paths, (_, ends)| match ends.0 as usize {
+            // Heat leaves to the surroundings.
+            local if self.rise() == Some(local) => paths.with_ground(local),
+            local => paths.with_own(local),
+        })
     }
 }

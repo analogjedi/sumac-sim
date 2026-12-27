@@ -140,7 +140,8 @@ class Planted(unittest.TestCase):
 
     def test_not_a_number_and_a_crash_and_no_end(self):
         self.assertIn("not a number", self.flagged("R0", 'd["n2"][-1] = float("nan")').what)
-        self.assertIn("crash", self.flagged("R0", "import os, signal\nos.kill(os.getpid(), signal.SIGSEGV)").what)
+        # Not SIGSEGV, for which macOS opens a dialog and writes a report; the fuzzer takes any end by a signal for a crash.
+        self.assertIn("crash", self.flagged("R0", "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)").what)
         slow = self.program("import time\ntime.sleep(60)")
         slow.seconds = 2.0
         self.assertIn("no end", check(slow, self.deck, "R0").what)

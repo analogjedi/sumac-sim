@@ -1,0 +1,32 @@
+Differential amplifier with cascoded mirrors, twice: the inputs of the second are exchanged
+.include cards.inc
+.subckt amp ip in op on vcc
+q1 c1 ip t 0 late
+q2 c2 in t 0 late
+q3 op cas c1 vcc slow
+q4 on cas c2 vcc slow
+q5 c1 pb vcc vcc slow
+q6 c2 pb vcc vcc slow
+q7 pb pb vcc vcc slow
+q8 d d vcc vcc slow
+q9 cas cas d vcc slow
+q10 t nb 0 0 late
+q11 nb nb 0 0 late
+q12 cas nb 0 0 late m=2
+q13 pb nb 0 0 late m=2
+r1 op 0 100k
+r2 on 0 100k
+ib vcc nb 10u
+.ends
+vcc vcc 0 3.3
+vcm m 0 1.65
+vin p m dc 0 ac 1 sin(0 5m 10meg)
+x1 p m p1 n1 vcc amp
+x2 m p p2 n2 vcc amp
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(p1) v(n1) v(p2) v(n2)
+.op
+.dc vin -20m 20m 1m
+.ac dec 25 100k 1g
+.tran 0.5n 200n 0 0.5n
+.end

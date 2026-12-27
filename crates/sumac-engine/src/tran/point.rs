@@ -9,7 +9,8 @@
 //! devices were evaluated at the point itself. With `d` the correction that Newton's method
 //! still asks for:
 //!
-//! 1. `d` is a tenth of the tolerance at most, at every unknown ([`SETTLED`]);
+//! 1. `d` is a tenth of the tolerance at most, at every unknown ([`SETTLED`]), or it has stopped
+//!    shrinking and rounding has made it ([`Stepper::rounding_made`]);
 //! 2. `d` is an eighth of the bend length of the devices at most, at every node ([`BEND`]);
 //! 3. there is evidence that the derivatives behind `d` hold around the point
 //!    ([`Basis`]);
@@ -50,6 +51,17 @@ const NOISE: f64 = 1e-4;
 /// 0.297 of itself on average along the way. Half and twice as much change no row of
 /// tests/families and no work of the benchmark.
 pub(crate) const BEND: f64 = 0.125;
+/// While the end of a step is closed in on ([`Stepper::close_in`]), the derivatives at hand are
+/// tried as far as this many bend lengths from where they were taken, before new ones are. That
+/// accepts nothing: a point found so has to pass [`Stepper::accepts`] like any other. But the test
+/// asks whether the point solves the equations of the drawing, not whether the drawing is right,
+/// and that was made with the same derivatives. So the first step after a corner, and one whose
+/// drawing has moved the state far, keep to [`BEND`]. The value is measured, not derived. Of 180
+/// voltage doublers at a `reltol` of 1e-3 (`doublers_hold_their_currents_between_the_edges`), 18
+/// have a current between the edges that is off by more than it may be with an eighth everywhere,
+/// 26 with a half everywhere, 5 with these two exceptions, and 28 with these and a whole one. In
+/// place of an eighth, 0.5 saves a ring of 31 stages 12 % of its work at 1e-3.
+pub(crate) const REACH: f64 = 0.5;
 /// A step that ends where a device is to change its state is solved until only rounding is
 /// left of the correction: this part of what is asked elsewhere, or a correction that no
 /// longer halves. What is left would be made up for in the next step, which crosses the
@@ -160,7 +172,7 @@ impl Stepper {
     /// limited voltages; `dx` is the correction that is left and `update` its size.
     pub(super) fn accepts(&mut self, core: &mut Core, alpha: f64, update: f64, by: Basis) -> bool {
         let settled = settled(&core.opt);
-        update <= settled
+        (update <= settled || by.fresh && by.stalled && self.rounding_made(core, alpha))
             && (!self.aimed || update <= EXACTLY * settled || update > 0.5 * by.last)
             && core.eq.straight(&self.dx, BEND)
             && self.supported(core, alpha, by)
@@ -179,15 +191,37 @@ impl Stepper {
 
     /// See [`Candidate::supported`].
     fn supported(&self, core: &mut Core, alpha: f64, by: Basis) -> bool {
-        let point = Candidate {
+        self.candidate(alpha).supported(&core.eq, &core.opt, &mut core.pool, by)
+    }
+
+    /// Whether rounding has made what is too large in the correction `dx`. What is left over at every
+    /// node is no more than its rounding, and only currents of branches are off, none by more than the
+    /// rounding of the sum at a node where it flows: 2 milliohm at 30 V make 1.8e-12 A of one last digit,
+    /// where a tenth of `abstol` is asked for. A voltage has no such excuse: behind a gigohm, that rounding
+    /// is volts.
+    fn rounding_made(&self, core: &Core, alpha: f64) -> bool {
+        let (eq, step) = (&core.eq, Step { alpha, known: &self.known, leftover: 0.0 });
+        self.only_rounding(core, alpha) && {
+            let made = |u: usize| self.dx[u].abs() <= eq.rounding_of_flow(u, &self.x1, &self.drive, &self.values, step);
+            self.largest_of(eq, &core.opt, |u| if made(u) { 0.0 } else { self.dx[u] }) <= settled(&core.opt)
+        }
+    }
+
+    /// See [`Candidate::is_rounding`]. Derivatives from another point do only to find out whether to look
+    /// again.
+    pub(super) fn only_rounding(&self, core: &Core, alpha: f64) -> bool {
+        self.candidate(alpha).is_rounding(&core.eq, true)
+    }
+
+    fn candidate(&self, alpha: f64) -> Candidate<'_> {
+        Candidate {
             x: &self.x1,
             dx: &self.dx,
             drive: &self.drive,
             values: &self.values,
             residual: &self.residual,
             step: Some(Step { alpha, known: &self.known, leftover: 0.0 }),
-        };
-        point.supported(&core.eq, &core.opt, &mut core.pool, by)
+        }
     }
 
     /// Whether the currents balance at `x1`. `fresh`: the derivatives were taken there too.

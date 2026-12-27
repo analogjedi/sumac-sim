@@ -1,0 +1,20 @@
+{
+ "netlist": "noise_steps.cir",
+ "program": "ngspice",
+ "version": "ngspice-47",
+ "command": "ngspice -b -r noise_steps.raw noise_steps.cir, with 'set ngbehavior=psa' in .spiceinit",
+ "numbers": {
+  "down": [
+   1.985284129923212e-05
+  ],
+  "up": [
+   4.044476982934477e-05
+  ],
+  "changes": [
+   3316
+  ],
+  "on edges": [
+   0
+  ]
+ }
+}

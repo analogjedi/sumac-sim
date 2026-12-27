@@ -111,20 +111,24 @@ if bad:
 print("digest 0123456789abcdef of 26 decks", *(a for a in sys.argv[1:] if a.startswith("--") or a.endswith((".log", ".spice"))))
 sys.exit(bad)
 """
-# A comparison of --kit: a kit is there if FAKE_KITS names it, and what it was called with goes to a file.
+# A comparison of --kit: a kit is there if FAKE_KITS names it, and "classic", our own cards, always.  What it was called with
+# goes to a file.
 COMPARISON = """\
 import os, sys
 name = " ".join([os.path.basename(sys.argv[0]), *sys.argv[1:3]]) if "--kit" in sys.argv else "foundry.py"
 with open(os.environ["FAKE_CALLS"], "a") as calls:
     print(*sys.argv, "ROOT=" + os.environ["SUMAC_REFEREE_ROOT"], file=calls)
-kit = next(k for k in ("sky130", "gf180", "foundry") if k in name)
-if kit not in os.environ.get("FAKE_KITS", ""):
+kit = next(k for k in ("sky130", "gf180", "classic", "vbic", "ihp_hbt", "foundry") if k in name)
+if kit not in os.environ.get("FAKE_KITS", "") + " classic":
     print(f"skipped: the kit {{kit}} is not at some place")
     sys.exit(77)
 bad = kit in os.environ.get("FAKE_FAIL", "")
 if bad:
     print({{"sky130": "tt 27 C nfet_01v8: DC differs by 1.0e-05: terminal d",
            "gf180": "typical -40 C nplus_u: noise differs by 1.0e+00: terminal 1",
+           "classic": "cards 27 C n1_gate: AC differs by 1.0e-02: terminal g",
+           "vbic": "cards 27 C plain, at rest: thermal differs by 1.0e-03: as is",
+           "ihp_hbt": "hbt_typ 27 C npn13G2_5t, warm: DC differs by 1.0e-03: terminal t",
            "foundry": "nfet_03v3 typical 25 C: drain currents: sumac refuses: no such model"}}[kit])
 if kit == "foundry":
     print(f"7 comparisons with the foundry, 2 quantities, {{int(bad)}} bad")
@@ -132,11 +136,23 @@ else:
     print("6 of 9 checks pass, 1 bad, 2 without a reference" if bad else "7 of 9 checks pass, 2 without a reference")
 sys.exit(bad)
 """
+# What compares with ngspice alone: it stops where that is not named.
+VBIC = """\
+import os, sys
+if "--ngspice" not in sys.argv:
+    print("skipped: it needs ngspice")
+    sys.exit(77)
+bad = "transistor" in os.environ.get("FAKE_FAIL", "")
+print("WRONG C17 Gummel: off by 1.0e+00" * bad)
+print(f"{8 - bad} of 8 comparisons with ngspice pass")
+sys.exit(bad)
+"""
 PARTS = ["release build", "workspace tests", "same bits", "Python tests", "fuzzer's own tests", "fuzzer's fixed seeds",
          "judge's own tests", "corpus tools' tests", "tools' own tests", "targets' own tests", "digests' own tests",
          "kit tools' tests", "foundry tool's tests", "power judge's tests", "adapter tests", "known answers",
-         "open circuits", "power circuits", "benchmark check", "target circuits"]
-KITS = ["SKY130 devices", "GF180 devices", "GF180 foundry"]
+         "analyses and sources", "open circuits", "power circuits", "VBIC model", "VBIC circuits", "benchmark check",
+         "target circuits"]
+KITS = ["SKY130 devices", "GF180 devices", "classic devices", "VBIC cards", "IHP bipolars", "GF180 foundry"]
 
 
 class Check(unittest.TestCase):
@@ -158,12 +174,17 @@ class Check(unittest.TestCase):
         self.put("cosim/build.py", "")
         self.put("tests/bits/bits.py", BITS)
         self.put("tests/truth/truth.py", SCRIPT.format(name="truth", good="3 of 3 checks pass", bad="FAIL one\n2 of 3 checks pass"))
+        self.put("tests/cards/cards.py", SCRIPT.format(name="cards", good="8 of 8 checks pass", bad="FAIL   a sweep: off\n7 of 8 checks pass"))
         for judge in ("open", "start", "rise"):
             self.put(f"tests/open/{judge}.py", SCRIPT.format(
                 name=judge, good="100 circuits, 0 wrong", bad="WRONG 7: v(a) = 1 instead of 2\n100 circuits, 1 wrong"))
         self.put("tests/power/power.py", SCRIPT.format(
             name="converters", good="40 runs: 38 right, 1 WRONG, 1 stop; 0 worse than expected",
             bad="FAIL llc 0.001 stop\n40 runs: 37 right, 1 WRONG, 2 stop; 1 worse than expected"))
+        self.put("tests/vbic/vbic.py", VBIC)
+        self.put("tests/vbic/circuits.py", SCRIPT.format(
+            name="mirror", good="11 circuits: 5 of 5 comparisons pass",
+            bad="WRONG mirror, .dc: off by 2.0e-04\n11 circuits: 4 of 5 comparisons pass"))
         self.put("tests/referee/referee.py", SCRIPT.format(name="referee", good="pass a\npass b", bad="pass a\nFAIL b"))
         self.put("tests/targets/targets.py", SCRIPT.format(
             name="targets", good="9 of 9 checks pass: 4 of 4 known answers, 5 of 5 marks",
@@ -176,7 +197,7 @@ class Check(unittest.TestCase):
         return path
 
     def check(self, *options, early="", all_="", fail="", none="", die="", kit=True, runner="",
-              kits="sky130 gf180 foundry", ngspice=True, **more):
+              kits="sky130 gf180 vbic ihp_hbt foundry", ngspice=True, **more):
         """(exit status, {part: (verdict, detail)}, last line, all of the output)."""
         if kit:
             file = self.root / KIT
@@ -211,43 +232,48 @@ class Check(unittest.TestCase):
         self.assertEqual(table["workspace tests"][1], "10 ran and passed, 2 ignored")
         self.assertEqual(table["Python tests"][1], "2 ran and passed")
         self.assertEqual(table["target circuits"][1], "9 of 9 checks pass: 4 of 4 known answers, 5 of 5 marks")
-        self.assertEqual(last, "OK: 0 failed, 0 skipped, 20 parts")
+        self.assertEqual(last, "OK: 0 failed, 0 skipped, 23 parts")
 
     def test_both_kits(self):
         status, table, last, _ = self.check("--kit")
         self.assertEqual((status, list(table)), (0, PARTS + KITS))
-        self.assertEqual([table[k] for k in KITS], [("pass", "7 of 9 checks pass, 2 without a reference")] * 2 +
+        self.assertEqual([table[k] for k in KITS], [("pass", "7 of 9 checks pass, 2 without a reference")] * 5 +
                                                    [("pass", "7 comparisons with the foundry, 2 quantities, 0 bad")])
-        self.assertEqual(last, "OK: 0 failed, 0 skipped, 23 parts")
+        self.assertEqual(last, "OK: 0 failed, 0 skipped, 29 parts")
         last = f"--ngspice {sys.executable} ROOT={self.root.resolve()}"
-        self.assertEqual([line.endswith(last) for line in self.calls.read_text().splitlines()], [True] * 3)
+        self.assertEqual([line.endswith(last) for line in self.calls.read_text().splitlines()], [True] * 6)
 
     def test_a_kit_that_is_not_there(self):
         status, table, last, output = self.check("--kit", kits="gf180")
         self.assertEqual(status, 0)
         self.assertEqual([table[k] for k in KITS], [
             ("skipped", "the kit sky130 is not at some place"), ("pass", "7 of 9 checks pass, 2 without a reference"),
+            ("pass", "7 of 9 checks pass, 2 without a reference"),
+            ("skipped", "the kit vbic is not at some place"), ("skipped", "the kit ihp_hbt is not at some place"),
             ("skipped", "the kit foundry is not at some place")])
-        self.assertEqual(last, "OK: 0 failed, 2 skipped, 23 parts")
+        self.assertEqual(last, "OK: 0 failed, 4 skipped, 29 parts")
         self.assertNotIn("-- failed", output)
 
     def test_kits_without_ngspice(self):
         """The foundry's results need none."""
         status, table, _, _ = self.check("--kit", ngspice=False)
         self.assertEqual(status, 0)
-        self.assertEqual([table[k][0] for k in KITS], ["skipped", "skipped", "pass"])
+        self.assertEqual([table[k][0] for k in KITS], ["skipped"] * 5 + ["pass"])
         self.assertNotIn("--ngspice", self.calls.read_text())
 
     def test_a_device_that_fails_is_named(self):
         for kit, part, said in (("sky130", KITS[0], "tt 27 C nfet_01v8: DC differs"),
                                 ("gf180", KITS[1], "typical -40 C nplus_u: noise differs"),
-                                ("foundry", KITS[2], "nfet_03v3 typical 25 C: drain currents: sumac refuses")):
+                                ("classic", KITS[2], "cards 27 C n1_gate: AC differs"),
+                                ("vbic", KITS[3], "cards 27 C plain, at rest: thermal differs"),
+                                ("ihp_hbt", KITS[4], "hbt_typ 27 C npn13G2_5t, warm: DC differs"),
+                                ("foundry", KITS[5], "nfet_03v3 typical 25 C: drain currents: sumac refuses")):
             status, table, last, output = self.check("--kit", fail=kit)
             self.assertEqual(status, 1)
             self.assertEqual([p for p, (verdict, _) in table.items() if verdict == "FAIL"], [part])
             self.assertRegex(output, rf"-- failed in \S+:\n   {said}")
             self.assertRegex(table[part][1], "1 bad")
-            self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 23 parts")
+            self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 29 parts")
 
     def test_tests_that_did_not_run_are_counted_apart(self):
         # Cargo says that they passed. One that misses two things says so twice and is one; one without a name is one.
@@ -255,7 +281,7 @@ class Check(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertEqual(table["workspace tests"], ("pass", "8 ran and passed, 1 of them only in part, 2 ignored, 2 did not run\n"
                                                     "- no kit\n- no ngspice; set SUMAC_NGSPICE to its path"))
-        self.assertEqual(last, "OK: 0 failed, 0 skipped, 20 parts; 2 tests did not run, see the table")
+        self.assertEqual(last, "OK: 0 failed, 0 skipped, 23 parts; 2 tests did not run, see the table")
         self.assertEqual(output.index("- no kit") - output.rindex("\n", 0, output.index("- no kit")),
                          output.index("8 ran and") - output.rindex("\n", 0, output.index("8 ran and")))
 
@@ -263,7 +289,7 @@ class Check(unittest.TestCase):
         _, table, last, _ = self.check(early="workspace adapters python")
         self.assertEqual(table["Python tests"], ("pass", "1 ran and passed, 1 did not run\n- something is missing"))
         # Two each in the two runs of cargo, one in each of the eleven Python suites.
-        self.assertEqual(last, "OK: 0 failed, 0 skipped, 20 parts; 15 tests did not run, see the table")
+        self.assertEqual(last, "OK: 0 failed, 0 skipped, 23 parts; 15 tests did not run, see the table")
 
     def test_a_part_in_which_nothing_ran_has_not_passed(self):
         status, table, last, _ = self.check(all_="adapters python")
@@ -272,7 +298,7 @@ class Check(unittest.TestCase):
                          ("skipped", "0 ran and passed, 2 ignored, 10 did not run\n- verilator: Verilator was not found"))
         self.assertEqual(table["Python tests"],
                          ("skipped", "0 ran and passed, 2 did not run\n- nothing is there\n- something is missing"))
-        self.assertEqual(last, "OK: 0 failed, 12 skipped, 20 parts; 32 tests did not run, see the table")
+        self.assertEqual(last, "OK: 0 failed, 12 skipped, 23 parts; 32 tests did not run, see the table")
 
     def test_the_python_of_the_models_is_left_to_build_py(self):
         # Whoever names one with PYTHON gets it, conda's too, and conda's may well be the one that runs this.
@@ -288,7 +314,7 @@ class Check(unittest.TestCase):
         self.assertEqual([p for p, (verdict, _) in table.items() if verdict != "pass"], ["target circuits"])
         self.assertEqual(table["target circuits"], ("FAIL", "8 of 9 checks pass: 4 of 4 known answers, 4 of 5 marks"))
         self.assertIn("-- failed in targets:\n   FAIL   mark         loop 1e-3 jitter: WORSE\n", output)
-        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 20 parts")
+        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 23 parts")
 
     def test_a_failing_judge_of_three(self):
         status, table, _, output = self.check(fail="rise")
@@ -302,7 +328,7 @@ class Check(unittest.TestCase):
         self.assertEqual(table["release build"], ("FAIL", "it does not start: this processor lacks something"))
         self.assertEqual({row for part, row in table.items() if part != "release build"},
                          {("skipped", "the program does not start")})
-        self.assertEqual(last, "FAILED: 1 failed, 19 skipped, 20 parts")
+        self.assertEqual(last, "FAILED: 1 failed, 22 skipped, 23 parts")
 
     def test_programs_go_through_the_runner(self):
         log = self.root / "log"
@@ -315,18 +341,40 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
         status, table, _, _ = self.check(runner=f"{shlex.quote(sys.executable)} {shlex.quote(str(runner))}")
         self.assertEqual((status, {verdict for verdict, _ in table.values()}), (0, {"pass"}))
         started = log.read_text()
-        for what in ("sumac --version", "bits.py", "truth.py", "open.py", "start.py", "rise.py", "power.py", "referee.py",
+        for what in ("sumac --version", "bits.py", "truth.py", "cards.py", "open.py", "start.py", "rise.py", "power.py", "vbic.py",
+                     "circuits.py", "referee.py",
                      "targets.py", "discover -s tests/corpus"):
             self.assertIn(what, started)
         self.assertNotIn("cargo", started)
         self.assertRegex(started, r"targets\.py .*--timeout")
         self.assertRegex(started, r"power\.py .*--limit")
 
+    def test_a_switch_that_differs_from_other_simulators(self):
+        status, table, _, output = self.check(fail="cards")
+        self.assertEqual((status, table["analyses and sources"]), (1, ("FAIL", "7 of 8 checks pass")))
+        self.assertIn("-- failed in analyses-and-sources:\n   FAIL   a sweep: off\n", output)
+
     def test_a_power_circuit_that_got_worse(self):
         status, table, _, output = self.check(fail="converters")
         self.assertEqual((status, table["power circuits"]),
                          (1, ("FAIL", "40 runs: 37 right, 1 WRONG, 2 stop; 1 worse than expected")))
         self.assertIn("-- failed in power:\n   FAIL llc 0.001 stop\n", output)
+
+    def test_a_transistor_that_differs_from_ngspice(self):
+        self.assertEqual(self.check()[1]["VBIC model"], ("pass", "8 of 8 comparisons with ngspice pass"))
+        status, table, _, output = self.check(fail="transistor")
+        self.assertEqual((status, table["VBIC model"]), (1, ("FAIL", "7 of 8 comparisons with ngspice pass")))
+        self.assertIn("-- failed in vbic:\n   WRONG C17 Gummel: off by 1.0e+00\n", output)
+        status, table, last, _ = self.check(ngspice=False)
+        self.assertEqual((status, table["VBIC model"][0]), (0, "skipped"))
+        self.assertEqual(last, "OK: 0 failed, 1 skipped, 23 parts")
+
+    def test_a_circuit_of_transistors_that_differs(self):
+        # Its references are stored: it needs no ngspice.
+        self.assertEqual(self.check(ngspice=False)[1]["VBIC circuits"], ("pass", "11 circuits: 5 of 5 comparisons pass"))
+        status, table, _, output = self.check(fail="mirror")
+        self.assertEqual((status, table["VBIC circuits"]), (1, ("FAIL", "11 circuits: 4 of 5 comparisons pass")))
+        self.assertIn("-- failed in vbic-circuits:\n   WRONG mirror, .dc: off by 2.0e-04\n", output)
 
     def test_same_bits(self):
         # The digest stands in the table, --quick has it too, and without the kit there is one digest less.
@@ -354,14 +402,14 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
         self.assertEqual(table["workspace tests"], ("FAIL", "10 ran and passed, 1 failed, 2 ignored"))
         self.assertEqual(table["Python tests"], ("FAIL", "1 ran and passed, 1 failed"))
         self.assertIn("-- failed in tests:\n   tran::rings\n", output)
-        self.assertEqual(last, "FAILED: 12 failed, 0 skipped, 20 parts")
+        self.assertEqual(last, "FAILED: 12 failed, 0 skipped, 23 parts")
 
     def test_a_suite_with_every_kind_of_result(self):
         self.put("tests/corpus/test_it.py", MIXED)
         status, table, last, _ = self.check()
         self.assertEqual(status, 1)
         self.assertEqual(table["corpus tools' tests"], ("FAIL", "1 ran and passed, 3 failed, 2 did not run\n- no kit"))
-        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 20 parts; 2 tests did not run, see the table")
+        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 23 parts; 2 tests did not run, see the table")
 
     def test_variables_that_change_what_a_test_program_prints(self):
         # Many who run checks by a machine set the first. Python colors its results since 3.14.
@@ -375,11 +423,11 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
         self.assertEqual(status, 1)
         self.assertEqual(table["adapter tests"][0], "FAIL")
         self.assertIn("-- failed in adapters:\n   Fatal Python error: it was started twice\n   process didn't exit", output)
-        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 20 parts")
+        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 23 parts")
 
     def test_a_failure_and_tests_that_did_not_run(self):
         _, _, last, _ = self.check(fail="truth", early="workspace")
-        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 20 parts; 2 tests did not run, see the table")
+        self.assertEqual(last, "FAILED: 1 failed, 0 skipped, 23 parts; 2 tests did not run, see the table")
 
     def test_a_run_without_a_test_fails(self):
         # A suite without a test ends with status 0 where Python is older than 3.12, and a run
@@ -389,26 +437,26 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
         self.assertEqual(status, 1)
         self.assertEqual(table["corpus tools' tests"], ("FAIL", "0 ran and passed"))
         self.assertEqual(table["workspace tests"], ("FAIL", "0 ran and passed, 2 ignored"))
-        self.assertEqual(last, "FAILED: 2 failed, 0 skipped, 20 parts")
+        self.assertEqual(last, "FAILED: 2 failed, 0 skipped, 23 parts")
 
     def test_skipped_parts(self):
         status, table, last, _ = self.check(kit=False)
         self.assertEqual(status, 0)
         self.assertEqual([p for p, (verdict, _) in table.items() if verdict == "skipped"], ["benchmark check", "target circuits"])
-        self.assertEqual(last, "OK: 0 failed, 2 skipped, 20 parts")
+        self.assertEqual(last, "OK: 0 failed, 2 skipped, 23 parts")
 
     def test_quick(self):
         status, table, last, _ = self.check("--quick", early="workspace")
         self.assertEqual((status, list(table)), (0, PARTS))
         self.assertEqual(table["targets' own tests"], ("skipped", "--quick"))
-        self.assertEqual(last, "OK: 0 failed, 17 skipped, 20 parts; 2 tests did not run, see the table")
+        self.assertEqual(last, "OK: 0 failed, 20 skipped, 23 parts; 2 tests did not run, see the table")
 
     def test_a_build_that_fails(self):
         status, table, last, _ = self.check("--kit", fail="build")
         self.assertEqual((status, list(table)), (1, PARTS + KITS))
         for part in ("target circuits", *KITS):
             self.assertEqual(table[part], ("skipped", "the build failed"))
-        self.assertEqual(last, "FAILED: 1 failed, 22 skipped, 23 parts")
+        self.assertEqual(last, "FAILED: 1 failed, 28 skipped, 29 parts")
 
 
 if __name__ == "__main__":

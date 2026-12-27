@@ -1,0 +1,42 @@
+the same package with a diode in place of the transistors
+.subckt rugged 2 1 3
+ca 12 8 1.2e-9
+cb 15 14 1.3e-9
+cin 6 8 1.5e-9
+dbody 7 5 dbod
+dplcap 10 5 dplc
+ldrain 2 5 1n
+lgate 1 9 3n
+lsource 3 7 1n
+rlgate 1 9 30
+rldrain 2 5 10
+rlsource 3 7 10
+dw1 8 16 dww
+.model dww d is=1e-30
+rdrain 50 16 3m
+rgate 9 20 2
+rslc 5 50 2m
+rsource 8 7 2m
+evthres 6 21 19 8 1
+rvthres 22 8 1
+it 8 22 0
+vx 19 22 0
+rlin 20 6 0.1
+r12 12 8 1
+r15 15 8 1
+r14 14 6 1
+r10 10 6 0.1
+.model dbod d (is=7e-12 rs=2.5m n=1.04 cjo=1.1e-9 tt=30n m=0.55)
+.model dplc d (cjo=6e-10 is=1e-30 n=10 m=0.6)
+.ends
+
+vd dd 0 30
+rl dd d 3.0
+ig 0 g pulse(0 5m 1u 10n 10n 40u 100u)
+rg0 g 0 1meg
+dz g cl dz
+.model dz d is=1e-14
+vcl cl 0 10
+x1 d g 0 rugged
+.tran 20n 25u
+.end

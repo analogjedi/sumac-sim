@@ -5,7 +5,7 @@
 //! Random circuits and an independent way to solve them.
 #![allow(dead_code)]
 
-use sumac_num::C64;
+use sumac_num::{math::fma, C64};
 use sumac_sparse::{Pattern, Scalar};
 
 pub struct Rng(pub u64);
@@ -337,7 +337,7 @@ impl Twice {
     }
     fn times(self, o: Twice) -> Self {
         let hi = self.hi * o.hi;
-        Twice::sum(hi, self.hi.mul_add(o.hi, -hi) + self.hi * o.lo + self.lo * o.hi)
+        Twice::sum(hi, fma(self.hi, o.hi, -hi) + self.hi * o.lo + self.lo * o.hi)
     }
     fn over(self, o: Twice) -> Self {
         let q = Twice::new(self.hi / o.hi);

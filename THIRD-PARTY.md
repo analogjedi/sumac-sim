@@ -79,6 +79,31 @@ still holds the Berkeley terms. Sumac keeps the Berkeley terms.
 
 What is said above about ngspice's `COPYING` holds here too.
 
+## VBIC equations
+
+- Kind: translation
+- Source: the VBIC 1.2 model of ngspice 47, `src/spicelib/devices/vbic`: `vbicload.c`, `vbictemp.c`, `vbicsetup.c`,
+  `vbicmpar.c`, `vbicask.c` and `vbicnoise.c`. Their heads name Thomas L. Quarles (1985), Mathew Lew (`vbicask.c`) and
+  Gary W. Ng (1987, `vbicnoise.c`), Colin McAndrew, Motorola, as author of the model (1995), and Dietmar Warning,
+  DAnalyse GmbH, for the implementation (2003).
+- Terms: "Copyright 1990 Regents of the University of California. All rights reserved.", and the "Modified BSD"
+  license of ngspice, which by its file `COPYING` "is adopted for all of its source code, test and example files
+  except for the files listed below"; the folder is not in that list. Source must keep the copyright notice, the
+  conditions and the disclaimer; binaries must reproduce them "in the documentation and/or other materials provided
+  with the distribution"; the names of the holders may not be used to promote products.
+- Notice: `crates/sumac-models/LICENSE-VBIC`, with the notices of the files and the license text as it is.
+- Paths:
+  - `crates/sumac-models/src/vbic.rs`
+
+The parameters with their defaults, the laws of the temperature, the currents and the charges are translated, value by
+value. The slopes are not: dual numbers supply them. The network of the excess phase, the scaling of `gmin` with the
+size of a transistor and the limiting of junction voltages are Sumac's own. Of the noise the law of the flicker noise
+is ngspice's; where each source lies follows from the network, and the shot noise is that of Sumac's other junctions.
+Of the self-heating the default of `selft`, the least `cth` and the 1 W/K of a node without heat are ngspice's; the heat
+is the sum of current times voltage over the network, and the temperature enters each law once. `vbicacld.c` was read to
+find why its small signals differ, and nothing was taken from it. The files of the folder about the safe operating area
+(`vbicsoachk.c`) and about KLU (`vbicbindCSC.c`) were not used.
+
 ## ngspice: limiting of Newton steps
 
 - Kind: translation
@@ -98,8 +123,9 @@ model in `crates/sumac-models` calls them.
 ## ngspice: device models and source waveforms
 
 - Kind: follows
-- Source: ngspice 47, `src/spicelib/devices/dio`, `bjt`, `sw`, `csw`, `res`, `cap`, `ind`, `vsrc`, `isrc` and
-  `asrc`, which go back to SPICE3 of the University of California, Berkeley.
+- Source: ngspice 47, `src/spicelib/devices/dio`, `bjt`, `mos1`, `mos2`, `mos3`, `vdmos`, `sw`, `csw`, `res`, `cap`, `ind`, `vsrc`, `isrc`
+  and `asrc`, and `DEVqmeyer` and `DevCapVDMOS` in `src/spicelib/devices/devsup.c`. They go back to SPICE3 of
+  the University of California, Berkeley; the VDMOS was made from it by Holger Vogt (2018) and Dietmar Warning (2020).
 - Terms: the "Modified BSD" license of ngspice, as above.
 - Notice: `crates/sumac-models/NOTICE`, `crates/sumac-circuit/NOTICE`, each with the license text as it is.
 - Paths:
@@ -109,15 +135,55 @@ model in `crates/sumac-models` calls them.
   - `crates/sumac-models/src/diode.rs`
   - `crates/sumac-models/src/junction.rs`
   - `crates/sumac-models/src/linear.rs`
+  - `crates/sumac-models/src/meyer.rs`
+  - `crates/sumac-models/src/mos1.rs`
+  - `crates/sumac-models/src/mos2.rs`
+  - `crates/sumac-models/src/mos3.rs`
+  - `crates/sumac-models/src/mos_parts.rs`
+  - `crates/sumac-models/src/mosfet.rs`
   - `crates/sumac-models/src/switch.rs`
+  - `crates/sumac-models/src/vdmos.rs`
   - `crates/sumac-circuit/src/source.rs`
 
 These files give the same results as ngspice for the same model cards and are tested against it. The equations
 and the meaning of every parameter were taken from the source files of ngspice; the code is Sumac's own, with
 another structure (devices evaluated in batches, derivatives by dual numbers) and partly other formulas, such as
-the excess phase of the bipolar transistor and the limiting of junction voltages. Whether following equations
+the excess phase of the bipolar transistor, the noise of the MOSFET's channel, the sum of what its gate takes up, the charges of a VDMOS, and the limiting of junction voltages. Whether following equations
 this closely makes a file a derived work is not for engineers to say, so the notice and the license text of
 ngspice are kept with both crates.
+
+## ngspice: the smooth switch of PSpice
+
+- Kind: follows
+- Source: ngspice 47, `src/xspice/icm/xtradev/pswitch/cfunc.mod`, the code model that ngspice puts in the place of a
+  switch with a `vswitch` card in its PSpice mode. Its authors are Holger Vogt and Yurii Demchyna. The law is the one
+  that the reference manual of PSpice documents.
+- Terms: the head of the file says "Copyright 2020 The ngspice team" and "3-Clause BSD".
+- Notice: `crates/sumac-models/NOTICE`, with the text of the "Modified BSD" license of ngspice, which is this one.
+- Paths:
+  - `crates/sumac-models/src/switch.rs`
+
+One formula was taken, the resistance between the two limits; its derivative and the code are Sumac's own. For
+`iswitch` ngspice uses another model with another law, which is not used here.
+
+## ngspice and N. J. Kasdin: noise and random values over time
+
+- Kind: follows
+- Source: ngspice 47, `src/spicelib/devices/vsrc/vsrcload.c` and `vsrcacct.c` for what the numbers of `trnoise` and
+  `trrandom` mean and when a value changes, `src/include/ngspice/1-f-code.h` for the four distributions, and
+  `src/frontend/trannoise/1-f-code.c` for the coefficients of the 1/f filter. The last one follows N. J. Kasdin,
+  "Discrete simulation of colored noise and stochastic processes and 1/f^a power law noise generation", Proceedings of
+  the IEEE 83 (5), 1995, pages 802 to 827, and so does Sumac.
+- Terms: `vsrcload.c` and `vsrcacct.c` say "Copyright 1990 Regents of the University of California", `1-f-code.c` says
+  "Copyright: Holger Vogt, 2008", and `1-f-code.h` has no head. None of them names a license, so the "Modified BSD"
+  license of ngspice holds, as above.
+- Notice: `crates/sumac-circuit/NOTICE`, with the license text as it is.
+- Paths:
+  - `crates/sumac-circuit/src/chance.rs`
+  - `crates/sumac-netlist/src/flicker.rs`
+
+The meaning of the numbers and one formula, the coefficients, were taken. The sum is another one than in ngspice, causal
+and not circular, and the random numbers come from Sumac's own generator.
 
 ## ngspice: netlist language and numerical behavior
 
@@ -235,7 +301,8 @@ the text of its netlists and documents found nothing else. The circuits in `exam
 - Kind: computed with
 - Source: ngspice 47 for all of them. Xyce (development build 202612221755, Release-7.10.0-270-g69b9878) for
   confirming half of the references of the benchmark, which ngspice computed, for its own error at default
-  options, which is kept with them, and for one observation in `tests/corpus/RESULTS.md` (`uic`).
+  options, which is kept with them, for one observation in `tests/corpus/RESULTS.md` (`uic`), and for the
+  references in `tests/cards/reference` whose names say so.
   `tests/targets/references.txt` says for each of its few numbers what ngspice and what Sumac found.
 - Terms: ngspice is under its "Modified BSD" license, Xyce under the GNU General Public License, "either
   version 3 of the License, or (at your option) any later version". Our reading: numbers that a program
@@ -249,9 +316,16 @@ the text of its netlists and documents found nothing else. The circuits in `exam
   - `crates/sumac-models/tests/ngspice/*.raw`
   - `crates/sumac-circuit/tests/ngspice/waves.raw`
   - `crates/sumac-netlist/tests/data/*.golden`
+  - `crates/sumac/tests/pspice.rs`
+  - `tests/cards/reference/*.json`
   - `tests/referee/reference/*.json.gz`
   - `tests/kit/kit.md`
   - `tests/kit/gf180.md`
+  - `tests/kit/classic.md`
+  - `tests/kit/classic.points`
+  - `tests/kit/vbic.md`
+  - `tests/kit/ihp_hbt.md`
+  - `tests/vbic/references/*.json`
   - `tests/foundry/foundry.md`
   - `tests/corpus/RESULTS.md`
   - `tests/families/expected.txt`
@@ -259,6 +333,10 @@ the text of its netlists and documents found nothing else. The circuits in `exam
 
 Where the circuits use the SKY130 or the GF180MCU kit, the results also depend on its models; see the entries
 above.
+
+`tests/kit/ihp_hbt.md` holds differences between two programs that read three files of IHP's open SG13G2 kit
+(Apache-2.0). None of its cards or files is in this repository. The six cards in `tests/kit/vbic` and those in
+`tests/vbic` were made up for the tests.
 
 ## Public designs used as a test corpus
 
@@ -334,9 +412,9 @@ words that both have are runs of digits and phrases such as "the condition numbe
 - Terms: none.
 - Notice: none; the source files name the methods.
 - Paths:
-  - `crates/sumac-netlist/src/random.rs`
+  - `crates/sumac-num/src/random.rs`
   - `crates/sumac-sparse/src/testing.rs`
-  - `crates/sumac-models/src/card.rs`
+  - `crates/sumac-circuit/src/constants.rs`
   - `crates/sumac-bsim4/src/setup.rs`
 
 Each is a few lines written for Sumac around published constants. The same generators are in some tests.

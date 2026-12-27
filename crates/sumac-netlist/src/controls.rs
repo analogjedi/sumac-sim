@@ -5,7 +5,7 @@
 //! Cards that do not describe the circuit but what to do with it: options,
 //! initial conditions, analyses and what to record.
 
-use crate::analysis::{items, left_out, time, wanted, without_uic, Reader, Wanted};
+use crate::analysis::{is_analysis, items, left_out, time, wanted, without_uic, Reader, Wanted};
 use crate::card::Card;
 use crate::elaborate::{has_branch, Elaborator, Initial};
 use crate::elements::Body;
@@ -29,6 +29,9 @@ pub(crate) fn split_keyword(card: &str) -> (&str, &str) {
     card.split_at(end)
 }
 
+/// Options for what the line of an old MOSFET does not give, each with the parameter it stands for.
+const DEFAULT_SIZES: &[(&str, &str)] = &[("defl", "l"), ("defw", "w"), ("defad", "ad"), ("defas", "as"), ("defm", "m")];
+
 impl<'d> Elaborator<'d> {
     /// All cards of the top level, with their keywords.
     pub fn top_cards(&self) -> Vec<(&'d str, &'d str)> {
@@ -45,6 +48,7 @@ impl<'d> Elaborator<'d> {
     pub fn options(&mut self, variant: &Variant) -> Res<'d, ()> {
         self.circuit.options = Default::default();
         self.scale = 1.0;
+        self.default_sizes.clear();
         let mut order = None;
         let cards = self.option_cards()?;
         // What counts most comes last.
@@ -53,7 +57,7 @@ impl<'d> Elaborator<'d> {
                 ("trap" | "trapezoidal", None) => self.circuit.options.method = Integration::Trapezoidal,
                 ("gear", None) => self.circuit.options.method = Integration::Gear2,
                 ("trbdf2", None) => self.circuit.options.method = Integration::TrBdf2,
-                (name, None) if name == "method" || NUMBERS.contains(&name) => {
+                (name, None) if name == "method" || DEFAULT_SIZES.iter().any(|(option, _)| *option == name) || NUMBERS.contains(&name) => {
                     return fault(name, format!("option '{name}' needs a value"));
                 }
                 (name, None) => self.unknown_option(name)?,
@@ -69,6 +73,9 @@ impl<'d> Elaborator<'d> {
         if let Some(seed) = variant.seed {
             self.circuit.options.seed = seed;
         }
+        if let Some(gmin) = variant.gmin {
+            self.circuit.options.gmin = gmin;
+        }
         let t = self.circuit.options.temp;
         if !(t.is_finite() && t > -273.15) {
             return fault("", format!("the circuit temperature is {} Celsius", show(t)));
@@ -80,9 +87,11 @@ impl<'d> Elaborator<'d> {
         match name {
             // Leaving it out would give another circuit.
             "rseries" => return fault(name, "option 'rseries', a resistor in series with each inductor, is not supported"),
-            "defl" | "defw" | "defad" | "defas" | "defm" | "badmos3" | "oldlimit" => {
-                self.scope.warn(name, format!("option '{name}' has no effect: only MOSFET levels that are not supported use it"));
+            "badmos3" => {
+                let why = "option 'badmos3' is not supported: MOSFETs of level 3 have the newer form of the model, without a jump at saturation";
+                self.scope.warn(name, why);
             }
+            "oldlimit" => self.scope.warn(name, "option 'oldlimit' has no effect: it changes only the way to a solution"),
             "savecurrents" => {
                 let why = "of 'savecurrents' only the currents that a '.control' block names are recorded; name others on '.save', as in '.save all @m1[id]'";
                 self.scope.warn(name, why);
@@ -106,6 +115,11 @@ impl<'d> Elaborator<'d> {
                     return fault(value, format!("unknown integration method '{other}'{hint}"));
                 }
             };
+            return Ok(());
+        }
+        if let Some((_, parameter)) = DEFAULT_SIZES.iter().find(|(option, _)| *option == name) {
+            self.default_sizes.push((parameter, self.number(value)?));
+            self.scope.warn(name, format!("option '{name}' counts for MOSFETs of SPICE's levels 1 to 3 only, as in ngspice"));
             return Ok(());
         }
         if !NUMBERS.contains(&name) {
@@ -149,15 +163,23 @@ impl<'d> Elaborator<'d> {
 
     /// Step and stop time of `.tran`, on which defaults of sources depend.
     pub fn read_timing(&mut self) -> Res<'d, ()> {
+        let mut longest = 0.0_f64;
         for (_, rest) in self.top_cards().iter().filter(|c| c.0 == ".tran") {
             let card = Card::new(rest)?;
             let value = |word| time(word, &|w| self.number(w));
             let timing = match *without_uic(&card.words).0 {
                 [] => continue,
-                [stop] => Timing { step: None, stop: value(stop)? },
+                [stop] => {
+                    let stop = value(stop)?;
+                    Timing { step: None, stop, longest: stop }
+                },
                 // A step of 0 is none, as in LTspice.
-                [step, stop, ..] => Timing { step: Some(value(step)?).filter(|s| *s != 0.0), stop: value(stop)? },
+                [step, stop, ..] => {
+                    let (step, stop) = (value(step)?, value(stop)?);
+                    Timing { step: Some(step).filter(|s| *s != 0.0), stop, longest: stop }
+                }
             };
+            longest = longest.max(timing.stop);
             match self.timing {
                 None => self.timing = Some(timing),
                 Some(first) if first != timing => {
@@ -165,6 +187,9 @@ impl<'d> Elaborator<'d> {
                 }
                 Some(_) => {}
             }
+        }
+        if let Some(first) = &mut self.timing {
+            first.longest = longest;
         }
         Ok(())
     }
@@ -232,6 +257,10 @@ impl<'d> Elaborator<'d> {
                 }
                 continue;
             }
+            // The start that every integral has by itself comes without a name.
+            if !i.guess && !i.name.is_empty() && self.circuit.integrals.contains(&node) {
+                self.circuit.started_integrals.push(node);
+            }
             let list = if i.guess { &mut self.circuit.nodesets } else { &mut self.circuit.ics };
             list.push((node, i.value));
         }
@@ -288,7 +317,7 @@ impl<'d> Elaborator<'d> {
     pub(crate) fn save(&mut self, keyword: &str, rest: &'d str) -> Res<'d, ()> {
         let mut items = items(rest)?;
         if matches!(keyword, ".print" | ".plot" | ".probe")
-            && items.first().is_some_and(|w| matches!(*w, "tran" | "ac" | "dc" | "op" | "noise" | "disto"))
+            && items.first().is_some_and(|w| is_analysis(w))
         {
             items.remove(0);
         }

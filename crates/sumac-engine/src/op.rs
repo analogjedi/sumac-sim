@@ -8,15 +8,17 @@
 //! Where the DC equations leave something open, laws take the place of some of them: see
 //! [`crate::open`].
 
+mod integrals;
 mod laws;
 
-use crate::equations::{Equations, Hold, Mode, Values};
+use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::open::{Law, Remark, Topic};
 use crate::solver::{describe, explain, Solver};
 use crate::tran::point::{settled, Basis, Candidate, Descent, BEND, SAME};
 use crate::{Core, Error};
-use sumac_circuit::Options;
+use sumac_circuit::{NodeId, Options};
 use sumac_device::{Limiting, Unknown, UnknownKind};
+pub(crate) use integrals::{given_in_loops, loops};
 pub(crate) use laws::{Laws, Leftovers, Point};
 use std::mem::replace;
 
@@ -43,6 +45,26 @@ struct Problem<'a> {
     shunt: f64,
     anchor: Option<&'a [f64]>,
     hold: &'a [(Unknown, f64)],
+    /// Nodes that are drawn to a voltage, each through a conductance.
+    draw: &'a [(Unknown, f64, f64)],
+}
+
+impl Problem<'_> {
+    /// Whether this is the problem itself, and no stage on the way to its solution.
+    fn is_real(&self) -> bool {
+        self.shunt == 0.0 && self.scale == 1.0 && self.draw.is_empty()
+    }
+}
+
+/// How integrals are held at their start, see [`Dc::hold_softly`].
+#[derive(Clone, Copy)]
+enum Start {
+    /// Nothing else is in their equations.
+    Alone,
+    /// They move in a step in time, and their slopes are so many farads for each second of it.
+    Leaving(f64),
+    /// Their slopes are those, but they do not move.
+    Staying(f64),
 }
 
 /// Reusable work space for DC solutions.
@@ -55,6 +77,12 @@ pub(crate) struct Dc {
     plain: Vec<f64>,
     /// Nodes that are held at a voltage in the solution found last.
     held: Vec<(Unknown, f64)>,
+    /// Nodes that are integrals, in their order.
+    integrals: Vec<Unknown>,
+    /// For each of them the places of its equation in the matrix.
+    rows: Vec<Vec<usize>>,
+    /// What stands for the equations of those that are held.
+    start: Start,
     /// For each law the equation that bears what rounding leaves over in its region.
     bearers: Vec<Unknown>,
     /// See [`Equations::negative`]. In the solution found last there are some only if no other
@@ -69,9 +97,17 @@ pub(crate) struct Dc {
 }
 
 impl Dc {
-    /// A solver for the circuit with these laws.
-    pub fn with(eq: &Equations, laws: Vec<Law>) -> Dc {
+    /// A solver for the circuit with these laws, in which these nodes are integrals.
+    pub fn with(eq: &Equations, laws: Vec<Law>, integrals: &[NodeId]) -> Dc {
+        let mut integrals = integrals.to_vec();
+        integrals.sort_unstable();
         let laws = Laws::new(eq, laws);
+        let mut rows = vec![Vec::new(); integrals.len()];
+        for (k, &row) in eq.pattern.row_idx().iter().enumerate() {
+            if let Ok(i) = integrals.binary_search(&(row + 1)) {
+                rows[i].push(k);
+            }
+        }
         let zero = || vec![0.0; eq.len()];
         let mut counts = vec![true; eq.len()];
         eq.absorbed_currents().for_each(|u| counts[u] = false);
@@ -80,6 +116,9 @@ impl Dc {
             solver: new_solver(eq, &laws),
             plain: laws.as_ref().map_or(Vec::new(), |_| vec![0.0; eq.pattern.nnz()]),
             held: Vec::new(),
+            integrals,
+            rows,
+            start: Start::Alone,
             bearers: Vec::new(),
             negative: Vec::new(),
             laws,
@@ -157,7 +196,7 @@ impl Dc {
             self.search(core, drive, guess, hold, x, warm)?;
             more = core.eq.negative(x);
         }
-        let real = Problem { drive, scale: 1.0, shunt: 0.0, anchor: None, hold };
+        let real = Problem { drive, scale: 1.0, shunt: 0.0, anchor: None, hold, draw: &[] };
         let (mut done, mut step) = (0.0f64, 1.0);
         let mut good = x.clone();
         while done < 1.0 {
@@ -171,7 +210,7 @@ impl Dc {
             } else {
                 step *= 0.25;
                 if step < LEAST_PART {
-                    return Err(self.not_converged(&core.eq, &core.opt, x));
+                    return Err(self.not_converged(core, x));
                 }
                 x.copy_from_slice(&good);
             }
@@ -196,16 +235,19 @@ impl Dc {
         x: &mut Vec<f64>,
         warm: bool,
     ) -> Result<(), Error> {
-        let real = Problem { drive, scale: 1.0, shunt: 0.0, anchor: None, hold };
+        let real = Problem { drive, scale: 1.0, shunt: 0.0, anchor: None, hold, draw: &[] };
         if let Some(laws) = &mut self.laws {
             laws.remember_empty(&core.eq, core.opt.gmin, &mut core.pool);
             self.held = hold.to_vec();
         }
         let start = x.clone();
-        let mut first = None;
+        let (mut first, mut astray) = (None, None);
         let mut attempt = |r: Result<(), Error>, x: &mut Vec<f64>| match r {
             Ok(()) => true,
             Err(e) => {
+                if matches!(e, Error::NoConvergence { .. }) && astray.is_none() {
+                    astray = Some(e.clone());
+                }
                 first.get_or_insert(e);
                 x.copy_from_slice(&start);
                 false
@@ -245,7 +287,12 @@ impl Dc {
         // Not what went wrong before the request.
         core.cancel.check()?;
         x.copy_from_slice(&start);
-        Err(first.unwrap())
+        // Where a device runs away from the range of its model, an attempt may run on to voltages
+        // of 1e97 V. That no number comes out there, or that nothing else counts beside such
+        // currents, is not what is wrong.
+        let beyond = matches!(first, Some(Error::NotFinite { .. } | Error::Singular { .. }));
+        let runs_away = beyond && !core.held.is_empty();
+        Err(astray.filter(|_| runs_away).or(first).unwrap())
     }
 
     /// Where strong conductances meet at a high voltage, the sum of the currents is rounded
@@ -273,10 +320,14 @@ impl Dc {
             return false;
         }
         let (charges, limiting) = (self.laws.is_some(), Limiting::Adopt);
-        let mode = Mode { time: 0.0, charges, derivatives: true, sums: true, limiting, hold: Hold::None, gmin: opt.gmin };
+        let mode = Mode { time: 0.0, charges, way: Way::FromZero, derivatives: true, sums: true, limiting, hold: Hold::None, gmin: opt.gmin };
         self.scaled.copy_from_slice(real.drive);
-        eq.eval(x, &self.scaled, mode, &mut self.values, &mut core.pool);
+        let flags = eq.eval(x, &self.scaled, mode, &mut self.values, &mut core.pool);
         core.stats.evaluations += 1;
+        // A device that is held at the end of its range is not at `x`.
+        if flags.limited {
+            return false;
+        }
         self.residual.copy_from_slice(&self.values.current);
         let broken = self.laws.as_ref().map_or(Vec::new(), |l| l.broken(real.hold));
         self.balanced(eq, &Options { reltol: 0.0, ..opt.clone() }, real, &broken, x, true)
@@ -371,7 +422,7 @@ impl Dc {
                 }
             }
         }
-        Err(self.not_converged(&core.eq, &core.opt, x))
+        Err(self.not_converged(core, x))
     }
 
     fn newton(
@@ -383,7 +434,7 @@ impl Dc {
         max_iterations: usize,
     ) -> Result<(), Error> {
         self.iterate(core, p, x, cold, max_iterations)?;
-        if p.shunt == 0.0 && p.scale == 1.0 { self.determined(core, x) } else { Ok(()) }
+        if p.is_real() { self.determined(core, x) } else { Ok(()) }
     }
 
     /// Whether the equations decide about the voltages in the solution `x`.
@@ -433,6 +484,12 @@ impl Dc {
         let charges = self.laws.is_some();
         // Whether derivatives taken at `x` may show that it is a solution.
         let mut doubtful = false;
+        // An integral that is held is its start to the last bit. What is integrated may be the
+        // 1e10 rad/s of an oscillator, and a conductance would leave something of it, which a
+        // comparison with the integral would see.
+        let stays = |h: &&(Unknown, f64)| self.integrals.binary_search(&h.0).is_ok() && !matches!(self.start, Start::Leaving(_));
+        let exact: Vec<(usize, f64)> = p.hold.iter().filter(stays).map(|h| (h.0 as usize, h.1)).collect();
+        exact.iter().for_each(|&(u, v)| x[u] = v);
         // Size of the last correction, and how those shrink.
         let (mut last, mut descent) = (f64::INFINITY, Descent::new());
         for k in 0..max_iterations {
@@ -443,7 +500,7 @@ impl Dc {
                 (0, false) => Limiting::Adopt,
                 _ => Limiting::On,
             };
-            let mode = Mode { time: 0.0, charges, derivatives: true, sums: true, limiting, hold: Hold::None, gmin: opt.gmin };
+            let mode = Mode { time: 0.0, charges, way: Way::FromZero, derivatives: true, sums: true, limiting, hold: Hold::None, gmin: opt.gmin };
             let flags = eq.eval(x, &self.scaled, mode, &mut self.values, &mut core.pool);
             core.stats.evaluations += 1;
 
@@ -460,8 +517,33 @@ impl Dc {
                 eq.add_shunt(p.shunt, a);
             }
             for &(u, v) in p.hold {
-                r[u as usize] += HOLD * (x[u as usize] - v);
-                a[eq.diagonal(u).expect("only nodes can be held")] += HOLD;
+                let diagonal = eq.diagonal(u).expect("only nodes can be held");
+                match self.integrals.binary_search(&u) {
+                    // Its equation says that it is this value, and nothing else.
+                    Ok(i) => match self.start {
+                        Start::Alone => {
+                            self.rows[i].iter().for_each(|&k| a[k] = 0.0);
+                            a[diagonal] = 1.0;
+                            r[u as usize] = x[u as usize] - v;
+                        }
+                        Start::Leaving(by) => {
+                            a[diagonal] += by;
+                            r[u as usize] += by * (x[u as usize] - v);
+                        }
+                        Start::Staying(by) => {
+                            a[diagonal] += by;
+                            r[u as usize] = 0.0;
+                        }
+                    },
+                    Err(_) => {
+                        r[u as usize] += HOLD * (x[u as usize] - v);
+                        a[diagonal] += HOLD;
+                    }
+                }
+            }
+            for &(u, v, by) in p.draw {
+                r[u as usize] += by * (x[u as usize] - v);
+                a[eq.diagonal(u).expect("only nodes can be drawn")] += by;
             }
             if let Some(laws) = &self.laws {
                 if p.shunt == 0.0 {
@@ -474,7 +556,7 @@ impl Dc {
             let mut settled = !flags.limited;
             // Where the problem is only a stage on the way, the point just
             // evaluated is good enough to judge.
-            let real = p.shunt == 0.0 && p.scale == 1.0;
+            let real = p.is_real();
             settled &= real || (k > 0 && self.balanced(eq, opt, p, &broken, x, true));
             let balanced = doubtful && settled && self.balanced(eq, opt, p, &broken, x, true);
 
@@ -497,6 +579,7 @@ impl Dc {
                 settled &= self.dx[u].abs() <= tolerance(eq, opt, u, x[u].abs().max(new.abs()));
                 x[u] = new;
             }
+            exact.iter().for_each(|&(u, v)| x[u] = v);
             last = if flags.limited { f64::INFINITY } else { update };
             if !settled {
                 doubtful = false;
@@ -518,7 +601,15 @@ impl Dc {
                 continue;
             }
             for &(u, v) in p.hold {
-                self.residual[u as usize] += HOLD * (x[u as usize] - v);
+                let by = match (self.integrals.binary_search(&u), self.start) {
+                    (Ok(_), Start::Leaving(by)) => by,
+                    (Ok(_), _) => {
+                        self.residual[u as usize] = 0.0;
+                        continue;
+                    }
+                    (Err(_), _) => HOLD,
+                };
+                self.residual[u as usize] += by * (x[u as usize] - v);
             }
             if let Some(laws) = &self.laws {
                 let at = Point { eq, drive: &self.scaled, x, v: &self.values, rests: false };
@@ -534,7 +625,7 @@ impl Dc {
                 return Ok(());
             }
         }
-        Err(self.not_converged(&core.eq, &core.opt, x))
+        Err(self.not_converged(core, x))
     }
 
     /// Whether `x` is a solution, once the currents balance there: the test that every point
@@ -585,13 +676,26 @@ impl Dc {
             && self.laws.as_ref().is_none_or(|l| l.kept(broken, x, &self.values, eq, opt.reltol) && follow(l))
     }
 
-    fn not_converged(&self, eq: &Equations, opt: &Options, x: &[f64]) -> Error {
+    fn not_converged(&self, core: &mut Core, x: &[f64]) -> Error {
+        if let Some((device, end)) = core.eq.held(x, &self.values) {
+            match core.held.iter_mut().find(|h| h.0 == device && h.1 == end) {
+                Some(again) => again.2 += 1,
+                None => core.held.push((device, end, 1)),
+            }
+        }
+        let (eq, opt) = (&core.eq, &core.opt);
         let mut worst: Vec<(f64, usize)> =
             (1..x.len()).map(|u| (self.dx[u].abs() / tolerance(eq, opt, u, x[u].abs()), u)).collect();
         worst.sort_by(|a, b| b.0.total_cmp(&a.0));
         let unknowns = worst.iter().take(4).map(|&(_, u)| describe(&eq.sys, u as Unknown)).collect();
         Error::NoConvergence { analysis: "operating point", unknowns }
     }
+}
+
+/// The first of the nodes in `hold` that the solution `x` has somewhere else: a source is there, or
+/// something else that is stronger than the conductance that holds it.
+pub(crate) fn not_kept(hold: &[(Unknown, f64)], x: &[f64]) -> Option<(Unknown, f64)> {
+    hold.iter().copied().find(|&(u, v)| (x[u as usize] - v).abs() > 1e-3 * v.abs() + 1e-5)
 }
 
 /// A solver that knows nothing yet of the circuit with these laws.

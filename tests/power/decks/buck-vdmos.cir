@@ -1,0 +1,17 @@
+Buck 12 V to 3.3 V at 500 kHz with one power transistor and a Schottky diode, started from zero
+* The driver floats on the source and has 5 ohm.
+vin in 0 12
+vg gx sw pulse(0 10 0 10n 10n 580n 2u)
+rg gx g 5
+m1 in g sw fet
+.model fet vdmos vto=2.2 kp=40 lambda=2m ksubthres=0.1 rd=12m rs=3m rg=1.5 rb=5m
++ cgs=0.9n cgdmin=25p cgdmax=0.6n a=0.5 is=10p n=1.05 cjo=0.5n vj=0.7 m=0.45 tt=20n
+d1 0 sw sch
+.model sch d(is=1e-6 n=1.05 rs=20m cjo=300p vj=0.5 m=0.45)
+l1 sw a 4.7u
+rdcr a out 15m
+cout out esr 47u
+resr esr 0 5m
+rload out 0 1.65
+.tran 20n 400u uic
+.end

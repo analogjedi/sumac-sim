@@ -1,0 +1,49 @@
+A flip-flop of emitter-coupled logic that divides its clock by two: 18 VBIC transistors
+* The card was made up for this test.
+.model fast npn level=4 
++ rcx=8 rci=30 vo=1.2 gamm=2e-12 hrcf=1 rbx=25 rbi=60 re=3 rs=40 rbp=80 is=2e-17 nf=1.005 nr=1.01 fc=0.85
++ cbeo=1e-15 cje=1.2e-14 pe=0.85 me=0.3 cbco=5e-16 cjc=6e-15 pc=0.65 mc=0.35 cjep=4e-15 cjcp=1e-14 ps=0.6 ms=0.35
++ ibei=2e-19 wbe=0.9 iben=1e-16 nen=1.9 ibci=1e-18 ibcn=1e-16 ncn=1.8 avc1=2 avc2=14 isp=1e-18 wsp=0.8 ibeip=1e-19
++ vef=60 ver=4 ikf=6e-3 ikr=5e-4 ikp=2e-4 tf=2e-12 qtf=0.05 xtf=8 vtf=1.5 itf=0.02 tr=3e-10
++ xrcx=0.4 xrci=0.7 xrbx=0.3 xrbi=0.5 xre=0.2 xrs=0.9 xvo=0.3 xikf=-0.5 xis=3.2 xii=3 ea=1.14 eaie=1.15 eaic=1.13
++ eane=1.12 tnf=2e-5 tavc=4e-4 selft=1
+vee vee 0 -3.3
+vbias bias 0 -2.15
+vclk clk 0 pulse(-1.85 -1.55 50p 10p 10p 90p 200p)
+vclkb clkb 0 pulse(-1.55 -1.85 50p 10p 10p 90p 200p)
+* The master.
+q1 mcn sn m1 vee fast
+q2 mcp sp m1 vee fast
+q3 mcn mp m2 vee fast
+q4 mcp mn m2 vee fast
+q5 m1 clkb m0 vee fast
+q6 m2 clk m0 vee fast
+q7 m0 bias mr vee fast
+rmr mr vee 300
+rmp 0 mcp 250
+rmn 0 mcn 250
+q8 0 mcp mp vee fast
+q9 0 mcn mn vee fast
+rmep mp vee 2.4k
+rmen mn vee 2.4k
+* The slave.
+q10 scn mp s1 vee fast
+q11 scp mn s1 vee fast
+q12 scn sp s2 vee fast
+q13 scp sn s2 vee fast
+q14 s1 clk s0 vee fast
+q15 s2 clkb s0 vee fast
+q16 s0 bias sr vee fast
+rsr sr vee 300
+rsp 0 scp 250
+rsn 0 scn 250
+q17 0 scp sp vee fast
+q18 0 scn sn vee fast
+rsep sp vee 2.4k
+rsen sn vee 2.4k
+* A push at the start: with nothing to choose between them, the flip-flop would rest between its states.
+ikick 0 mcp pulse(0 100u 0 1p 1p 40p 1)
+.save v(sp) v(sn) v(clk)
+.options reltol=1e-3
+.tran 0.1p 4n 0 0.1p
+.end

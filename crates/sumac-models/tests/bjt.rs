@@ -295,7 +295,7 @@ fn passes_the_checks_every_model_must_pass() {
                 let checks = Checks { conserves: !delayed, f_floor: 1e-12, ..Checks::default() };
                 check_batch(b.as_ref(), &x, 1e-12, &checks).unwrap_or_else(|e| panic!("{temp} C: {e}"));
                 if delayed {
-                    let cx = EvalCx { x: &x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+                    let cx = EvalCx { x: &x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
                     let state = vec![0.0; t.limit_layout().len(t.n_blocks())];
                     let r = eval_all(b.as_ref(), &cx, &state, usize::MAX);
                     for v in [&r.f, &r.q] {
@@ -367,7 +367,7 @@ fn problems_are_named() {
     let device = |name: &str, value: f64| build_error(|c| c.devices[0].params.set(name, value));
     assert_eq!(card("bogus", 1.0), "q1: model 'x' has an unknown parameter 'bogus'");
     assert_eq!(card("rco", 1.0), "q1: parameter 'rco' of model 'x': quasi-saturation is not supported");
-    assert_eq!(card("level", 4.0), "q1: model 'x' has level=4, which is not supported");
+    assert_eq!(card("level", 2.0), "q1: model 'x' has level=2, which is not supported");
     assert!(card("tlev", 2.0).contains("tlev=2"));
     assert!(card("tlevc", 3.0).contains("tlevc=3"));
     assert!(card("subs", 0.0).contains("subs=0"));

@@ -14,7 +14,7 @@ mod rounding;
 pub(crate) use rounding::Point;
 
 use super::{tolerance, Dc, HOLD};
-use crate::equations::{Equations, Hold, Mode, Values};
+use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::open::{source_slopes, Law, Terminal, Twin};
 use crate::solver::Solver;
 use crate::{Core, Error, Stats};
@@ -182,6 +182,7 @@ impl Laws {
         let mode = Mode {
             time: 0.0,
             charges: true,
+            way: Way::FromZero,
             derivatives: false,
             sums: false,
             limiting: Limiting::Off,
@@ -266,10 +267,12 @@ impl Laws {
     }
 
     /// Whether a signal of zero frequency finds an answer: a constant current into an
-    /// island makes its voltage rise for ever. Returns the first law of which that is so.
-    pub fn runs_away(&self, v: &Values, x: &[C64], source: impl Fn(u32) -> C64) -> Option<&Law> {
+    /// island makes its voltage rise for ever. Returns the first law of which that is so. `into`
+    /// is what is added to each equation beside the sources; empty for nothing.
+    pub fn runs_away(&self, v: &Values, x: &[C64], source: impl Fn(u32) -> C64, into: &[f64]) -> Option<&Law> {
         let moves = |b: &&Balance| {
-            let sources = b.sources.iter().map(|&(k, w)| source(k) * w);
+            let added = b.members.iter().filter(|_| !into.is_empty()).map(|&(u, sign)| C64::from(into[u as usize] * sign));
+            let sources = b.sources.iter().map(|&(k, w)| source(k) * w).chain(added);
             let linear = b.linear.iter().map(|&(u, _, g, _)| x[u as usize] * g);
             let slopes = b.flows.iter().flat_map(|i| i.slopes.iter().map(|&(_, e, u)| x[u as usize] * (i.weight * v.slopes.j[e])));
             let direct = b.direct.iter().flat_map(|d| {
@@ -281,6 +284,10 @@ impl Laws {
             sum.abs() > 1e-9 * terms.iter().map(|t| t.abs()).sum::<f64>()
         };
         self.all.iter().find(moves).map(|b| &b.law)
+    }
+
+    pub fn rows(&self) -> impl Iterator<Item = &Law> {
+        self.all.iter().map(|b| &b.law)
     }
 
     /// The transposed equations have been solved with laws in them: `y` tells what an
@@ -485,6 +492,7 @@ impl Dc {
         let mode = Mode {
             time: 0.0,
             charges: true,
+            way: Way::FromZero,
             derivatives: true,
             sums: true,
             limiting: Limiting::Off,
@@ -675,7 +683,7 @@ impl Dc {
             }
             before = takes;
         }
-        Err(self.not_converged(&core.eq, &core.opt, x))
+        Err(self.not_converged(core, x))
     }
 
     /// How the unknowns move from the point looked at last, with `left` in the laws: the
@@ -789,11 +797,13 @@ impl Dc {
             };
             t.index.chunks_exact(t.n_local).enumerate().any(|(i, local)| {
                 let of = |k: usize| speed[local[k] as usize];
-                let reference = if paths.rule == Rule::Contact { of(0) } else { 0.0 };
+                // A level of its own beside others moves against ground: see `Paths::ANYWHERE`.
+                let level = |k: usize| paths.current[k] == Paths::ANYWHERE && paths.current[0] != Paths::ANYWHERE;
+                let reference = |k: usize| if paths.rule == Rule::Contact && !level(k) { of(0) } else { 0.0 };
                 let counts = |&k: &usize| paths.current[k] != Paths::OWN || paths.rule != Rule::Contact;
                 let moves = (first..t.n_local).filter(counts).any(|k| {
                     let is_voltage = eq.sys.kind(local[k]) == sumac_device::UnknownKind::Voltage;
-                    !still(of(k), reference, if is_voltage { volts } else { amperes })
+                    !still(of(k), reference(k), if is_voltage { volts } else { amperes })
                 });
                 moves && !source_slopes(&eq.sys, circuit, batch, i).is_some_and(is_constant)
             })

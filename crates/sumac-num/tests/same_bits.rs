@@ -221,7 +221,7 @@ fn number(x: f64) -> f64 {
     }
 }
 
-/// These three are what BSIM4 and the other models compute with, and lanes of every width
+/// These are what BSIM4 and the other models compute with, and lanes of every width
 /// must agree.
 #[test]
 fn functions_of_lanes_give_the_same_bits_everywhere() {
@@ -229,17 +229,19 @@ fn functions_of_lanes_give_the_same_bits_everywhere() {
         let lanes = x.chunks_exact(L::W).map(|x| f(L::from_fn(|k| x[k])));
         hash(lanes.flat_map(|y| (0..L::W).map(move |k| number(y.get(k)))))
     }
-    fn both<L: SimdLane>(x: &[f64]) -> [u64; 2] {
-        [values::<L>(x, L::exp), values::<L>(x, L::ln)]
+    fn both<L: SimdLane>(x: &[f64]) -> [u64; 4] {
+        let logarithm = |x: L| L::ln_1p((-x.abs()).exp());
+        [values::<L>(x, L::exp), values::<L>(x, L::ln), values::<L>(x, L::atan), values::<L>(x, logarithm)]
     }
     let x = arguments(100_000);
     let x = &x[..100_000];
-    let [exp, ln] = both::<f64>(x);
+    let [exp, ln, atan, ln_1p] = both::<f64>(x);
     for other in [both::<F64s<2>>(x), both::<F64s<4>>(x), both::<F64s<8>>(x)] {
-        assert_eq!([exp, ln], other, "lanes of another width");
+        assert_eq!([exp, ln, atan, ln_1p], other, "lanes of another width");
     }
     let power = |p: &[f64]| Lane::powf(p[0], p[1]);
     let powers = x.windows(2).map(power).map(number);
-    let pinned = [("exp", 0x7e39df0f8169ea0d), ("ln", 0x1addc02315b769bf), ("powf", 0x2734557d2288980a)];
-    compare(vec![("exp".into(), exp), ("ln".into(), ln), ("powf".into(), hash(powers))], &pinned);
+    let pinned = [("exp", 0x7e39df0f8169ea0d), ("ln", 0x1addc02315b769bf), ("powf", 0x2734557d2288980a), ("atan", 0x2da6b8a4bc73f762), ("ln_1p", 0xbabb3a8bc31ab4da)];
+    let found = [("exp", exp), ("ln", ln), ("powf", hash(powers)), ("atan", atan), ("ln_1p", ln_1p)];
+    compare(found.map(|(name, h)| (name.to_string(), h)).to_vec(), &pinned);
 }

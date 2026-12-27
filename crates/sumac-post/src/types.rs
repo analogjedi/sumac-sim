@@ -89,6 +89,12 @@ pub enum Kind {
     Noise,
     /// Noise summed over the band: one row.
     NoiseTotal,
+    /// How an output follows a source at rest: one row.
+    Tf,
+    /// How an output follows the values of the elements: one row, or one for each frequency.
+    Sens,
+    /// Poles and zeros: one row.
+    Pz,
     /// What `fft` made of a transient plot.
     Spectrum,
     Other,
@@ -112,7 +118,7 @@ pub trait Plotted {
     /// The numbers of a complex vector, real and imaginary parts in turn; `None` if it is real.
     fn complex(&self, index: usize) -> Option<&[f64]>;
     /// The vector the others are drawn over: time, frequency, the swept value. `None` for an
-    /// operating point and for summed noise.
+    /// operating point, for summed noise and for a transfer function.
     fn scale(&self) -> Option<usize>;
     /// What each row of the signals is; `None` when every row is a point.
     fn rows(&self) -> Option<&[Row]>;

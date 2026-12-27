@@ -6,12 +6,12 @@
 //! or a voltage across a coil without resistance. There is no steady state then, but there
 //! is a start for a transient analysis. See [`crate::open`].
 
-use crate::equations::{Hold, Mode, Values};
+use crate::equations::{Hold, Mode, Values, Way};
 use crate::op::{tolerance, Dc, Leftovers};
-use crate::open::{held, linear_conductances, Law, Names, Open, Remark, Rise};
-use crate::solver::Solver;
+use crate::open::{held, linear_conductances, Law, Names, Open, Remark, Rise, Topic};
+use crate::solver::{describe, Solver};
 use crate::{Core, Error, Simulator, Stats};
-use sumac_circuit::{Circuit, DeviceId, NodeId};
+use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId};
 use sumac_device::{Limiting, Unknown, UnknownKind};
 
 /// What a DC solution is for.
@@ -27,17 +27,17 @@ pub(crate) enum Purpose {
 
 impl Simulator {
     /// Why there will not be a solution with these nodes held, or another solver if they
-    /// call for other laws than usual.
-    pub(crate) fn solver_for(&self, hold: &[(NodeId, f64)]) -> Result<Option<Dc>, Error> {
+    /// call for other laws than usual. With `hold_ics` they are those of the initial conditions.
+    pub(crate) fn solver_for(&self, hold: &[(NodeId, f64)], hold_ics: bool) -> Result<Option<Dc>, Error> {
         if let Some(e) = &self.open.refused {
             return Err(e.clone());
         }
-        if hold.is_empty() || !self.open.found() {
+        if !hold_ics || self.circuit.ics.is_empty() || !self.open.found() {
             return self.open.unsolved.clone().map_or(Ok(None), Err);
         }
         let sys = &self.core.eq.sys;
         let laws = self.open.laws(sys, &self.circuit, &held(hold), &linear_conductances(sys))?;
-        Ok(Some(Dc::with(&self.core.eq, laws)))
+        Ok(Some(Dc::with(&self.core.eq, laws, &self.circuit.integrals)))
     }
 
     /// What the user may want to know but need not: which voltages and currents the
@@ -64,6 +64,104 @@ impl Simulator {
             Some((tie, &k)) => Err(Names::new(&self.core.eq.sys, &self.circuit).feeds_tied(k, tie)),
             None => Ok(()),
         }
+    }
+}
+
+/// What the integrals over time have to do with a DC solution. It holds at its start each that
+/// does not come to rest, and takes what flows into it.
+impl Simulator {
+    /// Say where the integrals are that have come to rest, because nobody has written that down,
+    /// and which part of a loop has not. `hold` has the nodes that are held, and into those of
+    /// `moving` something flows.
+    pub(crate) fn tell_where_loops_rest(&mut self, purpose: Purpose, hold: &[(NodeId, f64)], moving: &[NodeId]) {
+        let loops = if purpose == Purpose::Transient { &self.loops_started } else { &self.loops };
+        let is_held = |u: &NodeId| hold.iter().any(|h| h.0 == *u);
+        let (mut names, mut levels) = (Vec::new(), Vec::new());
+        for &u in loops.iter().flatten().filter(|u| !is_held(u)) {
+            names.push(describe(&self.core.eq.sys, u));
+            levels.push([self.x[u as usize]; 2]);
+        }
+        if !names.is_empty() {
+            Remark { topic: Topic::Settled, names, levels, devices: Vec::new() }.join(&mut self.core.remarks);
+        }
+        // Those of `moving` that are part of a loop, in the order of the netlist.
+        let restless: Vec<NodeId> = moving.iter().copied().filter(|u| loops.iter().flatten().any(|l| l == u)).collect();
+        match purpose {
+            _ if restless.is_empty() => {}
+            Purpose::Rest => {
+                let names = restless.iter().map(|&u| describe(&self.core.eq.sys, u)).collect();
+                Remark { topic: Topic::Restless, names, levels: Vec::new(), devices: Vec::new() }.join(&mut self.core.remarks);
+            }
+            // A note and no warning: a converter that switches has no such place.
+            Purpose::Transient => {
+                let (names, at) = (self.integrals_named(&restless), self.x[restless[0] as usize]);
+                self.core.notes.push(format!(
+                    "the transient analysis starts with {names}, an integral over time in a loop, at {at} V: no place was \
+                     found at which the loop rests"
+                ));
+            }
+            // See `look_at_the_integrals`.
+            Purpose::SmallSignals => {}
+        }
+    }
+
+    /// Whether something flows into an integral at the DC solution.
+    fn moves(&self, n: NodeId) -> bool {
+        self.dc.values.current[n as usize].abs() > self.core.opt.abstol
+    }
+
+    /// The slopes of a device that is not linear are those at the operating point. If an integral
+    /// moves on from there, that is not the state in which the circuit will be, and nothing in the
+    /// numbers shows it.
+    pub(crate) fn look_at_the_integrals(&mut self) {
+        let moving: Vec<NodeId> = self.kept.iter().map(|h| h.0).filter(|&n| self.moves(n)).collect();
+        if moving.is_empty() || self.circuit.devices.iter().all(is_linear) {
+            return;
+        }
+        let names = self.integrals_named(&moving);
+        self.core.warnings.push(format!(
+            "{names}, an integral over time, is held at its start, and what it integrates is not 0: the circuit does not rest \
+             at this operating point, and these are small signals around it. An integral in a loop goes to where the loop rests, \
+             if there is such a place and the integral has no start of its own, as in idt(x, ic)"
+        ));
+    }
+
+    /// The slope of a DC sweep does not see a loop through an integral at all.
+    pub(crate) fn look_at_held_integrals(&mut self, analysis: &str) {
+        if !self.kept.is_empty() {
+            let names = self.integrals_named(&self.kept.iter().map(|h| h.0).collect::<Vec<_>>());
+            self.core.notes.push(format!(
+                "{analysis}: {names}, an integral over time, is held at its start, so a loop through it is open here, as in .dc"
+            ));
+        }
+    }
+
+    fn integrals_named(&self, nodes: &[NodeId]) -> String {
+        let more = if nodes.len() > 1 { format!(" (with {} more)", nodes.len() - 1) } else { String::new() };
+        describe(&self.core.eq.sys, nodes[0]) + &more
+    }
+}
+
+/// What to say when integral `u` cannot be held at its start, because nothing decides about the
+/// nodes in `open` then.
+pub(crate) fn undecided(circuit: &Circuit, hold: &[(NodeId, f64)], u: NodeId, open: &[String]) -> Error {
+    let (name, open) = (circuit.node_name(u), open.join(", "));
+    let at = hold.iter().find(|h| h.0 == u).map_or(0.0, |h| h.1);
+    Error::Request(format!(
+        "cannot hold v({name}), an integral over time, at {at} V: nothing decides about {open} then. A transient analysis can \
+         start with uic, or with that node in .ic as well. Without a start of its own the integral is where its loop rests"
+    ))
+}
+
+/// Whether the slopes of a device are the same at every operating point. A kind that is not in these
+/// lists counts as one whose slopes are not: whoever adds one and forgets this place gets a warning too
+/// many, and not one too few.
+pub(crate) fn is_linear(d: &Device) -> bool {
+    match d.kind {
+        Kind::Resistor | Kind::Capacitor | Kind::Inductor | Kind::Mutual | Kind::VSource | Kind::ISource => true,
+        Kind::Vcvs | Kind::Vccs | Kind::Cccs | Kind::Ccvs => true,
+        Kind::BehavioralV | Kind::BehavioralI | Kind::BehavioralQ => d.behavior.as_ref().is_some_and(|b| b.program.is_linear()),
+        _ => false,
     }
 }
 
@@ -122,9 +220,10 @@ fn first_moment(core: &mut Core, step: f64, x: &mut [f64]) -> Option<Vec<f64>> {
     let Core { eq, opt, drive, pool, stats, .. } = core;
     let (n, mut v, mut solver, mut b) = (eq.len(), eq.values(), Solver::new(&eq.pattern), vec![0.0; eq.len()]);
     drive.at(0.0, &mut b);
+    let start = x.to_vec();
     let mut evaluate = |x: &[f64], v: &mut Values, stats: &mut Stats| {
         let (hold, limiting, gmin) = (Hold::None, Limiting::Adopt, opt.gmin);
-        eq.eval(x, &b, Mode { time: 0.0, charges: true, derivatives: true, sums: true, limiting, hold, gmin }, v, pool);
+        eq.eval(x, &b, Mode { time: 0.0, charges: true, way: Way::From(&start), derivatives: true, sums: true, limiting, hold, gmin }, v, pool);
         stats.evaluations += 1;
     };
     evaluate(x, &mut v, stats);
@@ -207,7 +306,8 @@ pub(crate) fn settle(
     }
     let mut left = dc.leftovers(core, drive, &source, &[], x)?;
     let mut moves = left.iter().any(|l| *l != 0.0);
-    if purpose == Purpose::Rest && !moves && !core.remarks.is_empty() && core.remarks.iter().all(|r| r.levels.is_empty()) {
+    let mut said = core.remarks.iter().filter(|r| !matches!(r.topic, Topic::Settled | Topic::Restless)).peekable();
+    if purpose == Purpose::Rest && !moves && said.peek().is_some() && said.all(|r| r.levels.is_empty()) {
         // Every point of a sweep says the same.
         return Ok(false);
     }

@@ -96,6 +96,9 @@ impl DeviceBuilder for Behavioral {
             if behavior.program.n_states() > 0 {
                 group.topology.n_memory = group.topology.n_memory.max(1 + behavior.program.n_states());
             }
+            if behavior.resistance.is_none() && behavior.program.can_divide_by_zero() {
+                group.dividing.push(group.programs.len());
+            }
             group.programs.push(behavior.program.clone());
             group.resistances.push(behavior.resistance.clone());
             let m = multiplier(d)?;
@@ -143,6 +146,9 @@ struct Expressions {
     multipliers: Vec<f64>,
     /// Of resistors that make noise.
     noise: Vec<Option<ResistorNoise>>,
+    /// The sources that may divide by 0. A resistor is none: 1e-12 ohms in place of 0 are a closed
+    /// contact, and 1e12 ohms in place of 1/0 an open one, as they are meant.
+    dividing: Vec<usize>,
 }
 
 impl Expressions {
@@ -175,6 +181,7 @@ impl Expressions {
             inputs: Vec::new(),
             multipliers: Vec::new(),
             noise: Vec::new(),
+            dividing: Vec::new(),
         }
     }
 
@@ -190,11 +197,15 @@ impl Expressions {
 
     /// Fill `values` with the inputs of source `i`.
     fn gather<'a>(&self, cx: &EvalCx<'_>, i: usize, values: &'a mut [f64]) -> &'a [f64] {
+        self.gather_at(cx.x, cx.time, i, values)
+    }
+
+    fn gather_at<'a>(&self, x: &[f64], time: f64, i: usize, values: &'a mut [f64]) -> &'a [f64] {
         let values = &mut values[..self.count];
         for (v, input) in values.iter_mut().zip(&self.inputs[i * self.count..]) {
             *v = match *input {
-                Input::Unknown(u) => cx.x[u as usize],
-                Input::Constant(Constant::Time) => cx.time,
+                Input::Unknown(u) => x[u as usize],
+                Input::Constant(Constant::Time) => time,
                 Input::Constant(Constant::Value(v)) => v,
             };
         }
@@ -407,6 +418,18 @@ impl DeviceBatch for Expressions {
         self.eval_in(cx, blocks, out, false)
     }
 
+    /// A division only. Beyond the edge of a square root the nearest point counts, and rounding
+    /// alone may lead there.
+    fn fault(&self, x: &[f64], time: f64) -> Option<(usize, &'static str)> {
+        if self.dividing.is_empty() {
+            return None;
+        }
+        let (mut few, mut many) = ([0.0; FEW_INPUTS], Vec::new());
+        let values = self.room(&mut few, &mut many);
+        let divides = |&i: &usize| self.programs[i].divides_by_zero(self.gather_at(x, time, i, values));
+        self.dividing.iter().copied().find(divides).map(|i| (i, "division by zero"))
+    }
+
     fn wiring(&self) -> usize {
         if self.gives == Gives::Voltage { WIRING.len() } else { 0 }
     }
@@ -501,7 +524,7 @@ impl DeviceBatch for Expressions {
                 continue;
             }
             let cx =
-                EvalCx { x, time, charges: false, derivatives: false, limiting: Limiting::Off, gmin: 0.0 };
+                EvalCx { x, from: &[], time, charges: false, derivatives: false, limiting: Limiting::Off, gmin: 0.0 };
             self.gather(&cx, i, values);
             let f = OfTime { program: &self.programs[i], values: &mut values[..self.count], is_time };
             limit = f.straight(time, limit, part, seen);

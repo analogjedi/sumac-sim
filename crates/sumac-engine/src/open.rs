@@ -40,6 +40,7 @@ use sumac_sparse::Scalar;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 pub(crate) use words::{Names, Rise};
+pub(crate) use words::amount;
 pub use words::{Remark, Topic};
 
 /// Conductance that ties a node to ground if nothing else links it with ground. It never
@@ -388,12 +389,12 @@ impl Open {
         Open { found: true, ties, refused: ring.or(refused), unsolved: None }
     }
 
-    /// The laws of the circuit when no node is held.
+    /// The laws of the circuit when no node is held but those that are integrals.
     pub fn usual_laws(&mut self, sys: &System, circuit: &Circuit) -> Vec<Law> {
         if self.refused.is_some() {
             return Vec::new();
         }
-        self.laws(sys, circuit, &[], &linear_conductances(sys)).unwrap_or_else(|e| {
+        self.laws(sys, circuit, &circuit.integrals, &linear_conductances(sys)).unwrap_or_else(|e| {
             self.unsolved = Some(e);
             Vec::new()
         })

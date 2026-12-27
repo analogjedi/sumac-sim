@@ -2,8 +2,8 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! Built-in circuit elements and semiconductor models, among the MOSFETs only
-//! BSIM3: BSIM4 has a crate of its own.
+//! Built-in circuit elements and semiconductor models, among the MOSFETs SPICE's
+//! levels 1 to 3, BSIM3 and ngspice's VDMOS: BSIM4 has a crate of its own.
 
 #![forbid(unsafe_code)]
 
@@ -16,21 +16,33 @@ mod coupling;
 mod diode;
 mod junction;
 mod linear;
+mod meyer;
+mod mos1;
+mod mos2;
+mod mos3;
+mod mos_parts;
+mod mosfet;
 mod switch;
+mod vbic;
+mod vdmos;
 
 pub use behavior::Behavioral;
 pub use bjt::Bjt;
 pub use bsim3::Bsim3;
 pub use diode::Diode;
 pub use linear::Linear;
+pub use mos1::Mos1;
+pub use mos2::Mos2;
+pub use mos3::Mos3;
 pub use switch::Switch;
+pub use vdmos::Vdmos;
 
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
 use sumac_device::{BuildError, DeviceBuilder, System, Unknown};
 
 /// All builders in this crate.
 pub fn builders() -> Vec<&'static dyn DeviceBuilder> {
-    vec![&Linear, &Diode, &Bjt, &Bsim3, &Switch, &Behavioral]
+    vec![&Linear, &Diode, &Bjt, &Mos1, &Mos2, &Mos3, &Bsim3, &Vdmos, &Switch, &Behavioral]
 }
 
 /// Every parameter name that a model card of this kind may contain. Anything
@@ -42,9 +54,13 @@ pub fn model_parameters(kind: ModelKind) -> Vec<&'static str> {
         ModelKind::R => &linear::RESISTOR,
         ModelKind::C => &linear::CAPACITOR,
         ModelKind::D => &diode::NAMES,
-        ModelKind::Npn | ModelKind::Pnp => &bjt::NAMES,
+        // Of either level.
+        ModelKind::Npn | ModelKind::Pnp => return bjt::NAMES.all().chain(vbic::NAMES.all()).collect(),
         ModelKind::Sw => &switch::BY_VOLTAGE,
         ModelKind::Csw => &switch::BY_CURRENT,
+        ModelKind::Vswitch => &switch::SMOOTH_BY_VOLTAGE,
+        ModelKind::Iswitch => &switch::SMOOTH_BY_CURRENT,
+        ModelKind::VdmosN | ModelKind::VdmosP => &vdmos::NAMES,
         _ => return Vec::new(),
     };
     names.all().collect()

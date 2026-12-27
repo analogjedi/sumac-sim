@@ -200,7 +200,9 @@ fn a_transient_starts_from_the_waveform_not_the_dc_value() {
 }
 
 /// Netlists are read recursively, and a program that embeds the simulator may
-/// call from a thread with little stack: 512 KiB is usual on macOS.
+/// call from a thread with little stack: 512 KiB is usual on macOS. This one has half of it.
+/// The caller's own part of the work takes 112 to 144 KiB, more without optimisation than
+/// with it. If it had to read this netlist too, 512 KiB would not do.
 #[test]
 fn deeply_nested_netlists_can_be_read_from_a_small_thread() {
     let mut deck = format!("deep\n.param a={{{}1{}}}\nv1 in 0 {{a}}\nx0 in s0\n", "(".repeat(490), ")".repeat(490));
@@ -208,7 +210,7 @@ fn deeply_nested_netlists_can_be_read_from_a_small_thread() {
         deck += &format!(".subckt s{k} p\nx1 p s{}\n.ends\n", k + 1);
     }
     deck += ".subckt s190 p\nr1 p 0 1k\n.ends\n.op\n.end\n";
-    let thread = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
+    let thread = std::thread::Builder::new().stack_size(256 * 1024).spawn(move || {
         let design = Design::parse(&deck, std::path::Path::new("deep.cir"), &Default::default()).unwrap();
         design.run().unwrap().plots[0].signal("in").unwrap().to_vec()
     });

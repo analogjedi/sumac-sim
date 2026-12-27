@@ -1,0 +1,9 @@
+Output curves at five base voltages
+.include cards.inc
+vb b 0 0.8
+vc c 0 0
+q1 c b 0 0 fast
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save i(vc) i(vb)
+.dc vc 0 5 50m vb 0.7 0.9 50m
+.end

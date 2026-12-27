@@ -512,3 +512,142 @@ fn an_amplifier_begins_with_the_charges_it_is_given() {
         }
     }
 }
+
+/// Compare a run with the exact solution of a linear network: `first` just after time 0 within 1e-6 of `size`, the
+/// largest voltage of all, and `later` within 1 %. No row may show a voltage larger than that.
+fn judge(what: &str, deck: &str, size: f64, first: &[(&str, f64)], later: &[(&str, [f64; 4])]) -> Run {
+    let r = run(deck);
+    for (name, right) in first {
+        let v = r.plots[0].signal(name).unwrap()[0];
+        assert!((v - right).abs() < 1e-6 * size, "{what}: {name} begins at {v} V, not at {right} V");
+    }
+    for (name, right) in later {
+        for (t, right) in [1e-12, 1e-11, 1e-10, 1e-9].into_iter().zip(right) {
+            let v = at(&r, name, t);
+            assert!((v - right).abs() < 0.01 * size, "{what}: {name} is {v} V at {t} s, not {right} V");
+        }
+        let far = r.plots[0].signal(name).unwrap().iter().fold(0.0f64, |far, v| far.max(v.abs()));
+        assert!(far < 1.001 * size, "{what}: {name} goes to {far} V");
+    }
+    r
+}
+
+/// A controlled source across capacitors asks for charge that can get there through a resistor only. It does
+/// so in no time, and no crossing is short enough to hold what was there before. The search for one ended at 1e-20 s,
+/// where 1.3 nC through 6.5 ohm take 1e12 V. That was the row at time 0 and then the size of
+/// the node, so that no step after it was too long: the right values are from an exact solution.
+#[test]
+fn a_charge_that_the_sources_force_moves_before_the_first_point() {
+    let deck = include_str!("start/one-mode.cir");
+    let r = judge("one mode", deck, 920.2, &[("v(1)", -920.190364), ("v(3)", -919.709595), ("v(4)", -919.190364)], &[]);
+    let told = r.warnings.iter().any(|w| w.contains("v(4) moves by") && w.contains("its charge is not held"));
+    assert!(told && r.stats.analyses[0].work.unheld == 1, "{:?}", r.warnings);
+    // Everything here moves with one time constant.
+    let (begin, end) = (-919.190364, -462.031462);
+    let tau = 1e-11 / f64::ln((begin - end) / (-703.408965 - end));
+    for (t, v) in r.plots[0].signal("time").unwrap().iter().zip(r.plots[0].signal("v(4)").unwrap()) {
+        let right = end + (begin - end) * (-t / tau).exp();
+        assert!((v - right).abs() < 2e-3 * 920.2, "{v} V at {t} s, not {right} V");
+    }
+    judge(
+        "network 74",
+        include_str!("start/net-74.cir"),
+        131.446,
+        &[("v(1)", 124.936485), ("v(2)", 131.446194), ("v(3)", 129.429772), ("v(4)", 125.977991)],
+        &[("v(2)", [122.381349, 62.7877349, -11.4750711, -15.6935853]), ("v(3)", [120.149979, 59.1648259, -16.1712494, -16.3743893])],
+    );
+    judge(
+        "network 97",
+        include_str!("start/net-97.cir"),
+        28.7583,
+        &[("v(2)", -8.18996343), ("v(3)", -12.8588861), ("v(4)", -10.1045661), ("v(5)", -14.2689029)],
+        &[("v(4)", [-8.78659593, -5.78333118, -4.70955752, -0.751732183]), ("v(5)", [-12.0603771, -7.16755927, -7.04990898, -7.43370638])],
+    );
+}
+
+/// It takes no more than a last digit. Where what is given misses what the source asks for by a tenth of a microvolt, the row at
+/// time 0 said 360 kV, as every round of the start added one more pulse of current.
+#[test]
+fn a_start_that_all_but_agrees_with_the_sources_is_the_same_start() {
+    let deck = include_str!("start/one-mode.cir");
+    for off in [0.0, 1e-9, 3e-9, 1e-7, 1e-6] {
+        let given = format!(".ic v(1)={:?} v(3)=-1.5 v(4)=-1\n.options", -2.0 - off);
+        let (v1, v3, v4) = (-901.086268, -900.586268, -900.086268);
+        let r = run(&deck.replace(".options", &given));
+        for (name, right) in [("v(1)", v1), ("v(3)", v3), ("v(4)", v4)] {
+            let v = r.plots[0].signal(name).unwrap()[0];
+            assert!((v - right).abs() < 1e-4 * 901.1, "{off} V: {name} begins at {v} V, not at {right} V");
+        }
+        let told = r.warnings.iter().any(|w| w.contains("moves by"));
+        // At 3e-9 V something moves by 1.4 tolerances.
+        assert_eq!(told, off > 5e-9, "{off} V, and what is within two tolerances is not told: {:?}", r.warnings);
+    }
+    // Beside it a charge that needs the shortest crossing of all, where the pulses are highest.
+    let leak = deck.replace(".options", "cl l 0 1f\nrl l 0 1m\n.ic v(l)=3\n.options");
+    let v = run(&leak).plots[0].signal("v(4)").unwrap()[0];
+    assert!((v / -919.190364 - 1.0).abs() < 2e-3, "beside a leak v(4) begins at {v} V");
+}
+
+/// A shorter crossing leaves less of what flows, and more of what rounding makes of voltages that rise as it gets
+/// shorter. Where the rounds of the start did not end, the search went on to the shortest crossing, and the
+/// row at time 0 was that rounding. In the half bridge nothing even jumps: a8 began at 38.37 V.
+#[test]
+fn a_start_is_not_shorter_than_it_has_to_be() {
+    judge(
+        "network 33",
+        include_str!("start/net-33.cir"),
+        22.8209,
+        &[("v(2)", -5.72929559), ("v(3)", -7.23556511), ("v(4)", -6.78108047), ("v(5)", -11.3189565)],
+        &[("v(3)", [-7.28404812, -7.70521254, -10.8105808, -18.5607037]), ("v(5)", [-11.2567087, -10.7272075, -7.57021217, -5.51237241])],
+    );
+    judge(
+        "network 43",
+        include_str!("start/net-43.cir"),
+        18.8147,
+        &[("v(1)", 8.43244176), ("v(2)", 5.64881396), ("v(3)", 3.55012742), ("v(4)", 5.64981105)],
+        &[("v(2)", [5.64760142, 5.6367054, 5.52939694, 4.60567208]), ("v(3)", [3.54990228, 3.54787918, 3.52795489, 3.35644406])],
+    );
+    judge(
+        "network 19",
+        include_str!("start/net-19.cir"),
+        10.2607,
+        &[("v(1)", -10.1378875), ("v(2)", -3.06252679), ("v(3)", -10.2606706), ("v(4)", -7.12314509)],
+        &[("v(2)", [-2.88535632, -2.19050095, -2.74768908, -2.75111396]), ("v(3)", [-9.56098479, -5.54772293, -2.57564031, -2.57453951])],
+    );
+    let r = judge(
+        "half bridge",
+        include_str!("start/half-bridge-linear.cir"),
+        61.03,
+        &[("v(a8)", 39.8060129), ("v(b8)", 15.3627722), ("v(b5)", 15.3674011), ("v(sw)", 33.819479)],
+        &[("v(a8)", [39.6927985, 38.7460722, 33.82114, 29.2282523]), ("v(b8)", [15.2278262, 14.1236477, 9.2850693, 5.08775289])],
+    );
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+}
+
+/// A search that found nothing in the shortest crossing was not tried again in the longer ones, where it was needed:
+/// 'time step too small at t = 0 s'. With a coarser `abstol` the same half bridge has always run.
+#[test]
+fn half_bridges_with_package_inductances_start() {
+    for (what, deck) in [
+        ("diodes", include_str!("start/half-bridge-diodes.cir")),
+        ("load", include_str!("start/half-bridge-load.cir")),
+        ("mosfets", include_str!("start/half-bridge-mosfets.cir")),
+    ] {
+        let (r, fine) = (run(deck), run(&deck.replace(".options reltol=1e-3", ".options reltol=1e-5").replace(".options", ".options abstol=1e-10")));
+        assert!(*r.plots[0].signal("time").unwrap().last().unwrap() > 0.999e-7, "{what} does not end");
+        for name in ["v(sw)", "v(gh)", "v(out)", "i(l1)"] {
+            for t in [0.0, 1e-9, 1e-8, 5e-8, 1e-7] {
+                let (v, right) = (at(&r, name, t), at(&fine, name, t));
+                assert!((v - right).abs() < 0.2, "{what}: {name} is {v} at {t} s, not {right}");
+            }
+        }
+    }
+}
+
+/// The rounding beside milliohms, which passes by now, ends most of these stops as well. With a tight tolerance
+/// some are left that only the second search ends: 4 of 58 random half bridges at 1e-6.
+#[test]
+fn a_half_bridge_starts_with_a_tight_tolerance() {
+    let r = run(include_str!("start/half-bridge-tight.cir"));
+    assert!(*r.plots[0].signal("time").unwrap().last().unwrap() > 0.999e-7, "it does not end");
+}

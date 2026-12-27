@@ -68,6 +68,48 @@ pub trait Lane:
     fn powf(self, y: Self) -> Self {
         (self.ln() * y).exp()
     }
+    /// `ln(1 + self)`, with all digits also where `self` is small. Not below -1/2.
+    #[inline(always)]
+    fn ln_1p(self) -> Self {
+        // What the sum loses of `self` it loses in both numbers of the quotient, and the logarithm
+        // is a straight line over so short a way.
+        let sum = self + 1.0;
+        let kept = sum - 1.0;
+        let nothing = kept.is_ge(Self::splat(0.0)).and(kept.is_le(Self::splat(0.0)));
+        Self::select(nothing, self, sum.ln() * (self / Self::select(nothing, Self::splat(1.0), kept)))
+    }
+    /// The angle whose tangent this is, good to some units in the last place.
+    #[inline(always)]
+    fn atan(self) -> Self {
+        let k = Self::splat;
+        let x = self.abs();
+        // The angle from the nearest of five known ones: `tan(a - b) = (x - c) / (1 + c x)` with
+        // `c = tan(b)`. For `b` a right angle, that is `-1 / x`. It stays within 1/4.
+        let (first, second, third, last) = (x.is_lt(k(0.25)), x.is_lt(k(0.75)), x.is_lt(k(1.5)), x.is_lt(k(4.0)));
+        let pick = |v: [f64; 5]| {
+            let far = Self::select(last, k(v[3]), k(v[4]));
+            Self::select(first, k(v[0]), Self::select(second, k(v[1]), Self::select(third, k(v[2]), far)))
+        };
+        let c = pick([0.0, 0.5, 1.0, 2.0, 0.0]);
+        let above = Self::select(last, x - c, k(-1.0));
+        let below = Self::select(last, c * x + 1.0, x);
+        let t = above / below;
+        // The angles, atan(1/2), pi/4, atan(2) and pi/2, and what is missing in each to the next digits.
+        let whole = pick([0.0, 0.4636476090008061, 0.7853981633974483, 1.1071487177940904, 1.5707963267948966]);
+        let rest =
+            pick([0.0, 2.2698777452961687e-17, 3.061616997868383e-17, 9.40447137356638e-17, 6.123233995736766e-17]);
+        // Taylor's series. With t^2 <= 1/16 the first term left out is below 1e-17 of the sum.
+        let z = t * t;
+        let z2 = z * z;
+        let z4 = z2 * z2;
+        let pair = |a: f64, b: f64| z.mul_add(k(b), k(a));
+        let a = z2.mul_add(pair(-1.0 / 7.0, 1.0 / 9.0), pair(-1.0 / 3.0, 1.0 / 5.0));
+        let b = z2.mul_add(pair(-1.0 / 15.0, 1.0 / 17.0), pair(-1.0 / 11.0, 1.0 / 13.0));
+        let c = z2.mul_add(pair(-1.0 / 23.0, 1.0 / 25.0), pair(-1.0 / 19.0, 1.0 / 21.0));
+        let series = z4.mul_add(z4.mul_add(c, b), a);
+        let angle = whole + (t + ((t * z).mul_add(series, rest)));
+        Self::select(self.is_lt(k(0.0)), -angle, angle)
+    }
     #[inline(always)]
     fn min(self, o: Self) -> Self {
         Self::select(self.is_lt(o), self, o)

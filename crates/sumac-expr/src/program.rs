@@ -36,6 +36,8 @@ struct Inner {
     ops: Vec<Op<u32>>,
     /// The operations whose value jumps somewhere: see [`Program::n_states`].
     jumps: Vec<u32>,
+    /// The values by which some operation divides, but for constants other than 0.
+    divisors: Vec<u32>,
     tables: Vec<Table>,
     /// Which value is the result.
     root: u32,
@@ -113,7 +115,9 @@ impl Program {
         let ops: Vec<Op<u32>> = builder.ops.iter().map(|op| op.map(place)).collect();
         let root = place(root);
         let jumps = (0..).zip(&ops).filter(|(_, op)| op.jumps(&builder.tables)).map(|(k, _)| k).collect();
-        Program(Arc::new(Inner { expr, n_inputs, constants, ops, jumps, tables: builder.tables, root }))
+        let may_be_zero = |a: &u32| (*a as usize).checked_sub(n_inputs).and_then(|k| constants.get(k)).is_none_or(|&c| c == 0.0);
+        let divisors = ops.iter().filter_map(Op::divisor).filter(may_be_zero).collect();
+        Program(Arc::new(Inner { expr, n_inputs, constants, ops, jumps, divisors, tables: builder.tables, root }))
     }
 
     /// Number of operations whose value jumps as their arguments move: comparisons,
@@ -158,6 +162,30 @@ impl Program {
 
     pub fn expr(&self) -> &Expr<usize> {
         &self.0.expr
+    }
+
+    /// Whether the result is a sum of inputs with constant factors, and of a constant: then its
+    /// slopes are the same everywhere. A form that only comes to that is not seen.
+    pub fn is_linear(&self) -> bool {
+        fn is_fixed(e: &Expr<usize>) -> bool {
+            match e {
+                Expr::Num(_) => true,
+                Expr::Neg(a) => is_fixed(a),
+                Expr::Bin(_, a, b) => is_fixed(a) && is_fixed(b),
+                _ => false,
+            }
+        }
+        fn is_linear(e: &Expr<usize>) -> bool {
+            match e {
+                Expr::Num(_) | Expr::Var(_) => true,
+                Expr::Neg(a) => is_linear(a),
+                Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => is_linear(a) && is_linear(b),
+                Expr::Bin(BinOp::Mul, a, b) => is_fixed(a) && is_linear(b) || is_linear(a) && is_fixed(b),
+                Expr::Bin(BinOp::Div, a, b) => is_linear(a) && is_fixed(b),
+                _ => false,
+            }
+        }
+        is_linear(&self.0.expr)
     }
 
     /// Number of operations, a measure of the cost of one evaluation.
@@ -243,6 +271,28 @@ impl Program {
             let (values, needed) = scratch.split_at_mut(p.n_values());
             p.forward(inputs, values, None);
             p.fault(values, needed).map_or(Ok(values[p.root as usize]), Err)
+        })
+    }
+
+    /// Whether some operation divides by a value that may be 0.
+    pub fn can_divide_by_zero(&self) -> bool {
+        !self.0.divisors.is_empty()
+    }
+
+    /// Whether the result depends on a division by exactly 0, by `/` or `%`, whatever else is
+    /// wrong with it. A power of 0 is none: it has the value that HSPICE gives it.
+    pub fn divides_by_zero(&self, inputs: &[f64]) -> bool {
+        let p = &*self.0;
+        p.with_scratch(|scratch| {
+            let (values, needed) = scratch.split_at_mut(p.n_values());
+            p.forward(inputs, values, None);
+            let is_zero = |a: u32| values[a as usize] == 0.0;
+            // The first look is cheap, and nearly always the last.
+            p.divisors.iter().any(|&a| is_zero(a)) && {
+                let mut found = false;
+                p.each_needed(values, needed, |op| found |= op.divisor().is_some_and(is_zero));
+                found
+            }
         })
     }
 }
@@ -399,15 +449,9 @@ impl Inner {
     /// What is wrong with the first operation that is outside its domain, of
     /// those that the result depends on. `needed` is scratch space.
     fn fault(&self, v: &[f64], needed: &mut [f64]) -> Option<&'static str> {
-        let first_op = self.n_inputs + self.constants.len();
-        needed.fill(0.0);
-        needed[self.root as usize] = 1.0;
+        let at = |a: u32| v[a as usize];
         let mut first = None;
-        for (k, op) in self.ops.iter().enumerate().rev() {
-            if needed[first_op + k] == 0.0 {
-                continue;
-            }
-            let at = |a: u32| v[a as usize];
+        self.each_needed(v, needed, |op| {
             let fault = match *op {
                 Op::Square(a) => BinOp::Mul.exact(at(a), at(a)).err(),
                 Op::Bin(op, a, b) => op.exact(at(a), at(b)).err(),
@@ -416,6 +460,22 @@ impl Inner {
                 Op::Neg(_) | Op::Not(_) | Op::If(..) | Op::Table(..) => None,
             };
             first = fault.or(first);
+        });
+        first
+    }
+
+    /// Hands out the operations that the result depends on, the last one first. `needed` is
+    /// scratch space.
+    fn each_needed(&self, v: &[f64], needed: &mut [f64], mut each: impl FnMut(&Op<u32>)) {
+        let first_op = self.n_inputs + self.constants.len();
+        needed.fill(0.0);
+        needed[self.root as usize] = 1.0;
+        for (k, op) in self.ops.iter().enumerate().rev() {
+            if needed[first_op + k] == 0.0 {
+                continue;
+            }
+            each(op);
+            let at = |a: u32| v[a as usize];
             let mut need = |a: u32| needed[a as usize] = 1.0;
             match *op {
                 Op::If(c, a, b) => {
@@ -427,7 +487,6 @@ impl Inner {
                 _ => op.operands(need),
             }
         }
-        first
     }
 }
 
@@ -515,6 +574,13 @@ impl<A: Copy> Op<A> {
             Op::Unary(f, _) => matches!(f, Func::Sgn | Func::Floor | Func::Ceil | Func::Nint | Func::Int | Func::Step),
             Op::Table(t, _) => tables[t as usize].jumps(),
             _ => false,
+        }
+    }
+    /// What it divides by.
+    fn divisor(&self) -> Option<A> {
+        match *self {
+            Op::Bin(BinOp::Div | BinOp::Rem, _, b) => Some(b),
+            _ => None,
         }
     }
     fn map<B>(self, f: impl Fn(A) -> B) -> Op<B> {

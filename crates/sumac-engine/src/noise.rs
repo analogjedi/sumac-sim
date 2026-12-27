@@ -85,7 +85,7 @@ impl Generators {
             let one = Generator { origin: 0, from: n.from, to: n.to, white: n.white, flicker, exponent: n.exponent };
             g.push(n.device, ["thermal", "flicker"], one);
         }
-        let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: core.opt.gmin };
+        let cx = EvalCx { x, from: x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: core.opt.gmin };
         let mut found = Vec::new();
         for b in &sys.batches {
             let t = b.topology();

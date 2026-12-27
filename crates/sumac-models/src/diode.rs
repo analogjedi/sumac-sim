@@ -98,6 +98,7 @@ impl DeviceBuilder for Diode {
             inputs: vec![(inner, 1)],
             branches: vec![((inner, 1), vec![0])],
             resistors: vec![],
+            capacitors: vec![],
             polarity: 1.0,
         };
         if !without.is_empty() {
@@ -318,7 +319,7 @@ fn parameters(
 
 /// The reverse voltage at which breakdown must begin for the current to reach
 /// `ibv` at `bv`. `None` if there is no such voltage.
-fn breakdown_voltage(bv: f64, ibv: f64, is: f64, vt_breakdown: f64, vt: f64) -> Option<f64> {
+pub(crate) fn breakdown_voltage(bv: f64, ibv: f64, is: f64, vt_breakdown: f64, vt: f64) -> Option<f64> {
     if ibv < is * bv / vt {
         return Some(bv);
     }
@@ -449,7 +450,7 @@ impl Model<1, 1, 1> for Junction {
         vec![BranchNoise { flicker, ..junction::noise(0, junction, v, 0, p.four_kt, "id") }]
     }
 
-    fn internals<L: LaneWith<Dual<L, 1>>>(&self, _: &Params<L>, v: &[L; 1], [junction]: &[Flow<L, 1>; 1]) -> Vec<L> {
+    fn internals<L: LaneWith<Dual<L, 1>>>(&self, _: &Params<L>, v: &[L; 1], _: &[L; 1], [junction]: &[Flow<L, 1>; 1]) -> Vec<L> {
         vec![v[0], junction.i.v, junction.i.d[0], junction.q.d[0], junction.q.v]
     }
 }

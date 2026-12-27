@@ -1,0 +1,57 @@
+sumac-models is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). The terms of ngspice
+below apply as well, to the VBIC equations in it. The notices for the other
+parts that come from the work of others are in the files NOTICE, LICENSE-BSIM3
+and LICENSE-SKY130 of this crate.
+
+The equations in src/vbic.rs are a modification, a translation to Rust, of the
+VBIC model of ngspice 47 (https://ngspice.sourceforge.io), in the files
+src/spicelib/devices/vbic/vbicload.c, vbictemp.c, vbicsetup.c, vbicmpar.c and
+vbicask.c, and for the noise vbicnoise.c. The first four of them begin with this
+notice:
+
+    /**********
+    Copyright 1990 Regents of the University of California.  All rights reserved.
+    Author: 1985 Thomas L. Quarles
+    Model Author: 1995 Colin McAndrew Motorola
+    Spice3 Implementation: 2003 Dietmar Warning DAnalyse GmbH
+    **********/
+
+vbicask.c, from which the meaning of the outputs was taken, has the same notice
+with "Author: 1985 Mathew Lew and Thomas L. Quarles" as its second line, and
+vbicnoise.c has it with "Author: 1987 Gary W. Ng" there.
+
+What was changed: only the statements that compute values are translated, those
+for the slopes are not; laws of the temperature are written in a form that
+keeps its digits; three forms of the charge of a depletion layer became one.
+
+ngspice is distributed under this licence, which its file COPYING calls the
+"Modified BSD" licence:
+
+Copyright 1985 - 2018, Regents of the University of California and others
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+this list of conditions and the following disclaimer in the documentation
+and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.

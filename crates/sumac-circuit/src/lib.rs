@@ -13,10 +13,13 @@
 #![forbid(unsafe_code)]
 
 mod analysis;
+mod chance;
+pub mod constants;
 mod names;
 mod source;
 
-pub use analysis::{longest_step, Analysis, Integration, Options, Sweep, SweepList, SweepScale, SweepTarget};
+pub use analysis::{longest_step, Analysis, Integration, Options, Output, Sweep, SweepList, SweepScale, SweepTarget};
+pub use chance::{Distribution, Noise, Random, JUMP, MOST_VALUES};
 pub use names::{Name, Params};
 pub use source::{Source, Wave};
 
@@ -80,10 +83,12 @@ pub enum Kind {
     /// `[c, b, e, s]`: `area areab areac off icvbe icvce`; model kind `Npn`/`Pnp`.
     Bjt,
     /// `[d, g, s, b]`: `l w ad as pd ps nrd nrs nf sa sb sd delvto mulu0 off
-    /// icvds icvgs icvbs`; model kind `Nmos`/`Pmos`.
+    /// icvds icvgs icvbs`; model kind `Nmos`/`Pmos`. Or `[d, g, s]`: `off icvds icvgs`; model
+    /// kind `VdmosN`/`VdmosP`.
     Mosfet,
     /// `[p, n, cp, cn]`, or `[p, n]` with `controls = [voltage source]`:
-    /// `on` (1 if initially closed); model kind `Sw`/`Csw`.
+    /// `on` (1 if initially closed); model kind `Sw`/`Csw`. With model kind
+    /// `Vswitch`/`Iswitch` there is no `on`: such a switch has no state.
     Switch,
 }
 
@@ -170,6 +175,12 @@ pub enum ModelKind {
     Pmos,
     Sw,
     Csw,
+    /// The switches of PSpice, whose resistance goes smoothly from `roff` to `ron`.
+    Vswitch,
+    Iswitch,
+    /// ngspice's power MOSFET.
+    VdmosN,
+    VdmosP,
 }
 
 /// A model card with its parameters evaluated. Devices whose evaluated cards
@@ -230,6 +241,18 @@ pub struct Circuit {
     pub ics: Vec<(NodeId, f64)>,
     /// `.nodeset`: a starting guess only.
     pub nodesets: Vec<(NodeId, f64)>,
+    /// Nodes whose voltage is an integral over time. In a DC solution one that is part of a loop
+    /// is where nothing flows into it any more, if there is such a place. The others are at 0 V,
+    /// whatever flows into them there. A transient analysis starts from such a solution, in which
+    /// `ics` says where those are that do not rest.
+    pub integrals: Vec<NodeId>,
+    /// Those of `integrals` for which the netlist gives a start: 0 V in every DC solution.
+    pub given_integrals: Vec<NodeId>,
+    /// Those of `integrals` that the netlist names in an `.ic` card: they start there in a
+    /// transient analysis, and do not go to where a loop rests.
+    pub started_integrals: Vec<NodeId>,
+    /// Nodes whose voltage is a derivative over time: the current of a charge.
+    pub derivatives: Vec<NodeId>,
     pub analyses: Vec<Analysis>,
     pub saves: Vec<Save>,
     /// The cards `.meas`, `.print` and `.four`, in the order of the deck.
@@ -318,10 +341,15 @@ impl Circuit {
             }
         }
         self.ics.iter_mut().chain(&mut self.nodesets).for_each(|(n, _)| f(n));
+        self.integrals.iter_mut().chain(&mut self.given_integrals).for_each(&mut *f);
+        self.started_integrals.iter_mut().chain(&mut self.derivatives).for_each(&mut *f);
         for a in &mut self.analyses {
-            if let Analysis::Noise { output: (p, n), .. } = a {
-                f(p);
-                f(n);
+            match a {
+                Analysis::Noise { output: (p, n), .. }
+                | Analysis::Tf { output: Output::Voltage(p, n), .. }
+                | Analysis::Sens { output: Output::Voltage(p, n), .. } => [p, n].into_iter().for_each(&mut *f),
+                Analysis::Pz { input: (a, b), output: (p, n), .. } => [a, b, p, n].into_iter().for_each(&mut *f),
+                _ => {}
             }
         }
         for s in &mut self.saves {

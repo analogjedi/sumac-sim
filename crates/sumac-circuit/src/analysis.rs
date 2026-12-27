@@ -108,6 +108,15 @@ pub struct SweepList {
     pub values: Vec<f64>,
 }
 
+/// What a small-signal analysis looks at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Output {
+    /// The voltage between two nodes.
+    Voltage(NodeId, NodeId),
+    /// The current through an independent voltage source.
+    Current(DeviceId),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Analysis {
@@ -120,6 +129,15 @@ pub enum Analysis {
     /// Noise at the voltage `output.0 - output.1`, also referred to the
     /// independent source `input`.
     Noise { output: (NodeId, NodeId), input: DeviceId, scale: SweepScale, points: usize, start: f64, stop: f64 },
+    /// How `output` follows the DC value of the independent source `input` around the operating
+    /// point, and the resistances at both.
+    Tf { output: Output, input: DeviceId },
+    /// How `output` follows the value of every resistor and independent source at the operating
+    /// point, or, over the frequencies of `ac`, the value of capacitors and inductors as well.
+    Sens { output: Output, ac: Option<(SweepScale, usize, f64, f64)> },
+    /// The poles and the zeros, if they are asked for, of the way from the voltage between two nodes
+    /// (`volts`) or a current into the first of them to the voltage between two others.
+    Pz { input: (NodeId, NodeId), output: (NodeId, NodeId), volts: bool, poles: bool, zeros: bool },
     Tran {
         /// The step at which results are to be printed; 0 if none was given.
         step: f64,

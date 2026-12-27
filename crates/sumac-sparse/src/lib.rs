@@ -110,6 +110,19 @@ pub struct Pattern {
 }
 
 impl Pattern {
+    /// The unknowns in groups that can only be found together, each after those that it depends
+    /// on, and each unknown as `(row, column)` with an equation that can decide about it. An
+    /// unknown that is a group by itself has only one such equation. `None` if the matrix is
+    /// singular whatever its values are.
+    pub fn groups(&self) -> Option<Vec<Vec<(u32, u32)>>> {
+        let m = matching::diagonal_first(self, None);
+        m.is_complete().then(|| {
+            let b = blocks::split(self, &m.col_of);
+            let pair = |&c: &u32| (m.row_of[c as usize], c);
+            b.block_ptr.windows(2).rev().map(|w| b.cols[w[0] as usize..w[1] as usize].iter().map(pair).collect()).collect()
+        })
+    }
+
     /// Build from `(row, column)` positions in any order; repeats collapse to
     /// one entry. Returns the pattern and, for each input position, the index
     /// of its value.

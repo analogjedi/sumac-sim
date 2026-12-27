@@ -1,0 +1,7 @@
+A capacitor of 1 nF and more the higher its voltage, made of ddt() and charged by 1 mA
+.param c0=1n c1=0.8n
+i1 0 a 1m
+b1 a 0 i=ddt(v(a))*(c0+c1*tanh(v(a)))
+.ic v(a)=0
+.tran 10n 3u
+.end

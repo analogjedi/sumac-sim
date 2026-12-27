@@ -1,0 +1,13 @@
+Noise of a stage with two transistors side by side, m=2
+.include cards.inc
+vcc vcc 0 5
+vin i 0 dc 0 ac 1
+cin i b 1n
+r1 vcc b 500k
+r2 b 0 150k
+q1 c b e 0 quiet m=2
+rc vcc c 20k
+re e 0 10k
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.noise v(c) vin dec 5 10 1g
+.end

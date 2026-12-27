@@ -231,7 +231,7 @@ pub(crate) fn integral_of_square(corners: &[(f64, f64)]) -> f64 {
 pub(crate) fn place(x: f64, plot: &dyn Plotted) -> String {
     let unit = match plot.kind() {
         Kind::Tran => "s",
-        Kind::Ac | Kind::Noise | Kind::Spectrum => "Hz",
+        Kind::Ac | Kind::Noise | Kind::Sens | Kind::Spectrum => "Hz",
         _ => plot.scale().map_or("", |k| plot.unit(k)),
     };
     crate::format::engineering(x, unit)

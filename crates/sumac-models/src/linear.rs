@@ -9,7 +9,7 @@ use crate::card::constants::{CELSIUS, EPS0, EPS_OXIDE, K};
 use crate::card::{multiplier, temperature, Card, Cards, Names};
 use crate::{branch_current, error, only};
 use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
-use sumac_device::{BuildError, DeviceBuilder, LinearNoise, SourceStamp, Stamp, System, Unknown};
+use sumac_device::{Adjustable, BuildError, DeviceBuilder, LinearNoise, Quantity, SourceStamp, Stamp, System, Unknown};
 use sumac_num::real;
 
 /// Builds R, C, L, K, V, I, E, F, G and H elements.
@@ -37,6 +37,21 @@ impl DeviceBuilder for Linear {
         }
         crate::coupling::check(circuit, devs)
     }
+
+    fn adjustable(&self, circuit: &Circuit, dev: DeviceId) -> Result<Option<Adjustable>, BuildError> {
+        let d = &circuit.devices[dev as usize];
+        let mut cards = Cards::new(circuit, if d.kind == Kind::Resistor { &RESISTOR } else { &CAPACITOR });
+        match d.kind {
+            Kind::Resistor => {
+                let mut value = resistance(circuit, d, d.model.map(|_| cards.of(d)).transpose()?)?;
+                value.ac = d.params.get("ac");
+                Ok(Some(value))
+            }
+            Kind::Capacitor => capacitance(circuit, d, d.model.map(|_| cards.of(d)).transpose()?).map(Some),
+            Kind::Inductor => inductance(circuit, d).map(Some),
+            _ => Ok(None),
+        }
+    }
 }
 
 /// `bv_max` in both is only a limit for warnings and changes no result.
@@ -45,7 +60,7 @@ pub(crate) const RESISTOR: Names = Names {
     what: "resistor",
     known: &[
         "r", "rsh", "narrow", "short", "defw", "l", "tc1", "tc2", "tce", "tnom", "kf", "af", "ef", "lf", "wf", "noisy",
-        "bv_max",
+        "bv_max", "t_abs",
     ],
     aliases: &[
         ("res", "r"),
@@ -81,13 +96,34 @@ fn nodes<const N: usize>(d: &Device) -> Result<[Unknown; N], BuildError> {
     <[Unknown; N]>::try_from(&d.nodes[..]).map_err(wrong)
 }
 
-/// Factor by which a value changes with temperature. Coefficients given on the
-/// device replace those of its model.
-fn temperature_factor(c: &Circuit, d: &Device, card: Option<&Card>) -> Result<f64, BuildError> {
+/// Temperature of a resistor in kelvin. PSpice's `t_abs` on the model card takes the place of
+/// the circuit's temperature. It may be absolute zero: `t_abs=-273.15` is how libraries write a
+/// resistor without noise.
+fn resistor_temperature(c: &Circuit, d: &Device, card: Option<&Card>) -> Result<f64, BuildError> {
+    let Some((card, t_abs)) = card.and_then(|k| Some((k, k.get("t_abs")?))) else { return temperature(c, d) };
+    if t_abs + CELSIUS < 0.0 {
+        let name = &card.name;
+        return Err(error(d, format!("model '{name}': 't_abs' is {t_abs}, below -273.15 degrees Celsius")));
+    }
+    if d.params.get("temp").is_some() {
+        return temperature(c, d);
+    }
+    let celsius = t_abs + d.params.get_or("dtemp", 0.0);
+    let t = celsius + CELSIUS;
+    if t >= 0.0 && t.is_finite() {
+        Ok(t)
+    } else {
+        Err(error(d, format!("the temperature is {celsius} Celsius")))
+    }
+}
+
+/// Factor by which a value changes with temperature, given in kelvin. Coefficients given on
+/// the device replace those of its model.
+fn temperature_factor(c: &Circuit, d: &Device, card: Option<&Card>, t: f64) -> f64 {
     let model = |name: &str| card.and_then(|k| k.get(name));
-    let dt = temperature(c, d)? - (model("tnom").unwrap_or(c.options.tnom) + CELSIUS);
+    let dt = t - (model("tnom").unwrap_or(c.options.tnom) + CELSIUS);
     let coefficient = |name: &str| d.params.get(name).or_else(|| model(name)).unwrap_or(0.0);
-    Ok(1.0 + dt * (coefficient("tc1") + dt * coefficient("tc2")))
+    1.0 + dt * (coefficient("tc1") + dt * coefficient("tc2"))
 }
 
 /// `F[p] += g * (x[a] - x[b])`, `F[n] -=` the same, and likewise for charge.
@@ -155,7 +191,7 @@ pub(crate) fn resistor_noise(
     let (length, width, drawn) = resistor_size(d, card);
     let area = if drawn { real::pow(length, power("lf")) * real::pow(width, power("wf")) } else { 1.0 };
     Ok(Some(ResistorNoise {
-        four_kt: 4.0 * K * temperature(c, d)?,
+        four_kt: 4.0 * K * resistor_temperature(c, d, card)?,
         // Of `m` resistors, each with its share of the current. Without a coefficient the
         // size does not count, and it may be 0.
         flicker: if kf == 0.0 { 0.0 } else { kf * real::pow(m, 1.0 - af) / area },
@@ -172,15 +208,8 @@ const STIFF: f64 = 1e3;
 /// difference of two large ones.
 const LOPSIDED: f64 = 1e3;
 
-fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> Result<(), BuildError> {
-    let d = &c.devices[id as usize];
-    only(d, &["r", "tc1", "tc2", "tce", "l", "w", "ac", "noisy", "m", "temp", "dtemp"])?;
-    let [p, n] = nodes(d)?;
-    let m = multiplier(d)?;
-    if m == 0.0 {
-        return Ok(());
-    }
-
+/// The value of a resistor, `ac=` left out.
+fn resistance(c: &Circuit, d: &Device, card: Option<&Card>) -> Result<Adjustable, BuildError> {
     let model = |name: &str| card.and_then(|k| k.get(name));
     let (length, width, _) = resistor_size(d, card);
     let nominal = match (d.params.get("r"), card) {
@@ -199,11 +228,24 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
     };
     let factor = match d.params.get("tce").or(model("tce")) {
         Some(tce) => {
-            let dt = temperature(c, d)? - (model("tnom").unwrap_or(c.options.tnom) + CELSIUS);
+            let dt = resistor_temperature(c, d, card)? - (model("tnom").unwrap_or(c.options.tnom) + CELSIUS);
             real::pow(1.01, tce * dt)
         }
-        None => temperature_factor(c, d, card)?,
+        None => temperature_factor(c, d, card, resistor_temperature(c, d, card)?),
     };
+    Ok(Adjustable { what: Quantity::Resistance, value: nominal, factor, copies: multiplier(d)?, ac: None })
+}
+
+fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> Result<(), BuildError> {
+    let d = &c.devices[id as usize];
+    only(d, &["r", "tc1", "tc2", "tce", "l", "w", "ac", "noisy", "m", "temp", "dtemp"])?;
+    let [p, n] = nodes(d)?;
+    let m = multiplier(d)?;
+    if m == 0.0 {
+        return Ok(());
+    }
+
+    let Adjustable { value: nominal, factor, .. } = resistance(c, d, card)?;
     let actual = |r: f64| {
         let r = r * factor / m;
         if !r.is_finite() {
@@ -249,6 +291,7 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
             // the circuit around it, and the first one may only set the operating point, as
             // where `ac=1e9` opens a loop. Of a value below 0 nothing is known.
             white: if r_ac > 0.0 { noise.four_kt / r_ac } else { 0.0 },
+            cold: noise.four_kt == 0.0,
             flicker: noise.flicker,
             current_exponent: noise.current_exponent,
             exponent: noise.exponent,
@@ -262,15 +305,7 @@ fn capacitor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> 
     let d = &c.devices[id as usize];
     only(d, &["c", "tc1", "tc2", "l", "w", "m", "ic", "temp", "dtemp"])?;
     let [p, n] = nodes(d)?;
-    let nominal = match (d.params.get("c"), card) {
-        (Some(value), _) => value,
-        (None, None) => need(d, "c")?,
-        (None, Some(k)) => match k.get("cap") {
-            Some(value) => value,
-            None => from_geometry(d, k)?,
-        },
-    };
-    let value = multiplier(d)? * nominal * temperature_factor(c, d, card)?;
+    let value = capacitance(c, d, card)?.actual();
     if !value.is_finite() {
         return Err(error(d, format!("the capacitance is {value}")));
     }
@@ -279,6 +314,19 @@ fn capacitor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> 
         s.capacitor_ics.push((p, n, v, value));
     }
     Ok(())
+}
+
+fn capacitance(c: &Circuit, d: &Device, card: Option<&Card>) -> Result<Adjustable, BuildError> {
+    let value = match (d.params.get("c"), card) {
+        (Some(value), _) => value,
+        (None, None) => need(d, "c")?,
+        (None, Some(k)) => match k.get("cap") {
+            Some(value) => value,
+            None => from_geometry(d, k)?,
+        },
+    };
+    let factor = temperature_factor(c, d, card, temperature(c, d)?);
+    Ok(Adjustable { what: Quantity::Capacitance, value, factor, copies: multiplier(d)?, ac: None })
 }
 
 /// Capacitance from area and perimeter.
@@ -323,7 +371,7 @@ fn other(c: &Circuit, id: DeviceId, s: &mut System) -> Result<(), BuildError> {
         Kind::Inductor => {
             only(d, &["l", "tc1", "tc2", "m", "ic", "temp", "dtemp"])?;
             let [p, n] = nodes(d)?;
-            let l = inductance(c, d)?;
+            let l = inductance(c, d)?.actual();
             let i = branch(c, id, s, p, n);
             s.stamp(i, i, 0.0, -l);
             if let Some(v) = d.params.get("ic") {
@@ -340,7 +388,7 @@ fn other(c: &Circuit, id: DeviceId, s: &mut System) -> Result<(), BuildError> {
                 if ind.kind != Kind::Inductor {
                     return Err(error(d, format!("'{}' is not an inductor", ind.name)));
                 }
-                inductance(c, ind)
+                Ok(inductance(c, ind)?.actual())
             };
             if k.is_nan() || k.abs() > 1.0 {
                 return Err(error(d, format!("coupling {k} is outside -1 to 1")));
@@ -394,10 +442,12 @@ fn other(c: &Circuit, id: DeviceId, s: &mut System) -> Result<(), BuildError> {
     Ok(())
 }
 
-fn inductance(c: &Circuit, d: &Device) -> Result<f64, BuildError> {
-    let l = need(d, "l")? * temperature_factor(c, d, None)? / multiplier(d)?;
+fn inductance(c: &Circuit, d: &Device) -> Result<Adjustable, BuildError> {
+    let (value, factor) = (need(d, "l")?, temperature_factor(c, d, None, temperature(c, d)?));
+    let all = Adjustable { what: Quantity::Inductance, value, factor, copies: multiplier(d)?, ac: None };
+    let l = all.actual();
     if l.is_finite() {
-        Ok(l)
+        Ok(all)
     } else {
         Err(error(d, format!("the inductance is {l}")))
     }

@@ -8,6 +8,7 @@
 import argparse
 import cmath
 import contextlib
+import importlib
 import io
 import math
 import os
@@ -145,11 +146,11 @@ def answers(kit, group, part, sim, wrong=None):
                 [1.0, 1e9], [wrong(name, 1, i, value) if wrong else value for i in (0, 1)]]))
         return out
     if part == "charge":
-        times = [K.PERIOD * i / 400 for i in range(401)]
+        times = [setup.period * i / 400 for i in range(401)]
 
         def wave(t, time):
             offset, size, phase = t < len(setup.drive) and setup.drive[t] or (0, 0, 0)
-            return offset + size * math.sin(2 * math.pi * time / K.PERIOD + math.radians(phase))
+            return offset + size * math.sin(2 * math.pi * time / setup.period + math.radians(phase))
 
         points = [lambda _, time=time: (lambda k: wave(k, time), 0) for time in times]
         return [plot(0, "tran", times, points, [m for m in every if m[1] in m[3].probes()])]
@@ -192,7 +193,7 @@ class MadeUp(unittest.TestCase):
         number = [d.name for d in self.kit.devices()].index(name)
         group = [(number, self.kit.devices()[number])]
 
-        def run(kit, sim, program, group, corner, temp, part, args):
+        def run(kit, sim, program, group, corner, temp, part, args, *more):
             if sim == "ngspice":
                 return reference if isinstance(reference, str) else answers(kit, group, part, sim)
             return wrong if isinstance(wrong, str) else answers(kit, group, part, sim, wrong)
@@ -331,7 +332,7 @@ class Comparison(MadeUp):
             self.assertRegex(self.judged("nplus_u", None, ["noise"]), "no noise in either program")
 
     def test_what_is_not_a_number(self):
-        for part in K.PARTS:
+        for part in K.PARTS[:-1]:       # a resistor does not heat itself
             wrong = self.off(part, math.nan, "", None, 0)
             self.assertRegex(self.judged("nplus_u", wrong, [part]), "differs by nan", part)
 
@@ -424,6 +425,24 @@ class Descriptions(MadeUp):
         with self.assertRaisesRegex(LookupError, "no description"):
             K.find("describe", None)
 
+    def test_the_cards_of_our_own(self):
+        """They lie beside the program.  No junction gets a voltage at which ngspice leaves the exponential law."""
+        kit = K.find("classic", None)
+        cards = [l.split()[1] for l in kit.path.read_text().splitlines() if l.startswith(".model")]
+        self.assertEqual([d.name for d in kit.devices()], cards)
+        for sign, setup in ((1, kit.setups["n"]), (-1, kit.setups["p"])):
+            at = [list(rails) for rails in setup.biases + setup.rest] + [rails for rails, _, _ in setup.noise]
+            for sweep in setup.sweeps:
+                steps = [[(rail, a + k * step) for k in range(round((b - a) / step) + 1)]
+                         for rail, a, b, step in (sweep[:4], sweep[4:])]
+                at += [[dict((x, y)).get(t, v) for t, v in enumerate(setup.rails)] for x in steps[0] for y in steps[1]]
+            for device in kit.devices()[:2]:
+                at += [rails for temp in kit.temps for _, rails in kit.points(device, temp) if device.setup == "np"[sign < 0]]
+            self.assertGreater(len(at), 150)
+            for drain, _, source, body in at:
+                for volts in (sign * (body - drain), sign * (body - source)):
+                    self.assertTrue(volts <= -0.4999 or volts >= -0.0501, (drain, source, body))
+
     def test_sections(self):
         kit = self.kit
         by_name = {d.name: d for d in kit.devices()}
@@ -443,6 +462,111 @@ with open("../../calls", "a") as calls:
 write = lambda name, kind, *numbers: rawfile.write(name, kind, ["sweep", "i(v)"], [array("d", numbers)] * 2)
 {body}
 """
+
+
+class Bipolars(unittest.TestCase):
+    """The two descriptions of VBIC transistors.  Neither needs a file here."""
+
+    def setUp(self):
+        self.ihp, self.own = (importlib.import_module(name).Description(Path("nowhere")) for name in ("ihp_hbt", "vbic"))
+
+    def test_who_takes_part_where(self):
+        names = lambda temp: {d.name for d in self.ihp.devices() if self.ihp.tested(d, "hbt_typ", temp)}
+        self.assertEqual(names(27.0) - names(125.0), {f"npn13G2{x}{end}, warm" for x in ("", "l", "v") for end in ("", "_5t")})
+        self.assertEqual(len(names(125.0)), 9)
+        parts = lambda device: [p for p in K.PARTS if K.takes(self.ihp, device, p)]
+        for device in self.ihp.devices():
+            self.assertEqual(parts(device), ["heat"] if device.name.endswith("heat") else ["currents", "slopes", "charge"])
+            hot = {"selft=1" in line for line in device.lines}
+            self.assertEqual(hot, {not device.name.endswith(("2", "2l", "2v", "_5t"))}, device.name)
+
+    def test_one_that_heats_itself_shares_no_run(self):
+        """In ngspice it would lend its rise to the cold one after it."""
+        for group in K.chunks(self.ihp, list(enumerate(self.ihp.devices())), 90):
+            self.assertEqual(len({"selft=1" in line for _, d in group for line in d.lines}), 1)
+
+    def test_a_cold_one_as_warm(self):
+        self.assertEqual(self.ihp.as_warm("x{n} q_5t selft=1 Nx=2 dtemp=20", 3.25), "x{n} q_5t selft=0 Nx=2 dtemp=23.25")
+        self.assertEqual(self.ihp.as_warm("x{n} q_5t selft=1 Nx=2", 3.25), "x{n} q_5t selft=0 Nx=2 dtemp=3.25")
+
+    def test_heat(self):
+        """One terminal of one bias point of one copy is off."""
+        device = next(d for d in self.ihp.devices() if d.name == "npn13G2_5t, heat")
+        decks = []
+
+        def answer(kit, sim, program, group, corner, temp, part, args, *more):
+            self.assertEqual(sim, "sumac")
+            text, runs = K.deck(kit, group, corner, temp, part, sim, *more)
+            decks.append(text)
+            saved = re.findall(r"i\((\S+)\)|v\((\S+)\)", " ".join(l for l in text.splitlines() if l.startswith(".save")))
+            columns = {f"i({v})" if v else t: [1e-3 if v else 7.5] for v, t in saved}
+            if more:
+                columns["i(v0_1_2b1)"] = [1e-3 * (1 + off)]
+            return [rawfile.Plot("op", ["axis", *columns], [[0.0], *columns.values()])]
+        for off, seen in ((0.0, ""), (3e-7, ""), (-1e-5, r"^heat differs by 1.0e-05: terminal e, selft=1 Nx=4, bias 1, 7.5 K")):
+            with mock.patch.object(K, "run", answer), contextlib.redirect_stderr(io.StringIO()):
+                row, = K.check_group(self.ihp, [(0, device)], "hbt_typ", 27.0, "heat", argparse.Namespace(sumac=""))
+            self.assertRegex(K.verdict(self.ihp, row), seen or "^$")
+        hot, cold = decks[:2]
+        # The fifth node of the hot one hangs on nothing.
+        self.assertEqual(len(re.findall(r"\bt0_1b2\b", hot)), 2)
+        self.assertRegex(hot, r"(?m)^x0_1b2 n0_1_0b2 n0_1_1b2 n0_1_2b2 n0_1_3b2 t0_1b2 npn13G2_5t selft=1 Nx=4$")
+        self.assertRegex(cold, r"(?m)^x0_1b2 .* t0_1b2 npn13G2_5t selft=0 Nx=4 dtemp=7.5$")
+        self.assertRegex(cold, r"(?m)^vt0_1b2 t0_1b2 0 0$")
+
+    def test_limits_of_their_own(self):
+        limits = [(self.own, "dc", "DC", 1e-6), (self.own, "charge", "charge", 1e-3), (self.ihp, "dc", "DC", 1e-5),
+                  (self.ihp, "charge", "charge", 1e-4), (self.ihp, "slopes", "slopes", 4e-5)]
+        for kit, part, word, limit in limits:
+            for factor in (0.5, 2):
+                row = K.Row(kit.devices()[0], "", 27.0, **{part: K.Worst(limit * factor, "here")})
+                self.assertEqual(K.verdict(kit, row).startswith(word), factor > 1, (kit.title, part))
+
+    def test_small_signals_that_ngspice_has_wrong(self):
+        """They are not compared, and the table does not say that they are equal."""
+        for device in self.ihp.devices():
+            wrong = self.ihp.beyond_reference(device, 0, "ac", 0)
+            self.assertEqual(wrong, device.name.endswith("warm"))
+            self.assertFalse(self.ihp.beyond_reference(device, 0, "slopes", 0))
+        warm = next(d for d in self.ihp.devices() if d.name.endswith("warm"))
+        with mock.patch.object(K, "run", lambda *a, **k: []), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.object(K, "currents", lambda *a: (K.Worst(1e-9), K.Worst(), 1e-3)):
+            row, = K.check_group(self.ihp, [(0, warm)], "hbt_typ", 27.0, "currents", argparse.Namespace(ngspice="", sumac=""))
+        self.assertIsNone(row.ac)
+
+    def test_our_own_cards(self):
+        """Every card is in the file and is asked for, at two temperatures and in two sizes."""
+        cards = set(re.findall(r"(?m)^\.subckt (\w+)", importlib.import_module("vbic").LIBRARY.read_text()))
+        devices = self.own.devices()
+        self.assertEqual({d.lines[0].split()[1] for d in devices}, cards)
+        self.assertEqual(len(cards), 6)
+        for card in cards:
+            lines = next(d.lines for d in devices if d.name == card)
+            self.assertTrue(any("size=4 m=3" in l for l in lines) and any("dtemp=25" in l for l in lines))
+
+    def test_the_rounding_of_a_small_resistance(self):
+        """ngspice on an x86-64 processor was 1.2e-13 A off next to 0.1 ohm at 5 V.  That excuses nothing where every
+        resistance is larger, nor a part in 100,000 of a large current."""
+        own = importlib.import_module("vbic")
+        kit = own.Description(own.LIBRARY)
+        devices = {d.name: d for d in kit.devices()}
+        self.assertEqual([round(kit.conductance(devices[name], copy), 3) for name, copy in (
+            ("plain", 0), ("plain", 1), ("qs", 1), ("full", 0), ("full", 1), ("sub", 1), ("bd", 2))],
+            [10, 40, 40, 0.667, 2.667, 0.4, 10])
+
+        def off(name, size, change):
+            """The verdict on currents of some `size` amperes of which one is changed: the collector with size=4 m=3."""
+            group = [(0, devices[name])]
+            number = lambda name, k, i, v: v * size / 1e-5
+            wrong = lambda name, k, i, v: change(number(name, k, i, v)) if (name, k, i) == ("v0_1_0", 3, 10) else number(name, k, i, v)
+            dc = K.currents(kit, *group[0], *(answers(kit, group, "currents", sim, how) for sim, how in (
+                ("ngspice", number), ("sumac", wrong))))[0]
+            return dc.value > K.DC_LIMIT
+        for name, seen in (("plain", False), ("qs", False), ("full", True), ("full_pnp", True), ("sub", True)):
+            self.assertEqual(off(name, 1e-9, lambda v: v + 1.2e-13), seen, name)
+        for name in ("plain", "qs", "full", "full_pnp", "sub", "bd"):
+            self.assertTrue(off(name, 1e-3, lambda v: v * (1 + 1e-5)), name)
+            self.assertFalse(off(name, 1e-3, lambda v: v), name)
 
 
 class Runs(MadeUp):
@@ -543,7 +667,7 @@ class Main(MadeUp):
             return K.main(), out.getvalue()
 
     def whole(self, wrong=None):
-        def run(kit, sim, program, group, corner, temp, part, args):
+        def run(kit, sim, program, group, corner, temp, part, args, *more):
             return answers(kit, group, part, sim, wrong if sim == "sumac" else None)
         table = self.folder / "gf180.md"
         with mock.patch.object(K, "run", run), mock.patch.object(type(self.kit), "table", str(table)):

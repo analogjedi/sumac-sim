@@ -109,9 +109,9 @@ Wherever a card names a signal it may name an expression. So may `.print`, `.fou
 - **Blanks.** Without quotes an expression ends at a blank: `max v(a)-v(b)`. With them write
   `par('v(a) - v(b)')`, `'v(a) - v(b)'` or `{v(a) - v(b)}`.
 - **Two languages.** Outside quotes the signs are those of ngspice's `let`. Inside quotes, braces and `par()` it is the
-  language of `.param`: `**`, `==`, `!=`, `&&` and `||` are read as well, and a bare name means a parameter before it
-  means a node. `%` is the remainder there; outside quotes it takes the whole parts of both sides first, so that
-  `5.7%2` is 1.
+  language of `.param`: `**`, `==`, `!=`, `&&`, `||` and `~` (which is `!`) are read as well, and a bare name means a
+  parameter before it means a node. `%` is the remainder there; outside quotes it takes the whole parts of both sides
+  first, so that `5.7%2` is 1.
 - **Choosing.** `x ? a : b` and `if(x,a,b)` choose for each row: `avg par('v(out)>0.9 ? 1 : 0')` is the part of the
   time that `v(out)` is above 0.9 V.
 - `pwr(x,y)` of a signal is |x|^y with the sign of x, as in a B source. Of parameters alone it is |x|^y, as in `.param`.
@@ -126,9 +126,10 @@ source of 0 V which is put in series with its first node, and a warning says so.
 
 ## `.print`, `.plot`, `.save`
 
-`.print tran v(a) 'v(a)*i(v1)'` prints a table, after `op`, `dc`, `ac`, `tran` or `noise`. In a `.tran` the rows lie on
-the first number of that card, taken from the straight lines between the computed ones; `.tran 5m` and `.tran 0 5m` have
-no such number, and there and in all other analyses the table has the computed rows. A complex item takes two columns.
+`.print tran v(a) 'v(a)*i(v1)'` prints a table, after `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens` or `pz`. In a `.tran` the
+rows lie on the first number of that card, taken from the straight lines between the computed ones; `.tran 5m` and
+`.tran 0 5m` have no such number, and there and in all other analyses the table has the computed rows. A complex item
+takes two columns. `.print pz all` prints all poles and zeros.
 
 `.plot` draws nothing. Its signals are recorded, and a warning says how to get them.
 

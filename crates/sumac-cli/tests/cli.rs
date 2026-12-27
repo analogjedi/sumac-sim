@@ -163,7 +163,7 @@ fn no_file_of_the_circuit_is_overwritten() {
 fn a_warning_is_shown_before_the_error_that_it_explains() {
     let deck = scratch("explained.cir");
     let decks = [
-        ("t\nv1 a 0 1\nr1 a 0 1k\n.sens v(a)\n.end\n", "'.sens'", "error: no analysis"),
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.disto dec 10 1 1g\n.end\n", "'.disto'", "error: no analysis"),
         (".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n", "the first line is the title", "unknown model 'dd'"),
     ];
     for (text, warning, error) in decks {
@@ -455,7 +455,9 @@ fn control_c_stops_a_sweep() {
     }
     let stopped = plots.iter().filter(|p| p.1).count();
     assert!(stopped <= 4 && said.matches("cancelled at t = ").count() == stopped, "{stopped}: {said}");
-    let left = format!("interrupted: {} of 10000 steps were not run\n", 10000 - plots.len());
+    // One that was stopped before its first point has begun, but there is nothing of it in the file.
+    let nothing_yet = said.matches(": tran: cancelled\n").count();
+    let left = format!("interrupted: {} of 10000 steps were not run\n", 10000 - plots.len() - nothing_yet);
     assert!(said.contains(&left), "{left}: {said}");
 }
 

@@ -1,0 +1,7 @@
+The derivative of a voltage as a voltage, alone and under a product
+.param c0=2 c1=1
+v1 1 0 sin(0 1 1k)
+b1 a 0 v=ddt(v(1))
+b2 b 0 v=ddt(v(1))*(c0+c1*tanh(v(1)))
+.tran 10u 5m
+.end

@@ -314,12 +314,10 @@ fn a_resistance_below_zero_makes_no_thermal_noise() {
 /// The levels that exist are named with the one that does not.
 #[test]
 fn mosfets_of_other_levels_are_refused() {
-    let known = "There are: level 8 or 49 with version 3.2 (BSIM3); level 14 or 54 with version 4.5 or 4.6 (BSIM4)";
+    let known = "There are: level 1, the default (SPICE level 1); level 2 (SPICE level 2); level 3 (SPICE level 3); level 8 or 49 with version 3.2 (BSIM3); level 14 or 54 with version 4.5 or 4.6 (BSIM4)";
     for (card, level) in [
-        ("level=1 vto=1", "level 1"),
-        ("vto=1", "level 1 (the default)"),
         ("version=4.5", "level 1 (the default) with version 4.5"),
-        ("level=3 theta=0.1", "level 3"),
+        ("level=6 uexp=0.1", "level 6"),
         ("level=8", "level 8"),
         ("level=49 version=3.3", "level 49 with version 3.3"),
         ("level=72 version=110", "level 72 with version 110"),

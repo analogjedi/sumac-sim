@@ -5,6 +5,7 @@
 //! Forward-mode automatic differentiation.
 
 use crate::lane::{Blend, F64s, Lane};
+use crate::tracked::Tracked;
 use core::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 /// A value together with its derivatives with respect to `N` chosen inputs.
@@ -209,3 +210,4 @@ macro_rules! lane_dual {
 }
 lane_dual!([] f64);
 lane_dual!([const W: usize,] F64s<W>);
+lane_dual!([L: Lane, const K: usize,] Tracked<L, K>);

@@ -1,0 +1,17 @@
+{
+ "netlist": "noise_white.cir",
+ "program": "ngspice",
+ "version": "ngspice-47",
+ "command": "ngspice -b -r noise_white.raw noise_white.cir, with 'set ngbehavior=psa' in .spiceinit",
+ "numbers": {
+  "mean": [
+   0.004012696052346616
+  ],
+  "rms": [
+   0.9978009448649703
+  ],
+  "beyond": [
+   0.04489
+  ]
+ }
+}

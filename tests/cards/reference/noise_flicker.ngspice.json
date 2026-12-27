@@ -1,0 +1,18 @@
+{
+ "netlist": "noise_flicker.cir",
+ "program": "ngspice",
+ "version": "ngspice-47",
+ "command": "ngspice -b -r noise_flicker.raw noise_flicker.cir, with 'set ngbehavior=psa' in .spiceinit",
+ "numbers": {
+  "slope": [
+   -0.4932859319960985,
+   -1.0068340424384068,
+   -1.4591824456256501
+  ],
+  "level": [
+   1.0115450499911391,
+   1.0497316917417325,
+   0.90311969281963
+  ]
+ }
+}

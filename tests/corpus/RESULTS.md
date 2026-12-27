@@ -264,8 +264,8 @@ function named are where the behavior came from on 2026-12-23.
    5 us is 0.46 nA and 0.38 nA in Sumac, 0.40 nA and 0.37 nA in ngspice.
    Where: the choice between the trapezoidal rule and the damped step in
    `Stepper::propose` (`crates/sumac-engine/src/tran.rs`, `pace.rings`).
-4. **Netlists that Sumac refuses**, each with a clear error. Closed except
-   for `mosfet_level1.cir`.
+4. **Netlists that Sumac refuses**, each with a clear error. Closed, the last
+   of them, `mosfet_level1.cir`, with the model of SPICE level 1.
    - `resistor_noise_zero.cir`: `noise=0` on a resistor. Stops `efx-top`.
      Where: `params` in `crates/sumac-netlist/src/elements.rs`. With
      ` noise=0` deleted by hand Sumac completes the run: the output frequency

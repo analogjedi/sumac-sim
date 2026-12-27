@@ -1,0 +1,10 @@
+Base and collector current at five temperatures
+.include cards.inc
+v1 s 0 1
+vc s c 0
+vb s b 0
+q1 c b 0 0 fast
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save i(vc) i(vb)
+.dc v1 0.2 1.2 20m temp -50 150 50
+.end

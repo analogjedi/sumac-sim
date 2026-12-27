@@ -1,0 +1,14 @@
+Forward Gummel curves of a pnp, and of the npn that is the same turned round
+.include cards.inc
+ve e 0 5
+vcp cp 0 0
+vbp bp 0 0
+q1 cp bp e slow
+een en 0 e 0 -1
+vcn cn 0 0
+vbn bn 0 0
+q2 cn bn en swol
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save i(vcp) i(vbp) i(vcn) i(vbn)
+.dc ve 0.2 1.2 10m
+.end

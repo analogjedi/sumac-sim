@@ -10,7 +10,8 @@
 //! be repeated, adding a device to a circuit does not change the others, and the
 //! work may be split in any way.
 
-use sumac_num::math;
+pub(crate) use sumac_num::random::{key, number_key};
+use sumac_num::random::{normal, symmetric};
 
 /// The random functions of HSPICE. `gauss` and `agauss` draw from a normal
 /// distribution, `unif` and `aunif` from a uniform one, `limit` from two values.
@@ -58,48 +59,6 @@ impl Law {
                 Law::Unif => nominal * args[1] * symmetric(key, 0),
                 Law::Limit => args[1].copysign(symmetric(key, 0)),
             }
-    }
-}
-
-/// Scrambles `x` so that close inputs give unrelated outputs (SplitMix64).
-fn scramble(x: u64) -> u64 {
-    let x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    let x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
-
-/// Extends a key by a name.
-pub(crate) fn key(parent: u64, name: &str) -> u64 {
-    // FNV-1a, which is the same on every machine.
-    let h = name.bytes().fold(0xcbf2_9ce4_8422_2325, |h: u64, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
-    number_key(parent, h)
-}
-
-/// Extends a key by a number.
-pub(crate) fn number_key(parent: u64, n: u64) -> u64 {
-    scramble(scramble(parent) ^ n)
-}
-
-/// The `k`th number between -1 and 1 that belongs to `key`.
-fn symmetric(key: u64, k: u64) -> f64 {
-    // The half makes both signs equally likely and leaves out -1, 0 and 1. With
-    // one bit less than a mantissa has, nothing is rounded.
-    let u = (number_key(key, k) >> 12) as f64 + 0.5;
-    u * (1.0 / (1u64 << 51) as f64) - 1.0
-}
-
-/// A normally distributed number (Marsaglia's polar method). Uses our own
-/// logarithm, so that all platforms agree to the last bit.
-fn normal(key: u64) -> f64 {
-    let mut k = 0;
-    loop {
-        let (a, b) = (symmetric(key, k), symmetric(key, k + 1));
-        let s = a * a + b * b;
-        if s < 1.0 {
-            return a * (-2.0 * math::ln(s) / s).sqrt();
-        }
-        k += 2;
     }
 }
 

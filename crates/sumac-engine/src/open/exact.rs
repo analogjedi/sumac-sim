@@ -612,8 +612,10 @@ impl Rows<'_> {
     /// Whatever flows in at one member of a group flows out at the others, and nothing
     /// changes if all voltages rise together. Beyond that nothing is known.
     fn contact(&self, group: &[u8], random: impl Fn(usize, usize) -> Twin, each: &mut dyn FnMut(usize, usize, Twin)) {
-        let voltages: Vec<usize> = (0..group.len()).filter(|&k| group[k] != Paths::OWN).collect();
-        let own: Vec<usize> = (0..group.len()).filter(|&k| group[k] == Paths::OWN).collect();
+        // A level of its own does not rise with the others: see `Paths::ANYWHERE`.
+        let apart = |k: &usize| [Paths::OWN, Paths::ANYWHERE].contains(&group[*k]);
+        let voltages: Vec<usize> = (0..group.len()).filter(|k| !apart(k)).collect();
+        let own: Vec<usize> = (0..group.len()).filter(apart).collect();
         let members = |g: u8| voltages.iter().copied().filter(move |&k| group[k] == g);
         for &r in voltages.iter().chain(&own) {
             let g = group[r];

@@ -135,7 +135,9 @@ class Setup:
     biases: list                # rail voltages for AC
     noise: list = ()            # (rail voltages, terminals whose current is looked at, rail with the input)
     drive: list = ()            # (offset, amplitude, phase) of the sine on each rail in a transient
+    period: float = 1e-9        # of these sines, seconds
     rest: list = ()             # rail voltages with which the device conducts, but has no voltage across it
+    warm: list = ()             # rail voltages at which a transistor that heats itself is held against one as warm
 
 
 @dataclass
@@ -204,6 +206,10 @@ class Kit:
     parts = ("currents", "thermal")     # what is compared by default, of the parts that kit.py has
     start = "set ngbehavior=hsa\nset num_threads=1\noption noinit\n"    # the start file of ngspice
     setups = {}
+    gmin = "1e-12"              # what both programs put in parallel with junctions
+    # The other options of both programs, by part, where they are not those of kit.py. They name a gmin of their own.
+    options = {}
+    own_charge_limit = {}       # devices with a limit of their own for the part `charge`, and why
     # Largest relative difference of an AC current that passes, relative to the largest current of the device.
     ac_limit = {}
     # Largest relative difference of a noise density, in A/sqrt(Hz), that passes.  The classes that are not here are
@@ -213,6 +219,8 @@ class Kit:
     # By what part the noise power of a device without current may be below and above what its admittance says.  The
     # classes that are not here are not compared.  1e-6 is for the constants, see BOLTZMANN in kit.py.
     thermal_limit = {"resistor": (1e-6, 1e-6)}
+    dc_limit = None             # of a current at DC, if it is not that of kit.py
+    charge_limit = None         # of a charge that has gone through a terminal, if it is not that of kit.py
     # ngspice stops when the currents move by less than `abstol` in an iteration, so its last digits below a part of
     # that mean nothing.
     settled = 2e-13
@@ -259,6 +267,10 @@ class Kit:
     def noise_limits(self, device):
         """What a noise density of this device may differ by."""
         return self.own_noise_limit.get(device.name) or self.noise_limit.get(self.setups[device.setup].kind)
+
+    def as_warm(self, line, rise):
+        """The line of a transistor that heats itself, turned into one that does not and is `rise` kelvins warmer."""
+        raise NotImplementedError
 
     def beyond_reference(self, device, copy, analysis, at):
         """Whether ngspice is wrong at this point of an analysis: a voltage in the DC sweep with that number, or a bias

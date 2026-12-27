@@ -201,3 +201,21 @@ fn values_of_operators_and_functions() {
     let limited = |a| call(Func::Limit, &[Expr::Num(a), Expr::Num(1.0), Expr::Num(3.0)]);
     assert_eq!([0.0, 2.0, 9.0].map(|a| Program::new(limited(a), 0).value(&[])), [1.0, 2.0, 3.0]);
 }
+
+#[test]
+fn sums_with_constant_factors_are_linear() {
+    let n = E::Num;
+    let bin = |op, a, b| E::bin(op, a, b);
+    let sum = bin(BinOp::Sub, bin(BinOp::Mul, bin(BinOp::Add, n(1.0), n(2.0)), x()), E::Neg(Box::new(bin(BinOp::Div, y(), n(3.0)))));
+    for (e, linear) in [
+        (n(2.0), true),
+        (sum, true),
+        (bin(BinOp::Mul, x(), y()), false),
+        (bin(BinOp::Div, n(1.0), x()), false),
+        (bin(BinOp::Pow, x(), n(2.0)), false),
+        (bin(BinOp::Gt, x(), n(2.0)), false),
+        (bin(BinOp::Add, x(), call(Func::Sin, &[y()])), false),
+    ] {
+        assert_eq!(Program::new(e.clone(), 2).is_linear(), linear, "{e:?}");
+    }
+}

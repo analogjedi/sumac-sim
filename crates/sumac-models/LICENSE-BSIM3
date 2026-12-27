@@ -2,7 +2,7 @@ sumac-models is part of Sumac and is distributed under the Mozilla Public
 License, version 2.0 (https://mozilla.org/MPL/2.0/). The terms of the
 University of California below apply as well, to the BSIM3 equations in it.
 The notices for the other parts that come from the work of others are in the
-files NOTICE and LICENSE-SKY130 of this crate.
+files NOTICE, LICENSE-VBIC and LICENSE-SKY130 of this crate.
 
 The BSIM3 equations in src/bsim3.rs are a modification, a translation to Rust,
 of BSIM3v3.2.4, developed by the UC Berkeley BSIM Research Group. They were

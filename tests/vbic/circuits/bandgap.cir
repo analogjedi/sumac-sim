@@ -1,0 +1,17 @@
+Bandgap core after Brokaw: two transistors at a ratio of 8, and an amplifier that makes their currents equal
+.include cards.inc
+vcc vcc 0 3.3
+rc1 vcc c1 50k
+rc2 vcc c2 50k
+q1 c1 ref e1 0 fast
+q2 c2 ref e2 0 fast area=8
+rp e2 e1 2.7k
+rt e1 0 11.5k
+* Its output begins at 0.6 V, or no current at all would be a solution too.
+vstart x 0 0.6
+eamp ref x c1 c2 10k
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(ref) v(e1) v(c1) i(vcc)
+.dc temp -40 125 5
+.dc vcc 2.5 5 0.25
+.end

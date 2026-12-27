@@ -64,7 +64,7 @@ class Table:
         def words(function):
             return [function(handle.pointer, step, index, k).decode() for k in range(columns.value)]
 
-        #: "op", "dc", "ac", "tran", "noise", "noise_total" or "spectrum".
+        #: "op", "dc", "ac", "tran", "noise", "noise_total", "tf", "sens", "pz" or "spectrum".
         self.analysis = lib.sumac_outcome_table_analysis(handle.pointer, step, index).decode()
         #: Headings: a signal, or an expression as it is written. The first is the time, the
         #: frequency or the swept value; an operating point has none.

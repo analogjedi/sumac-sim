@@ -50,8 +50,19 @@ pub fn wanted(circuit: &Circuit) -> bool {
 
 /// Which analysis a plot is of.
 pub(crate) fn kind(info: &PlotInfo) -> Kind {
-    const KINDS: [Kind; 7] = [Kind::Op, Kind::Dc, Kind::Ac, Kind::Tran, Kind::Noise, Kind::NoiseTotal, Kind::Spectrum];
+    const KINDS: [Kind; 10] = [Kind::Op, Kind::Dc, Kind::Ac, Kind::Tran, Kind::Noise, Kind::NoiseTotal, Kind::Tf, Kind::Sens, Kind::Pz, Kind::Spectrum];
     KINDS.into_iter().find(|k| k.title() == info.name).unwrap_or(Kind::Other)
+}
+
+/// Position of the signal that the others are drawn over, if a plot of this kind has one.
+pub(crate) fn scale(kind: Kind, info: &PlotInfo) -> Option<usize> {
+    let has_one = match kind {
+        Kind::Op | Kind::NoiseTotal | Kind::Tf | Kind::Pz | Kind::Other => false,
+        // Over frequency it is complex.
+        Kind::Sens => info.complex,
+        _ => true,
+    };
+    has_one.then_some(0)
 }
 
 /// What the rows of a plot are, in the words of `sumac-post`; `None` when each is a point.
@@ -121,7 +132,7 @@ impl Plotted for Sheet<'_> {
         self.plot.info.complex.then(|| &self.plot.columns[index][..])
     }
     fn scale(&self) -> Option<usize> {
-        (!matches!(self.kind, Kind::Op | Kind::NoiseTotal | Kind::Other)).then_some(0)
+        scale(self.kind, &self.plot.info)
     }
     fn rows(&self) -> Option<&[Row]> {
         self.rows.as_deref()
@@ -315,7 +326,10 @@ impl<'a> Desk<'a> {
             "ac" => Kind::Ac,
             "tran" => Kind::Tran,
             "noise" => Kind::Noise,
-            _ => return say(format!("it prints nothing, because '{}' is not an analysis: op, dc, ac, tran or noise comes first", brief(&[word]))),
+            "tf" => Kind::Tf,
+            "sens" => Kind::Sens,
+            "pz" => Kind::Pz,
+            _ => return say(format!("it prints nothing, because '{}' is not an analysis: op, dc, ac, tran, noise, tf, sens or pz comes first", brief(&[word]))),
         };
         let items = match parse_list(rest) {
             Ok(items) if items.is_empty() => return say("it names nothing to print".to_string()),
@@ -425,6 +439,9 @@ fn asked(analysis: &Analysis) -> Kind {
         Analysis::Ac { .. } => Kind::Ac,
         Analysis::Tran { .. } => Kind::Tran,
         Analysis::Noise { .. } => Kind::Noise,
+        Analysis::Tf { .. } => Kind::Tf,
+        Analysis::Sens { .. } => Kind::Sens,
+        Analysis::Pz { .. } => Kind::Pz,
         // In all its spellings.
         _ => Kind::Dc,
     }

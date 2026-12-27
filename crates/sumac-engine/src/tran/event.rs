@@ -23,7 +23,7 @@
 
 use super::jump::minus;
 use super::{greater, largest, Course, Stepper};
-use crate::equations::{Equations, Hold, Mode};
+use crate::equations::{Equations, Hold, Mode, Way};
 use crate::follow::{Follow, Span};
 use crate::Core;
 use sumac_circuit::Options;
@@ -191,7 +191,7 @@ impl Stepper {
         let mut follow = self.follow.take().unwrap_or_else(|| Box::new(Follow::new(eq)));
         follow.values.memory.copy_from_slice(&self.values.new_memory);
         let mode =
-            Mode { time: t1, charges: true, derivatives: true, sums: true, limiting: Limiting::Off, hold: Hold::All, gmin: opt.gmin };
+            Mode { time: t1, charges: true, way: Way::On, derivatives: true, sums: true, limiting: Limiting::Off, hold: Hold::All, gmin: opt.gmin };
         eq.eval(&self.x1, &self.drive, mode, &mut follow.values, pool);
         stats.evaluations += 1;
         let push = minus(&self.values.current, &follow.values.current);

@@ -49,6 +49,8 @@ pub fn read(deck: &str, sources: bool) -> Circuit {
             "pmos" => ModelKind::Pmos,
             "sw" => ModelKind::Sw,
             "csw" => ModelKind::Csw,
+            "vswitch" => ModelKind::Vswitch,
+            "iswitch" => ModelKind::Iswitch,
             other => panic!("{other}"),
         };
         c.add_model(ModelCard { name: words[1].into(), kind, params: params(&words[3..]) });
@@ -68,7 +70,15 @@ pub fn read(deck: &str, sources: bool) -> Circuit {
             'w' if sources => (Kind::Switch, 2),
             _ => continue,
         };
-        let nodes: Vec<_> = words[1..=n_nodes].iter().map(|n| c.node(n)).collect();
+        // A transistor of bipolar kind has as many nodes as stand before the name of its model.
+        let n_nodes = match kind {
+            Kind::Bjt => words[1..].iter().position(|w| c.models.iter().any(|m| m.name == *w)).expect("a model"),
+            _ => n_nodes,
+        };
+        let mut nodes: Vec<_> = words[1..=n_nodes].iter().map(|n| c.node(n)).collect();
+        if kind == Kind::Bjt {
+            nodes.resize(n_nodes.max(4), 0);
+        }
         if matches!(kind, Kind::VSource | Kind::ISource) {
             let after = |name| words.iter().position(|w| *w == name).map_or(0.0, |i| words[i + 1].parse().unwrap());
             let source = Source { ac_mag: after("ac"), ..Source::dc(after("dc")) };
@@ -176,7 +186,7 @@ fn add_up(
             s.f[row as usize] += weight * source.source.dc_value();
         }
     }
-    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting, gmin };
+    let cx = EvalCx { x, from: &[], time: 0.0, charges: true, derivatives: true, limiting, gmin };
     for (k, (b, state)) in sys.batches.iter().zip(states).enumerate() {
         let t = b.topology();
         let memory = match before {
@@ -232,7 +242,7 @@ pub fn scatter(seed: &mut u64, lo: f64, hi: f64) -> f64 {
 
 /// Internal values of every device, by device name and then by their own.
 pub fn internals(c: &Circuit, sys: &System, x: &[f64], gmin: f64) -> HashMap<String, HashMap<&'static str, f64>> {
-    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    let cx = EvalCx { x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
     let mut all = HashMap::new();
     for b in &sys.batches {
         for (i, &device) in b.topology().devices.iter().enumerate() {
@@ -315,6 +325,14 @@ pub fn ac(sys: &System, s: &Sums, f: f64) -> Vec<C64> {
     solve(sys, s, f, false, b)
 }
 
+/// The same to a current of 1 A from the first unknown to the second.
+pub fn ac_between(sys: &System, s: &Sums, f: f64, from: usize, to: usize) -> Vec<C64> {
+    let mut b = vec![C64::from(0.0); sys.len()];
+    b[from] -= C64::from(1.0);
+    b[to] += C64::from(1.0);
+    solve(sys, s, f, false, b)
+}
+
 /// Noise voltage density at an unknown, in V/sqrt(Hz).
 pub fn noise(sys: &System, s: &Sums, x: &[f64], gmin: f64, f: f64, out: Unknown) -> f64 {
     noise_with(sys, s, x, gmin, f, out, |n, _| n.white)
@@ -358,7 +376,7 @@ fn noise_with(
     let gain = solve(sys, s, f, true, b);
     let power = |from: Unknown, to: Unknown| (gain[from as usize] - gain[to as usize]).norm_sq();
     let mut sum: f64 = sys.noise.iter().map(|n| n.density(x, f) * power(n.from, n.to)).sum();
-    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    let cx = EvalCx { x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
     for b in &sys.batches {
         let t = b.topology();
         for i in 0..t.n_inst() {

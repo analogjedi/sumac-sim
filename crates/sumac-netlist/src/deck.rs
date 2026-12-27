@@ -11,7 +11,7 @@ use crate::block::BlockLine;
 use crate::number::{self, Place};
 use crate::expr::{self, Fault, Res};
 use crate::suggest::did_you_mean;
-use crate::text::{SourceFile, Span};
+use crate::text::{self, SourceFile, Span};
 use crate::warnings::Warnings;
 use crate::{Dialect, Error};
 use std::collections::{hash_map::Entry, HashMap, HashSet};
@@ -104,9 +104,46 @@ pub(crate) struct Index {
     /// Whether there is a `.step` card or a `.temp` card with several values.
     pub may_sweep: bool,
     pub warnings: Warnings,
+    /// The files with the points of waveforms, and which one is named where: at this address.
+    tables: Vec<Table>,
+    named_tables: HashMap<usize, usize>,
+}
+
+/// The numbers in a file, or why there are none. That matters only where the source is used.
+pub(crate) type Table = Result<Points, NoTable>;
+
+#[derive(Debug)]
+pub(crate) struct Points {
+    /// A time and a value in turn.
+    pub numbers: Vec<f64>,
+    /// So many numbers, more than two, stand in every one of several lines.
+    pub columns: Option<usize>,
+    file: u32,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum NoTable {
+    /// It cannot be read.
+    Unread(String),
+    NotText,
+    /// Something in it is no number.
+    Word(Span),
+    /// A line with this many numbers, from which no pairs can be made.
+    Line(Span, usize),
 }
 
 impl Index {
+    /// What is in the file whose name, as [`Card::table`](crate::card::Card::table) has it,
+    /// stands here.
+    pub fn table(&self, name: &str) -> Option<&Table> {
+        self.named_tables.get(&(name.as_ptr() as usize)).map(|&k| &self.tables[k])
+    }
+
+    /// The word that number `k` of these points is in its file.
+    pub fn word(&self, points: &Points, k: usize) -> &str {
+        lines(&self.files[points.file as usize].text).flat_map(words).nth(k).expect("it was read from there")
+    }
+
     pub fn text(&self, s: Span) -> &str {
         &self.files[s.file as usize].text[s.start as usize..s.end as usize]
     }
@@ -161,13 +198,13 @@ impl Index {
 
 /// Dot-cards that are evaluated once the circuit is known.
 const LATER: &[&str] = &[
-    ".option", ".options", ".opt", ".temp", ".ic", ".nodeset", ".op", ".dc", ".ac", ".tran", ".noise", ".save", ".print", ".plot", ".probe",
+    ".option", ".options", ".opt", ".temp", ".ic", ".nodeset", ".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".save", ".print", ".plot", ".probe",
     ".measure", ".meas", ".four", ".fourier", ".csparam", ".step",
 ];
 /// Valid SPICE that asks for output or for analyses we do not have. Leaving
 /// them out does not change the circuit.
 const IGNORED: &[&str] = &[
-    ".sens", ".tf", ".pz", ".disto", ".sp", ".hb", ".pss", ".width", ".graph", ".backanno", ".biaschk", ".savebias", ".protect",
+    ".disto", ".sp", ".hb", ".pss", ".width", ".graph", ".backanno", ".biaschk", ".savebias", ".protect",
     ".prot", ".unprotect", ".unprot", ".lprint", ".lplot", ".view", ".stim", ".end_model",
 ];
 /// Valid in some SPICE, and the circuit would be a different one without them.
@@ -176,6 +213,18 @@ const KNOWN: &[&str] = &[
     ".param", ".params", ".parameter", ".func", ".subckt", ".macro", ".ends", ".eom", ".model", ".include", ".inc", ".incl", ".lib",
     ".endl", ".if", ".elseif", ".else", ".endif", ".end", ".title", ".global", ".control", ".endc",
 ];
+
+/// Whether a `.sens` card is written for Xyce, whose analysis of that name is another one: it follows
+/// chosen parameters, and transient analyses with them.
+fn of_xyce(card: &str) -> bool {
+    let is_name = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    ["objfunc", "acobjfunc", "objvars", "param"].iter().any(|word| {
+        card.match_indices(word).any(|(at, _)| {
+            let after = card[at + word.len()..].trim_start();
+            after.starts_with('=') && !card[..at].bytes().next_back().is_some_and(is_name)
+        })
+    })
+}
 
 /// The card that `word` would be with a dot in front.
 pub(crate) fn card_without_dot(word: &str) -> Option<&'static str> {
@@ -222,6 +271,8 @@ pub(crate) struct Reader<'a> {
     dialect: &'a Dialect,
     /// Files already read, by their real path.
     known_files: HashMap<PathBuf, u32>,
+    /// The same for the files with the points of waveforms, in [`Index::tables`].
+    known_tables: HashMap<PathBuf, usize>,
     sections: HashMap<u32, HashMap<String, (usize, usize)>>,
     /// Sections found while reading a file as a whole, and all sections that
     /// were asked for: file and first statement.
@@ -247,6 +298,7 @@ impl<'a> Reader<'a> {
             index: Index::default(),
             dialect,
             known_files: HashMap::new(),
+            known_tables: HashMap::new(),
             sections: HashMap::new(),
             skipped: Vec::new(),
             selected: HashSet::new(),
@@ -392,6 +444,7 @@ impl<'a> Reader<'a> {
                 self.warn(s, format!("text after '.end' ({place}) is part of the circuit, as in ngspice"));
             }
             if keyword.is_empty() {
+                self.table(s);
                 self.block().elements.push(s);
             } else {
                 self.dot_card(s, &keyword)?;
@@ -500,8 +553,8 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
             ".endc" => Err(self.error(s, "'.endc' without '.control'")),
-            _ if LATER.contains(&keyword) => self.later(s, keyword),
-            _ if IGNORED.contains(&keyword) => {
+            _ if LATER.contains(&keyword) && !(keyword == ".sens" && of_xyce(self.text(s))) => self.later(s, keyword),
+            _ if IGNORED.contains(&keyword) || keyword == ".sens" => {
                 self.warn(s, format!("'{keyword}' is not supported: ignored"));
                 Ok(())
             }
@@ -640,22 +693,63 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Reads the file called `name`, unless that has been done already.
-    fn open_file(&mut self, name: Span) -> Result<u32, Error> {
+    /// The path of the file called `name`.
+    fn find_file(&self, name: Span) -> Result<PathBuf, String> {
         let written = self.text(name);
-        let wanted = match expand(written) {
-            Ok(path) => path,
-            Err(variable) => {
-                return Err(self.error(name, format!("environment variable '{variable}' in '{written}' is not set")));
-            }
-        };
+        let wanted = expand(written).map_err(|variable| format!("environment variable '{variable}' in '{written}' is not set"))?;
         let here = self.index.files[name.file as usize].path.parent().unwrap_or(Path::new("")).to_path_buf();
         let dirs = std::iter::once(&here).chain(&self.dialect.include_dirs);
-        let Some(path) = dirs.map(|d| d.join(&wanted)).find(|p| p.is_file()) else {
+        let Some(path) = dirs.clone().map(|d| d.join(&wanted)).find(|p| p.is_file()) else {
+            if dirs.map(|d| d.join(&wanted)).any(|p| p.is_dir()) {
+                return Err(format!("'{}' is a folder", wanted.display()));
+            }
             let here = if here.as_os_str().is_empty() { Path::new(".") } else { &here };
             let where_to = if wanted.is_absolute() { String::new() } else { format!(" (looked in '{}'{})", here.display(), self.include_dirs()) };
-            return Err(self.error(name, format!("cannot find '{}'{where_to}", wanted.display())));
+            return Err(format!("cannot find '{}'{where_to}", wanted.display()));
         };
+        Ok(path)
+    }
+
+    /// Reads the file that a source of statement `s` takes its waveform from, if there is one.
+    fn table(&mut self, s: Span) {
+        let Some(at) = text::table_name(self.text(s).as_bytes()) else { return };
+        let name = self.span(s, &self.text(s)[at]);
+        let address = self.text(name).as_ptr() as usize;
+        let k = match self.read_table(name) {
+            Ok(k) => k,
+            Err(why) => {
+                self.index.tables.push(Err(why));
+                self.index.tables.len() - 1
+            }
+        };
+        self.index.named_tables.insert(address, k);
+    }
+
+    fn read_table(&mut self, name: Span) -> Result<usize, NoTable> {
+        let quoted = self.text(name).starts_with(['\'', '"']);
+        let plain = Span { start: name.start + quoted as u32, end: name.end - quoted as u32, ..name };
+        let path = self.find_file(plain).map_err(NoTable::Unread)?;
+        let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if let Some(&k) = self.known_tables.get(&real) {
+            return Ok(k);
+        }
+        let bytes = std::fs::read(&path).map_err(|e| NoTable::Unread(format!("cannot read '{}': {e}", path.display())))?;
+        if bytes.len() >= u32::MAX as usize {
+            return Err(NoTable::Unread(format!("'{}' is larger than 4 GB", path.display())));
+        }
+        let table = SourceFile::table(path, bytes).ok_or(NoTable::NotText)?;
+        let file = self.index.files.len() as u32;
+        let numbers = points(&table.text, file);
+        self.index.files.push(table);
+        self.index.tables.push(numbers);
+        let k = self.index.tables.len() - 1;
+        self.known_tables.insert(real, k);
+        Ok(k)
+    }
+
+    /// Reads the file called `name`, unless that has been done already.
+    fn open_file(&mut self, name: Span) -> Result<u32, Error> {
+        let path = self.find_file(name).map_err(|message| self.error(name, message))?;
         let real = path.canonicalize().unwrap_or_else(|_| path.clone());
         if let Some(&id) = self.known_files.get(&real) {
             return Ok(id);
@@ -984,6 +1078,45 @@ fn valid_name(s: &str) -> bool {
     let mut bytes = s.bytes();
     bytes.next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_' || c >= 0x80)
         && bytes.all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$' | b'#' | b'[' | b']') || c >= 0x80)
+}
+
+/// The lines of a table. Those that begin with `*`, `#` or `;` are comments.
+fn lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n').filter(|l| !l.trim_start().starts_with(['*', '#', ';']))
+}
+
+/// Blanks, commas, semicolons and the ends of lines separate the numbers of a table.
+fn words(line: &str) -> impl Iterator<Item = &str> {
+    line.split(|c: char| c.is_ascii_whitespace() || matches!(c, ',' | ';')).filter(|w| !w.is_empty())
+}
+
+/// The numbers of a table, or what in it is wrong.
+fn points(text: &str, file: u32) -> Table {
+    let span = |word: &str| {
+        let start = (word.as_ptr() as usize - text.as_ptr() as usize) as u32;
+        Span { file, start, end: start + word.len() as u32 }
+    };
+    let mut numbers = Vec::new();
+    // How many numbers the lines have, and how many lines there are, if all have as many.
+    let mut alike = Some((0, 0));
+    for line in lines(text) {
+        let before = numbers.len();
+        for word in words(line) {
+            // LTspice counts a time with a plus sign from the one before, others from 0.
+            let relative = numbers.len().is_multiple_of(2) && word.starts_with('+');
+            numbers.push(number::number(word).filter(|_| !relative).ok_or_else(|| NoTable::Word(span(word)))?);
+        }
+        let count = numbers.len() - before;
+        // A time and a value may stand in lines of their own. Three numbers are another table,
+        // or numbers with a comma for the point.
+        if count > 1 && count % 2 == 1 {
+            return Err(NoTable::Line(span(line.trim()), count));
+        }
+        if count > 0 {
+            alike = alike.filter(|a| a.1 == 0 || a.0 == count).map(|a| (count, a.1 + 1));
+        }
+    }
+    Ok(Points { numbers, columns: alike.filter(|a| a.0 > 2 && a.1 > 1).map(|a| a.0), file })
 }
 
 /// Replaces `~`, `$NAME` and `${NAME}`. The error is the variable that is not set.

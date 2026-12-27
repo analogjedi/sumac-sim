@@ -304,9 +304,7 @@ fn cards_for_after_the_run() {
 #[test]
 fn cards_that_are_not_supported_are_reported() {
     let cases = [
-        (".tf v(a) v1", "'.tf' is not supported: ignored"),
-        (".pz a 0 b 0 vol pz", "'.pz' is not supported: ignored"),
-        (".sens v(a)", "'.sens' is not supported: ignored"),
+        (".sp dec 10 1 1g", "'.sp' is not supported: ignored"),
         (".disto dec 10 1 1g", "'.disto' is not supported: ignored"),
         (".option post=2", "option 'post' is not supported: ignored"),
         (".option unknown_thing", "option 'unknown_thing' is not supported: ignored"),

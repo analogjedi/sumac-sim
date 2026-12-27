@@ -53,6 +53,9 @@ pub struct LinearNoise {
     pub from: Unknown,
     pub to: Unknown,
     pub white: f64,
+    /// Whether the netlist puts the resistor at absolute zero. Then nobody misses its thermal
+    /// noise.
+    pub cold: bool,
     pub flicker: f64,
     pub current_exponent: f64,
     pub exponent: f64,
@@ -65,7 +68,7 @@ pub const NO_THERMAL_NOISE: &str = "has a resistance of 0 or below at the operat
 impl LinearNoise {
     /// Like [`crate::DeviceBatch::no_noise`].
     pub fn no_noise(&self) -> Option<&'static str> {
-        (self.white == 0.0).then_some(NO_THERMAL_NOISE)
+        (self.white == 0.0 && !self.cold).then_some(NO_THERMAL_NOISE)
     }
     /// Power spectral density in A^2/Hz at frequency `f` for the operating
     /// point `x`.
@@ -190,6 +193,38 @@ impl fmt::Display for BuildError {
 }
 impl std::error::Error for BuildError {}
 
+/// What the value of a linear element is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quantity {
+    Resistance,
+    Capacitance,
+    Inductance,
+}
+
+/// The value of a linear element, taken apart: what a result may be derived by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Adjustable {
+    pub what: Quantity,
+    /// As the netlist or the model says it.
+    pub value: f64,
+    /// What the temperature makes of it.
+    pub factor: f64,
+    /// So many are side by side.
+    pub copies: f64,
+    /// Another resistance for small signals.
+    pub ac: Option<f64>,
+}
+
+impl Adjustable {
+    /// The value of all copies together at the circuit's temperature.
+    pub fn actual(&self) -> f64 {
+        match self.what {
+            Quantity::Capacitance => self.copies * self.value * self.factor,
+            _ => self.value * self.factor / self.copies,
+        }
+    }
+}
+
 /// Turns circuit devices of certain kinds into contributions to a [`System`].
 /// New model families plug in by adding a builder.
 pub trait DeviceBuilder {
@@ -199,6 +234,10 @@ pub trait DeviceBuilder {
     /// builder claims.
     fn mosfet_models(&self) -> Option<&'static str> {
         None
+    }
+    /// The value of a claimed device, if it is an element with one.
+    fn adjustable(&self, _circuit: &Circuit, _dev: DeviceId) -> Result<Option<Adjustable>, BuildError> {
+        Ok(None)
     }
     /// Build all claimed devices. Unknown parameters and unsupported model
     /// options must be reported as errors, never ignored: a silently wrong
@@ -221,7 +260,11 @@ fn unclaimed(circuit: &Circuit, dev: &Device, builders: &[&dyn DeviceBuilder]) -
     let version = card.params.get("version").map_or(String::new(), |v| format!(" with version {v}"));
     let known: Vec<&str> = builders.iter().filter_map(|b| b.mosfet_models()).collect();
     let known = if known.is_empty() { "none".into() } else { known.join("; ") };
-    format!("model '{}': no support for MOSFETs of {level}{version}. There are: {known}", card.name)
+    let hint = match card.params.get("level") {
+        Some(18.0) => ". Level 18 is Xyce's power MOSFET; ngspice's is '.model NAME vdmos'.",
+        _ => "",
+    };
+    format!("model '{}': no support for MOSFETs of {level}{version}. There are: {known}{hint}", card.name)
 }
 
 /// Turn a circuit into equations. Each device goes to the first builder that

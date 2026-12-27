@@ -1,0 +1,13 @@
+Current mirror to ten times the knee current, into two outputs: one at 1 V, one twice as large and nearly saturated
+.include cards.inc
+iin 0 in 1m
+q1 in in 0 0 flood
+q2 o1 in 0 0 flood
+q3 o2 in 0 0 flood area=2
+vo1 o1 0 1
+vo2 o2 0 0.3
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(in) i(vo1) i(vo2)
+.dc iin 0.1m 30.1m 0.5m
+.dc vo1 0 5 0.1 iin 1m 21m 10m
+.end

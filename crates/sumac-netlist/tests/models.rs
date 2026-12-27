@@ -100,6 +100,35 @@ fn a_card_can_be_named_directly() {
     assert_eq!(c.warnings, ["test.cir:8: model 'n.0' is made for l = 0.1 to 0.2 um and w = 1 to 2 um, not for l = 0.3 um, w = 1.5 um"]);
 }
 
+/// A card that is named directly need not give all four limits. Those that it gives are compared with what the line
+/// says, and only with that.
+#[test]
+fn the_limits_that_a_card_gives_are_compared() {
+    let warnings = |limits: &str, size: &str| circuit(&format!(".model n nmos {limits}\nm1 d g s b n {size}")).warnings;
+    for (limits, size, message) in [
+        ("lmin=1u lmax=5u", "l=20u w=100u", "l = 1 to 5 um, not for l = 20 um"),
+        ("lmin=1u lmax=5u", "l=20u", "l = 1 to 5 um, not for l = 20 um"),
+        ("lmin=1u", "l=0.5u w=1u", "l from 1 um on, not for l = 0.5 um"),
+        ("wmax=5u", "l=1u w=6u", "w up to 5 um, not for w = 6 um"),
+        ("wmax=5u", "l=1u w=12u nf=2", "w up to 5 um, not for w = 6 um per finger"),
+        ("lmax=5u wmin=1u", "l=9u w=2u", "l up to 5 um and w from 1 um on, not for l = 9 um, w = 2 um"),
+        ("lmin=1u lmax=5u", "l=9u w=2u nf=2", "l = 1 to 5 um, not for l = 9 um"),
+        ("lmin=1u lmax=5u wmin=1u wmax=5u", "l=9u", "l = 1 to 5 um, not for l = 9 um"),
+    ] {
+        assert_eq!(warnings(limits, size), [format!("test.cir:3: model 'n' is made for {message}")], "{limits}, {size}");
+    }
+    for (limits, size) in [
+        ("lmin=1u lmax=5u", "l=5u w=100u"),
+        ("lmin=1u lmax=5u", "l=4.9995u"),
+        ("lmin=1u lmax=5u", "w=100u"),
+        ("lmin=1u lmax=5u", ""),
+        ("lmin=1u", "l=1"),
+        ("wmax=5u", "l=1u w=8u nf=2"),
+    ] {
+        assert!(warnings(limits, size).is_empty(), "{limits}, {size}: {:?}", warnings(limits, size));
+    }
+}
+
 #[test]
 fn only_numbered_cards_are_bins() {
     let c = circuit(".model n.x nmos level=1 lmin=0 lmax=1 wmin=0 wmax=1\n.model n nmos level=2\nm1 a a a a n l=1u w=1u");
@@ -164,8 +193,8 @@ fn mistakes_about_models() {
     // A type that is not known only matters if it is used.
     check_errors(&[
         ("r1 a 0 x\n.model x y", "test.cir:3: models of type 'y' are not supported (needed for 'x')"),
-        // With three nodes, as power transistors are written.
-        ("m1 d g 0 x\n.model x vdmos(vto=3)", "test.cir:3: models of type 'vdmos' are not supported (needed for 'x')"),
+        // With three nodes, as power transistors are written, and with a type that no program has.
+        ("m1 d g 0 x\n.model x vdmoz(vto=3)", "test.cir:3: models of type 'vdmoz' are not supported (needed for 'x')"),
         ("m1 d g 0 x l=1u\n.model x nmos level=8", "test.cir:2: 'm1' needs a drain, a gate, a source, a bulk and a model"),
         ("m1 d g 0 0", "test.cir:2: 'm1' has no model"),
     ]);

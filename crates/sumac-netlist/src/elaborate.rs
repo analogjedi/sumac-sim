@@ -25,7 +25,7 @@ use crate::scope::{Context, Formula, Frame, PlainSize, Scope};
 use crate::sources::Timing;
 use crate::suggest::did_you_mean;
 use crate::{BinWidth, Dialect, Error, Variant};
-use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Quantity, Source, GROUND};
+use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind, NodeId, Quantity, Source, GROUND};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -38,6 +38,8 @@ pub(crate) struct Elaborator<'d> {
     pub circuit: Circuit,
     /// `.option scale`
     pub scale: f64,
+    /// `.option defl` and its like, by the parameter of a transistor. `scale` does not count for them.
+    pub default_sizes: Vec<(&'static str, f64)>,
     /// Whether the width of one finger selects a transistor's model card, and
     /// whether the dialect says so.
     pub per_finger: bool,
@@ -121,6 +123,7 @@ impl<'d> Elaborator<'d> {
             scope: Scope::new(index, changes),
             circuit: Circuit::new(index.title.clone()),
             scale: 1.0,
+            default_sizes: Vec::new(),
             per_finger: dialect.bin_width == BinWidth::PerFinger,
             hspice: dialect.bin_width == BinWidth::PerFinger,
             timing: None,
@@ -138,10 +141,11 @@ impl<'d> Elaborator<'d> {
 
     /// Puts the top level on the stack of instances and works out the options.
     pub fn settle(&mut self, variant: &Variant) -> Res<'d, ()> {
-        // Options may depend on parameters, and parameters on the temperature
-        // and on random numbers, both of which options can set.
+        // Options may depend on parameters, and parameters on the temperature, on `gmin`
+        // and on random numbers, all of which options can set.
         self.scope.temp = variant.temp.unwrap_or(self.circuit.options.temp);
         self.scope.seed = variant.seed.unwrap_or(self.circuit.options.seed);
+        self.scope.gmin = variant.gmin.unwrap_or(self.circuit.options.gmin);
         let mut rounds = 0;
         loop {
             // Contexts remember what follows from global parameters.
@@ -150,14 +154,14 @@ impl<'d> Elaborator<'d> {
             self.per_finger = self.hspice;
             self.options(variant)?;
             let o = &self.circuit.options;
-            if o.temp == self.scope.temp && o.seed == self.scope.seed {
+            if (o.temp, o.seed, o.gmin) == (self.scope.temp, self.scope.seed, self.scope.gmin) {
                 return Ok(());
             }
             rounds += 1;
             if rounds > 2 {
-                return fault("", "the circuit temperature or the random seed depends on itself");
+                return fault("", "the circuit temperature, 'gmin' or the random seed depends on itself");
             }
-            (self.scope.temp, self.scope.seed) = (o.temp, o.seed);
+            (self.scope.temp, self.scope.seed, self.scope.gmin) = (o.temp, o.seed, o.gmin);
         }
     }
 
@@ -166,7 +170,7 @@ impl<'d> Elaborator<'d> {
         let swept = self.swept()?;
         self.check_swept(&swept, variant)?;
         match variant.timing {
-            Some((step, stop)) => self.timing = Some(Timing { step: Some(step).filter(|s| *s != 0.0), stop }),
+            Some((step, stop)) => self.timing = Some(Timing { step: Some(step).filter(|s| *s != 0.0), stop, longest: stop }),
             None => self.read_timing()?,
         }
         self.expand(Vec::new())?;
@@ -433,6 +437,9 @@ impl<'d> Elaborator<'d> {
         if let Some(model) = &s.model {
             d.model = Some(self.model(model, e.line, &size)?);
         }
+        if s.kind == Kind::Mosfet && !self.default_sizes.is_empty() {
+            self.default_size(&mut d, s.m.is_some());
+        }
         if let Some(source) = &s.source {
             d.source = Some(source.evaluate(&self.scope, self.timing, e.line)?);
         }
@@ -446,6 +453,26 @@ impl<'d> Elaborator<'d> {
             self.postpone(id, if share { Wanted::Share(k, copies) } else { Wanted::Control(k) }, name);
         }
         Ok(())
+    }
+
+    /// What `.option defl` and its like give a transistor of SPICE's levels 1 to 3 that does not say it. ngspice
+    /// asks the other levels for their own.
+    fn default_size(&self, d: &mut Device, multiplied: bool) {
+        let Some(card) = d.model.map(|m| &self.circuit.models[m as usize]) else { return };
+        let level = card.params.get("level").or(card.params.get("version").is_none().then_some(1.0));
+        let old = [1.0, 2.0, 3.0].map(Some).contains(&level);
+        if !old || !matches!(card.kind, ModelKind::Nmos | ModelKind::Pmos) {
+            return;
+        }
+        for &(name, v) in &self.default_sizes {
+            if name == "m" {
+                if !multiplied {
+                    d.params.set("m", v * d.params.get_or("m", 1.0));
+                }
+            } else if d.params.get(name).is_none() {
+                d.params.set(name, v);
+            }
+        }
     }
 
     /// Couples each inductor in the list with each other one.

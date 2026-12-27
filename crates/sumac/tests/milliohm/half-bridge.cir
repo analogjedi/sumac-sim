@@ -1,0 +1,51 @@
+a half bridge of two such transistors at 30 V
+* three transistors in parallel and a depletion capacitance: the shape of the models of rugged transistors (own numbers, level 1)
+.subckt rugged 2 1 3
+ca 12 8 1.2e-9
+cb 15 14 1.3e-9
+cin 6 8 1.5e-9
+dbody 7 5 dbod
+dplcap 10 5 dplc
+ldrain 2 5 1n
+lgate 1 9 3n
+lsource 3 7 1n
+rlgate 1 9 30
+rldrain 2 5 10
+rlsource 3 7 10
+mmed 16 6 8 8 mmed
+mstrong 16 6 8 8 mstr
+mweak 16 21 8 8 mweak
+rdrain 50 16 3m
+rgate 9 20 2
+rslc 5 50 2m
+rsource 8 7 2m
+evthres 6 21 19 8 1
+rvthres 22 8 1
+it 8 22 0
+vx 19 22 0
+rlin 20 6 0.1
+r12 12 8 1
+r15 15 8 1
+r14 14 6 1
+r10 10 6 0.1
+.model dbod d (is=7e-12 rs=2.5m n=1.04 cjo=1.1e-9 tt=30n m=0.55)
+.model dplc d (cjo=6e-10 is=1e-30 n=10 m=0.6)
+.model mmed nmos (vto=2.0 kp=8 is=1e-30 tox=1 l=1u w=1u)
+.model mstr nmos (vto=2.4 kp=110 is=1e-30 tox=1 l=1u w=1u)
+.model mweak nmos (vto=1.6 kp=0.05 is=1e-30 tox=1 l=1u w=1u rs=0.1)
+.ends
+
+vd dd 0 30
+vs1 dd p 0
+x1 p gh sw rugged
+x2 sw gl 0 rugged
+vh ghi sw pulse(0 10 1u 20n 20n 1.9u 5u)
+rh ghi gh 5
+vl gli 0 pulse(10 0 0.95u 20n 20n 2.03u 5u)
+rl gli gl 5
+l1 sw out 10u 
+c1 out 0 20u 
+ro out 0 4.0
+.tran 5n 50u
+.meas tran vo avg v(out) from=40u to=50u
+.end

@@ -113,6 +113,22 @@ class Running(unittest.TestCase):
         with self.assertRaises((TypeError, ValueError)):
             values[0] = 1.0
 
+    def test_marks_say_which_rows_are_points(self):
+        # The edge puts 1 A into c2 from its corner on. Behind r1 the lines need rows for the charge.
+        netlist = "t\nv1 in 0 pulse(0 1 1u 1n 1n 5u 12u)\nr1 in out 1k\nc1 out 0 1n\nc2 in 0 1n\n.op\n.tran 2u 24u\n.end\n"
+        result = sumac.loads(netlist).run()
+        self.assertEqual(result["op"].marks, bytes([sumac.POINT]))
+        plot = result["tran"]
+        marks, time, current = plot.marks, plot["time"], plot["i(v1)"]
+        self.assertEqual(len(marks), len(plot))
+        self.assertEqual({sumac.POINT, sumac.AFTER, sumac.WITHIN}, set(marks))
+        self.assertEqual((marks[0], marks[-1]), (sumac.POINT, sumac.POINT))
+        # Just after a corner is one rounding later. 1 nF takes 1 A at 1 V/ns, from there on.
+        k = marks.index(sumac.AFTER)
+        self.assertLess(time[k] - time[k - 1], 1e-20)
+        self.assertLess(abs(current[k - 1]), 1e-6)
+        self.assertAlmostEqual(current[k], -1.0, delta=2e-3)
+
     def test_noise_of_a_resistor(self):
         c = sumac.Circuit()
         c.V("v1", "a", "0", dc=0.0, ac=1.0)
@@ -137,6 +153,18 @@ class Running(unittest.TestCase):
         self.assertEqual(plot.signals[0], "temp-sweep")
         for t, v in zip(plot.scale, plot["b"]):
             self.assertAlmostEqual(v, 1e3 / (1e3 + 1e3 * (1 + 1e-3 * (t - 27))), places=12)
+
+    def test_a_transistor_that_heats_itself(self):
+        c = sumac.Circuit()
+        hot = c.model("hot", "npn", level=4, **{"is": 1e-17}, rth=300.0)
+        c.V("vc", "c", "0", dc=3.0)
+        c.V("vb", "b", "0", dc=0.85)
+        c.BJT("q1", "c", "b", "0", hot, substrate="0", thermal="dt")
+        c.op()
+        plot = c.run()["op"]
+        power = -3.0 * plot["i(vc)"][0] - 0.85 * plot["i(vb)"][0]
+        self.assertGreater(plot["dt"][0], 0.1)
+        self.assertAlmostEqual(plot["dt"][0] / (300.0 * power), 1.0, places=6)
 
     def test_raw_file_while_running(self):
         c = low_pass()
@@ -190,9 +218,9 @@ class Errors(unittest.TestCase):
     def test_an_error_comes_with_what_was_noticed_before_it(self):
         """The cause is often a card that was skipped or taken for the title."""
         title = ".model dd d\nv1 a 0 1\nd1 a 0 dd\n.op\n.end\n"
-        unclosed = "t\n.tf v(a) v1\n.subckt s a\nr1 a 0 1\n.end\n"
+        unclosed = "t\n.disto dec 10 1 1g\n.subckt s a\nr1 a 0 1\n.end\n"
         cases = [
-            (lambda: sumac.loads(unclosed), "never closed", "'.tf'"),
+            (lambda: sumac.loads(unclosed), "never closed", "'.disto'"),
             (lambda: sumac.loads(title).run(), "unknown model 'dd'", "the first line is the title"),
             (lambda: sumac.loads(title).simulation(), "unknown model 'dd'", "the first line is the title"),
         ]

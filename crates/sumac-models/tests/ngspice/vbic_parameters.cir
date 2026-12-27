@@ -1,0 +1,1717 @@
+* What each parameter of the VBIC model does: q1 has the card `steady` of vbic.cir, and in every
+* other transistor one parameter is moved by 20 %, or to its other setting, which the name
+* of its card tells. Each point stands there twice, as in vbic.cir. `td` is not among them.
+* Recreate vbic_parameters.raw with   ngspice -b vbic_parameters.cir
+.options reltol=1e-9 vntol=1e-11 abstol=1e-16 gmin=1e-15 itl1=1000 itl2=1000 temp=70
+.model steady_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tnom_ npn level=4 tnom=42 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rcx_ npn level=4 tnom=35 rcx=14.4 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rci_ npn level=4 tnom=35 rcx=12 rci=48 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model vo_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.64 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model gamm_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3.6e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model hrcf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.96 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rbx_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=18 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rbi_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=54 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model re_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.8 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rs_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=36 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model rbp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=72 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model is_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4.8e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.212 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nr_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.224
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model fc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.7 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cbeo_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2.4e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cje_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4.8e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model pe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=1.02 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model me_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.42 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model aje_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.36 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cbco_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1.2e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cjc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2.4e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model qco_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2.4e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cjep_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3.6e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model pc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.84 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model mc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.456
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ajc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.3 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model cjcp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=6e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ps_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.78 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ms_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.504 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18
++ nci=1.03 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ajs_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.48 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18
++ nci=1.03 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibei_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=6e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model wbe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.7 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nei_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.218 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model iben_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3.6e-16 nen=1.9 ibci=3e-18
++ nci=1.03 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nen_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=2.28 ibci=3e-18
++ nci=1.03 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibci_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3.6e-18
++ nci=1.03 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nci_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18
++ nci=1.236 ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19
++ ncip=1.05 ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5
++ itf=0.03 tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1
++ eanc=1.11 eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45
++ xikf=-0.7 xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6
++ tvbbe1=1e-4 tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibcn_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2.4e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ncn_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=2.22 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model avc1_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2.4 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model avc2_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=14.4 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model isp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3.6e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model wsp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.5 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nfp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.248 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibeip_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4.8e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibenp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3.6e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibcip_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2.4e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ncip_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.26
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibcnp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4.8e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ncnp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=2.34 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model vef_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=48 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ver_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=6 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ikf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=0.0048 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ikr_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=0.00072 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ikp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=0.00036 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=9.6e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model qtf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.06 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xtf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=18 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model vtf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.8 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model itf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.036
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tr_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=6e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xre_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.6 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrbi_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.72 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrci_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.32 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrs_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=1.08 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xvo_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.48 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ea_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.356 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eaie_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.368 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eaic_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.38 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eais_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.392 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eane_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.32 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eanc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.332
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eans_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.308 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xis_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.84 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xii_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=3.36 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xin_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=3.24 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tnf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2.4e-05 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tavc_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=0.00048 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model vrt_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3.6 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model art_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.18 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ccso_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2.4e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model qbm_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=1 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nkf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.54 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xikf_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.84
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrcx_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.36 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrbx_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.48 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xrbp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.84 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model isrr_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.56 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model xisr_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.24 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model dear_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.024 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model eap_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.404 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model vbbe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=5.4 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model nbbe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.56 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model ibbe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2.4e-06 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tvbbe1_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=0.00012
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4
+.model tvbbe2_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2.4e-07 tnbbe=3e-4 dtemp=4
+.model tnbbe_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=0.00036 dtemp=4
+.model dtemp_ npn level=4 tnom=35 rcx=12 rci=40 vo=2.2 gamm=3e-12 hrcf=0.8 rbx=15 rbi=45 re=1.5 rs=30 rbp=60 is=4e-17 nf=1.01 nr=1.02
++ fc=0.85 cbeo=2e-15 cje=4e-14 pe=0.85 me=0.35 aje=0.3 cbco=1e-15 cjc=2e-14 qco=2e-14 cjep=3e-14 pc=0.7 mc=0.38
++ ajc=0.25 cjcp=5e-14 ps=0.65 ms=0.42 ajs=0.4 ibei=5e-19 wbe=0.9 nei=1.015 iben=3e-16 nen=1.9 ibci=3e-18 nci=1.03
++ ibcn=2e-16 ncn=1.85 avc1=2 avc2=12 isp=3e-18 wsp=0.7 nfp=1.04 ibeip=4e-19 ibenp=3e-17 ibcip=2e-19 ncip=1.05
++ ibcnp=4e-17 ncnp=1.95 vef=40 ver=5 ikf=4e-3 ikr=6e-4 ikp=3e-4 tf=8e-12 qtf=0.05 xtf=15 vtf=1.5 itf=0.03
++ tr=5e-10 xre=0.5 xrbi=0.6 xrci=1.1 xrs=0.9 xvo=0.4 ea=1.13 eaie=1.14 eaic=1.15 eais=1.16 eane=1.1 eanc=1.11
++ eans=1.09 xis=3.2 xii=2.8 xin=2.7 tnf=2e-5 tavc=4e-4 vrt=3 art=0.15 ccso=2e-15 qbm=0.2 nkf=0.45 xikf=-0.7
++ xrcx=0.3 xrbx=0.4 xrbp=0.7 isrr=1.3 xisr=0.2 dear=0.02 eap=1.17 vbbe=4.5 nbbe=1.3 ibbe=2e-6 tvbbe1=1e-4
++ tvbbe2=2e-7 tnbbe=3e-4 dtemp=4.8
+q1 c1 b1 0 s1 steady_
+q2 c2 b2 0 s2 tnom_
+q3 c3 b3 0 s3 rcx_
+q4 c4 b4 0 s4 rci_
+q5 c5 b5 0 s5 vo_
+q6 c6 b6 0 s6 gamm_
+q7 c7 b7 0 s7 hrcf_
+q8 c8 b8 0 s8 rbx_
+q9 c9 b9 0 s9 rbi_
+q10 c10 b10 0 s10 re_
+q11 c11 b11 0 s11 rs_
+q12 c12 b12 0 s12 rbp_
+q13 c13 b13 0 s13 is_
+q14 c14 b14 0 s14 nf_
+q15 c15 b15 0 s15 nr_
+q16 c16 b16 0 s16 fc_
+q17 c17 b17 0 s17 cbeo_
+q18 c18 b18 0 s18 cje_
+q19 c19 b19 0 s19 pe_
+q20 c20 b20 0 s20 me_
+q21 c21 b21 0 s21 aje_
+q22 c22 b22 0 s22 cbco_
+q23 c23 b23 0 s23 cjc_
+q24 c24 b24 0 s24 qco_
+q25 c25 b25 0 s25 cjep_
+q26 c26 b26 0 s26 pc_
+q27 c27 b27 0 s27 mc_
+q28 c28 b28 0 s28 ajc_
+q29 c29 b29 0 s29 cjcp_
+q30 c30 b30 0 s30 ps_
+q31 c31 b31 0 s31 ms_
+q32 c32 b32 0 s32 ajs_
+q33 c33 b33 0 s33 ibei_
+q34 c34 b34 0 s34 wbe_
+q35 c35 b35 0 s35 nei_
+q36 c36 b36 0 s36 iben_
+q37 c37 b37 0 s37 nen_
+q38 c38 b38 0 s38 ibci_
+q39 c39 b39 0 s39 nci_
+q40 c40 b40 0 s40 ibcn_
+q41 c41 b41 0 s41 ncn_
+q42 c42 b42 0 s42 avc1_
+q43 c43 b43 0 s43 avc2_
+q44 c44 b44 0 s44 isp_
+q45 c45 b45 0 s45 wsp_
+q46 c46 b46 0 s46 nfp_
+q47 c47 b47 0 s47 ibeip_
+q48 c48 b48 0 s48 ibenp_
+q49 c49 b49 0 s49 ibcip_
+q50 c50 b50 0 s50 ncip_
+q51 c51 b51 0 s51 ibcnp_
+q52 c52 b52 0 s52 ncnp_
+q53 c53 b53 0 s53 vef_
+q54 c54 b54 0 s54 ver_
+q55 c55 b55 0 s55 ikf_
+q56 c56 b56 0 s56 ikr_
+q57 c57 b57 0 s57 ikp_
+q58 c58 b58 0 s58 tf_
+q59 c59 b59 0 s59 qtf_
+q60 c60 b60 0 s60 xtf_
+q61 c61 b61 0 s61 vtf_
+q62 c62 b62 0 s62 itf_
+q63 c63 b63 0 s63 tr_
+q64 c64 b64 0 s64 xre_
+q65 c65 b65 0 s65 xrbi_
+q66 c66 b66 0 s66 xrci_
+q67 c67 b67 0 s67 xrs_
+q68 c68 b68 0 s68 xvo_
+q69 c69 b69 0 s69 ea_
+q70 c70 b70 0 s70 eaie_
+q71 c71 b71 0 s71 eaic_
+q72 c72 b72 0 s72 eais_
+q73 c73 b73 0 s73 eane_
+q74 c74 b74 0 s74 eanc_
+q75 c75 b75 0 s75 eans_
+q76 c76 b76 0 s76 xis_
+q77 c77 b77 0 s77 xii_
+q78 c78 b78 0 s78 xin_
+q79 c79 b79 0 s79 tnf_
+q80 c80 b80 0 s80 tavc_
+q81 c81 b81 0 s81 vrt_
+q82 c82 b82 0 s82 art_
+q83 c83 b83 0 s83 ccso_
+q84 c84 b84 0 s84 qbm_
+q85 c85 b85 0 s85 nkf_
+q86 c86 b86 0 s86 xikf_
+q87 c87 b87 0 s87 xrcx_
+q88 c88 b88 0 s88 xrbx_
+q89 c89 b89 0 s89 xrbp_
+q90 c90 b90 0 s90 isrr_
+q91 c91 b91 0 s91 xisr_
+q92 c92 b92 0 s92 dear_
+q93 c93 b93 0 s93 eap_
+q94 c94 b94 0 s94 vbbe_
+q95 c95 b95 0 s95 nbbe_
+q96 c96 b96 0 s96 ibbe_
+q97 c97 b97 0 s97 tvbbe1_
+q98 c98 b98 0 s98 tvbbe2_
+q99 c99 b99 0 s99 tnbbe_
+q100 c100 b100 0 s100 dtemp_
+vx x 0 dc 0
+bc c0 0 v=pwl(v(x),0,2,1,2,2,0.3,3,0.3,4,5,5,5,6,0,7,0,8,1,9,1)
+bb b0 0 v=pwl(v(x),0,0.95,1,0.95,2,1,3,1,4,0.8,5,0.8,6,0.75,7,0.75,8,-5,9,-5)
+bs s0 0 v=pwl(v(x),0,0,1,0,2,0,3,0,4,-1,5,-1,6,0.7,7,0.7,8,0,9,0)
+ec1 c1 0 c0 0 1
+eb1 b1 0 b0 0 1
+es1 s1 0 s0 0 1
+ec2 c2 0 c0 0 1
+eb2 b2 0 b0 0 1
+es2 s2 0 s0 0 1
+ec3 c3 0 c0 0 1
+eb3 b3 0 b0 0 1
+es3 s3 0 s0 0 1
+ec4 c4 0 c0 0 1
+eb4 b4 0 b0 0 1
+es4 s4 0 s0 0 1
+ec5 c5 0 c0 0 1
+eb5 b5 0 b0 0 1
+es5 s5 0 s0 0 1
+ec6 c6 0 c0 0 1
+eb6 b6 0 b0 0 1
+es6 s6 0 s0 0 1
+ec7 c7 0 c0 0 1
+eb7 b7 0 b0 0 1
+es7 s7 0 s0 0 1
+ec8 c8 0 c0 0 1
+eb8 b8 0 b0 0 1
+es8 s8 0 s0 0 1
+ec9 c9 0 c0 0 1
+eb9 b9 0 b0 0 1
+es9 s9 0 s0 0 1
+ec10 c10 0 c0 0 1
+eb10 b10 0 b0 0 1
+es10 s10 0 s0 0 1
+ec11 c11 0 c0 0 1
+eb11 b11 0 b0 0 1
+es11 s11 0 s0 0 1
+ec12 c12 0 c0 0 1
+eb12 b12 0 b0 0 1
+es12 s12 0 s0 0 1
+ec13 c13 0 c0 0 1
+eb13 b13 0 b0 0 1
+es13 s13 0 s0 0 1
+ec14 c14 0 c0 0 1
+eb14 b14 0 b0 0 1
+es14 s14 0 s0 0 1
+ec15 c15 0 c0 0 1
+eb15 b15 0 b0 0 1
+es15 s15 0 s0 0 1
+ec16 c16 0 c0 0 1
+eb16 b16 0 b0 0 1
+es16 s16 0 s0 0 1
+ec17 c17 0 c0 0 1
+eb17 b17 0 b0 0 1
+es17 s17 0 s0 0 1
+ec18 c18 0 c0 0 1
+eb18 b18 0 b0 0 1
+es18 s18 0 s0 0 1
+ec19 c19 0 c0 0 1
+eb19 b19 0 b0 0 1
+es19 s19 0 s0 0 1
+ec20 c20 0 c0 0 1
+eb20 b20 0 b0 0 1
+es20 s20 0 s0 0 1
+ec21 c21 0 c0 0 1
+eb21 b21 0 b0 0 1
+es21 s21 0 s0 0 1
+ec22 c22 0 c0 0 1
+eb22 b22 0 b0 0 1
+es22 s22 0 s0 0 1
+ec23 c23 0 c0 0 1
+eb23 b23 0 b0 0 1
+es23 s23 0 s0 0 1
+ec24 c24 0 c0 0 1
+eb24 b24 0 b0 0 1
+es24 s24 0 s0 0 1
+ec25 c25 0 c0 0 1
+eb25 b25 0 b0 0 1
+es25 s25 0 s0 0 1
+ec26 c26 0 c0 0 1
+eb26 b26 0 b0 0 1
+es26 s26 0 s0 0 1
+ec27 c27 0 c0 0 1
+eb27 b27 0 b0 0 1
+es27 s27 0 s0 0 1
+ec28 c28 0 c0 0 1
+eb28 b28 0 b0 0 1
+es28 s28 0 s0 0 1
+ec29 c29 0 c0 0 1
+eb29 b29 0 b0 0 1
+es29 s29 0 s0 0 1
+ec30 c30 0 c0 0 1
+eb30 b30 0 b0 0 1
+es30 s30 0 s0 0 1
+ec31 c31 0 c0 0 1
+eb31 b31 0 b0 0 1
+es31 s31 0 s0 0 1
+ec32 c32 0 c0 0 1
+eb32 b32 0 b0 0 1
+es32 s32 0 s0 0 1
+ec33 c33 0 c0 0 1
+eb33 b33 0 b0 0 1
+es33 s33 0 s0 0 1
+ec34 c34 0 c0 0 1
+eb34 b34 0 b0 0 1
+es34 s34 0 s0 0 1
+ec35 c35 0 c0 0 1
+eb35 b35 0 b0 0 1
+es35 s35 0 s0 0 1
+ec36 c36 0 c0 0 1
+eb36 b36 0 b0 0 1
+es36 s36 0 s0 0 1
+ec37 c37 0 c0 0 1
+eb37 b37 0 b0 0 1
+es37 s37 0 s0 0 1
+ec38 c38 0 c0 0 1
+eb38 b38 0 b0 0 1
+es38 s38 0 s0 0 1
+ec39 c39 0 c0 0 1
+eb39 b39 0 b0 0 1
+es39 s39 0 s0 0 1
+ec40 c40 0 c0 0 1
+eb40 b40 0 b0 0 1
+es40 s40 0 s0 0 1
+ec41 c41 0 c0 0 1
+eb41 b41 0 b0 0 1
+es41 s41 0 s0 0 1
+ec42 c42 0 c0 0 1
+eb42 b42 0 b0 0 1
+es42 s42 0 s0 0 1
+ec43 c43 0 c0 0 1
+eb43 b43 0 b0 0 1
+es43 s43 0 s0 0 1
+ec44 c44 0 c0 0 1
+eb44 b44 0 b0 0 1
+es44 s44 0 s0 0 1
+ec45 c45 0 c0 0 1
+eb45 b45 0 b0 0 1
+es45 s45 0 s0 0 1
+ec46 c46 0 c0 0 1
+eb46 b46 0 b0 0 1
+es46 s46 0 s0 0 1
+ec47 c47 0 c0 0 1
+eb47 b47 0 b0 0 1
+es47 s47 0 s0 0 1
+ec48 c48 0 c0 0 1
+eb48 b48 0 b0 0 1
+es48 s48 0 s0 0 1
+ec49 c49 0 c0 0 1
+eb49 b49 0 b0 0 1
+es49 s49 0 s0 0 1
+ec50 c50 0 c0 0 1
+eb50 b50 0 b0 0 1
+es50 s50 0 s0 0 1
+ec51 c51 0 c0 0 1
+eb51 b51 0 b0 0 1
+es51 s51 0 s0 0 1
+ec52 c52 0 c0 0 1
+eb52 b52 0 b0 0 1
+es52 s52 0 s0 0 1
+ec53 c53 0 c0 0 1
+eb53 b53 0 b0 0 1
+es53 s53 0 s0 0 1
+ec54 c54 0 c0 0 1
+eb54 b54 0 b0 0 1
+es54 s54 0 s0 0 1
+ec55 c55 0 c0 0 1
+eb55 b55 0 b0 0 1
+es55 s55 0 s0 0 1
+ec56 c56 0 c0 0 1
+eb56 b56 0 b0 0 1
+es56 s56 0 s0 0 1
+ec57 c57 0 c0 0 1
+eb57 b57 0 b0 0 1
+es57 s57 0 s0 0 1
+ec58 c58 0 c0 0 1
+eb58 b58 0 b0 0 1
+es58 s58 0 s0 0 1
+ec59 c59 0 c0 0 1
+eb59 b59 0 b0 0 1
+es59 s59 0 s0 0 1
+ec60 c60 0 c0 0 1
+eb60 b60 0 b0 0 1
+es60 s60 0 s0 0 1
+ec61 c61 0 c0 0 1
+eb61 b61 0 b0 0 1
+es61 s61 0 s0 0 1
+ec62 c62 0 c0 0 1
+eb62 b62 0 b0 0 1
+es62 s62 0 s0 0 1
+ec63 c63 0 c0 0 1
+eb63 b63 0 b0 0 1
+es63 s63 0 s0 0 1
+ec64 c64 0 c0 0 1
+eb64 b64 0 b0 0 1
+es64 s64 0 s0 0 1
+ec65 c65 0 c0 0 1
+eb65 b65 0 b0 0 1
+es65 s65 0 s0 0 1
+ec66 c66 0 c0 0 1
+eb66 b66 0 b0 0 1
+es66 s66 0 s0 0 1
+ec67 c67 0 c0 0 1
+eb67 b67 0 b0 0 1
+es67 s67 0 s0 0 1
+ec68 c68 0 c0 0 1
+eb68 b68 0 b0 0 1
+es68 s68 0 s0 0 1
+ec69 c69 0 c0 0 1
+eb69 b69 0 b0 0 1
+es69 s69 0 s0 0 1
+ec70 c70 0 c0 0 1
+eb70 b70 0 b0 0 1
+es70 s70 0 s0 0 1
+ec71 c71 0 c0 0 1
+eb71 b71 0 b0 0 1
+es71 s71 0 s0 0 1
+ec72 c72 0 c0 0 1
+eb72 b72 0 b0 0 1
+es72 s72 0 s0 0 1
+ec73 c73 0 c0 0 1
+eb73 b73 0 b0 0 1
+es73 s73 0 s0 0 1
+ec74 c74 0 c0 0 1
+eb74 b74 0 b0 0 1
+es74 s74 0 s0 0 1
+ec75 c75 0 c0 0 1
+eb75 b75 0 b0 0 1
+es75 s75 0 s0 0 1
+ec76 c76 0 c0 0 1
+eb76 b76 0 b0 0 1
+es76 s76 0 s0 0 1
+ec77 c77 0 c0 0 1
+eb77 b77 0 b0 0 1
+es77 s77 0 s0 0 1
+ec78 c78 0 c0 0 1
+eb78 b78 0 b0 0 1
+es78 s78 0 s0 0 1
+ec79 c79 0 c0 0 1
+eb79 b79 0 b0 0 1
+es79 s79 0 s0 0 1
+ec80 c80 0 c0 0 1
+eb80 b80 0 b0 0 1
+es80 s80 0 s0 0 1
+ec81 c81 0 c0 0 1
+eb81 b81 0 b0 0 1
+es81 s81 0 s0 0 1
+ec82 c82 0 c0 0 1
+eb82 b82 0 b0 0 1
+es82 s82 0 s0 0 1
+ec83 c83 0 c0 0 1
+eb83 b83 0 b0 0 1
+es83 s83 0 s0 0 1
+ec84 c84 0 c0 0 1
+eb84 b84 0 b0 0 1
+es84 s84 0 s0 0 1
+ec85 c85 0 c0 0 1
+eb85 b85 0 b0 0 1
+es85 s85 0 s0 0 1
+ec86 c86 0 c0 0 1
+eb86 b86 0 b0 0 1
+es86 s86 0 s0 0 1
+ec87 c87 0 c0 0 1
+eb87 b87 0 b0 0 1
+es87 s87 0 s0 0 1
+ec88 c88 0 c0 0 1
+eb88 b88 0 b0 0 1
+es88 s88 0 s0 0 1
+ec89 c89 0 c0 0 1
+eb89 b89 0 b0 0 1
+es89 s89 0 s0 0 1
+ec90 c90 0 c0 0 1
+eb90 b90 0 b0 0 1
+es90 s90 0 s0 0 1
+ec91 c91 0 c0 0 1
+eb91 b91 0 b0 0 1
+es91 s91 0 s0 0 1
+ec92 c92 0 c0 0 1
+eb92 b92 0 b0 0 1
+es92 s92 0 s0 0 1
+ec93 c93 0 c0 0 1
+eb93 b93 0 b0 0 1
+es93 s93 0 s0 0 1
+ec94 c94 0 c0 0 1
+eb94 b94 0 b0 0 1
+es94 s94 0 s0 0 1
+ec95 c95 0 c0 0 1
+eb95 b95 0 b0 0 1
+es95 s95 0 s0 0 1
+ec96 c96 0 c0 0 1
+eb96 b96 0 b0 0 1
+es96 s96 0 s0 0 1
+ec97 c97 0 c0 0 1
+eb97 b97 0 b0 0 1
+es97 s97 0 s0 0 1
+ec98 c98 0 c0 0 1
+eb98 b98 0 b0 0 1
+es98 s98 0 s0 0 1
+ec99 c99 0 c0 0 1
+eb99 b99 0 b0 0 1
+es99 s99 0 s0 0 1
+ec100 c100 0 c0 0 1
+eb100 b100 0 b0 0 1
+es100 s100 0 s0 0 1
+.control
+set filetype=binary
+save v(c0) v(b0) v(s0)
+save i(ec1) i(eb1) i(es1) q1#collector q1#base q1#emitter q1#substrate
+setcs inner = ( q1#collCI q1#baseBI q1#baseBP )
+save $inner
+save @q1[cbe] @q1[cbex] @q1[cbc] @q1[cbcx] @q1[cbep] @q1[cbcp] @q1[qbe] @q1[qbc]
+save i(ec2) i(eb2) i(es2) q2#collector q2#base q2#emitter q2#substrate
+setcs inner = ( q2#collCI q2#baseBI q2#baseBP )
+save $inner
+save @q2[cbe] @q2[cbex] @q2[cbc] @q2[cbcx] @q2[cbep] @q2[cbcp] @q2[qbe] @q2[qbc]
+save i(ec3) i(eb3) i(es3) q3#collector q3#base q3#emitter q3#substrate
+setcs inner = ( q3#collCI q3#baseBI q3#baseBP )
+save $inner
+save @q3[cbe] @q3[cbex] @q3[cbc] @q3[cbcx] @q3[cbep] @q3[cbcp] @q3[qbe] @q3[qbc]
+save i(ec4) i(eb4) i(es4) q4#collector q4#base q4#emitter q4#substrate
+setcs inner = ( q4#collCI q4#baseBI q4#baseBP )
+save $inner
+save @q4[cbe] @q4[cbex] @q4[cbc] @q4[cbcx] @q4[cbep] @q4[cbcp] @q4[qbe] @q4[qbc]
+save i(ec5) i(eb5) i(es5) q5#collector q5#base q5#emitter q5#substrate
+setcs inner = ( q5#collCI q5#baseBI q5#baseBP )
+save $inner
+save @q5[cbe] @q5[cbex] @q5[cbc] @q5[cbcx] @q5[cbep] @q5[cbcp] @q5[qbe] @q5[qbc]
+save i(ec6) i(eb6) i(es6) q6#collector q6#base q6#emitter q6#substrate
+setcs inner = ( q6#collCI q6#baseBI q6#baseBP )
+save $inner
+save @q6[cbe] @q6[cbex] @q6[cbc] @q6[cbcx] @q6[cbep] @q6[cbcp] @q6[qbe] @q6[qbc]
+save i(ec7) i(eb7) i(es7) q7#collector q7#base q7#emitter q7#substrate
+setcs inner = ( q7#collCI q7#baseBI q7#baseBP )
+save $inner
+save @q7[cbe] @q7[cbex] @q7[cbc] @q7[cbcx] @q7[cbep] @q7[cbcp] @q7[qbe] @q7[qbc]
+save i(ec8) i(eb8) i(es8) q8#collector q8#base q8#emitter q8#substrate
+setcs inner = ( q8#collCI q8#baseBI q8#baseBP )
+save $inner
+save @q8[cbe] @q8[cbex] @q8[cbc] @q8[cbcx] @q8[cbep] @q8[cbcp] @q8[qbe] @q8[qbc]
+save i(ec9) i(eb9) i(es9) q9#collector q9#base q9#emitter q9#substrate
+setcs inner = ( q9#collCI q9#baseBI q9#baseBP )
+save $inner
+save @q9[cbe] @q9[cbex] @q9[cbc] @q9[cbcx] @q9[cbep] @q9[cbcp] @q9[qbe] @q9[qbc]
+save i(ec10) i(eb10) i(es10) q10#collector q10#base q10#emitter q10#substrate
+setcs inner = ( q10#collCI q10#baseBI q10#baseBP )
+save $inner
+save @q10[cbe] @q10[cbex] @q10[cbc] @q10[cbcx] @q10[cbep] @q10[cbcp] @q10[qbe] @q10[qbc]
+save i(ec11) i(eb11) i(es11) q11#collector q11#base q11#emitter q11#substrate
+setcs inner = ( q11#collCI q11#baseBI q11#baseBP )
+save $inner
+save @q11[cbe] @q11[cbex] @q11[cbc] @q11[cbcx] @q11[cbep] @q11[cbcp] @q11[qbe] @q11[qbc]
+save i(ec12) i(eb12) i(es12) q12#collector q12#base q12#emitter q12#substrate
+setcs inner = ( q12#collCI q12#baseBI q12#baseBP )
+save $inner
+save @q12[cbe] @q12[cbex] @q12[cbc] @q12[cbcx] @q12[cbep] @q12[cbcp] @q12[qbe] @q12[qbc]
+save i(ec13) i(eb13) i(es13) q13#collector q13#base q13#emitter q13#substrate
+setcs inner = ( q13#collCI q13#baseBI q13#baseBP )
+save $inner
+save @q13[cbe] @q13[cbex] @q13[cbc] @q13[cbcx] @q13[cbep] @q13[cbcp] @q13[qbe] @q13[qbc]
+save i(ec14) i(eb14) i(es14) q14#collector q14#base q14#emitter q14#substrate
+setcs inner = ( q14#collCI q14#baseBI q14#baseBP )
+save $inner
+save @q14[cbe] @q14[cbex] @q14[cbc] @q14[cbcx] @q14[cbep] @q14[cbcp] @q14[qbe] @q14[qbc]
+save i(ec15) i(eb15) i(es15) q15#collector q15#base q15#emitter q15#substrate
+setcs inner = ( q15#collCI q15#baseBI q15#baseBP )
+save $inner
+save @q15[cbe] @q15[cbex] @q15[cbc] @q15[cbcx] @q15[cbep] @q15[cbcp] @q15[qbe] @q15[qbc]
+save i(ec16) i(eb16) i(es16) q16#collector q16#base q16#emitter q16#substrate
+setcs inner = ( q16#collCI q16#baseBI q16#baseBP )
+save $inner
+save @q16[cbe] @q16[cbex] @q16[cbc] @q16[cbcx] @q16[cbep] @q16[cbcp] @q16[qbe] @q16[qbc]
+save i(ec17) i(eb17) i(es17) q17#collector q17#base q17#emitter q17#substrate
+setcs inner = ( q17#collCI q17#baseBI q17#baseBP )
+save $inner
+save @q17[cbe] @q17[cbex] @q17[cbc] @q17[cbcx] @q17[cbep] @q17[cbcp] @q17[qbe] @q17[qbc]
+save i(ec18) i(eb18) i(es18) q18#collector q18#base q18#emitter q18#substrate
+setcs inner = ( q18#collCI q18#baseBI q18#baseBP )
+save $inner
+save @q18[cbe] @q18[cbex] @q18[cbc] @q18[cbcx] @q18[cbep] @q18[cbcp] @q18[qbe] @q18[qbc]
+save i(ec19) i(eb19) i(es19) q19#collector q19#base q19#emitter q19#substrate
+setcs inner = ( q19#collCI q19#baseBI q19#baseBP )
+save $inner
+save @q19[cbe] @q19[cbex] @q19[cbc] @q19[cbcx] @q19[cbep] @q19[cbcp] @q19[qbe] @q19[qbc]
+save i(ec20) i(eb20) i(es20) q20#collector q20#base q20#emitter q20#substrate
+setcs inner = ( q20#collCI q20#baseBI q20#baseBP )
+save $inner
+save @q20[cbe] @q20[cbex] @q20[cbc] @q20[cbcx] @q20[cbep] @q20[cbcp] @q20[qbe] @q20[qbc]
+save i(ec21) i(eb21) i(es21) q21#collector q21#base q21#emitter q21#substrate
+setcs inner = ( q21#collCI q21#baseBI q21#baseBP )
+save $inner
+save @q21[cbe] @q21[cbex] @q21[cbc] @q21[cbcx] @q21[cbep] @q21[cbcp] @q21[qbe] @q21[qbc]
+save i(ec22) i(eb22) i(es22) q22#collector q22#base q22#emitter q22#substrate
+setcs inner = ( q22#collCI q22#baseBI q22#baseBP )
+save $inner
+save @q22[cbe] @q22[cbex] @q22[cbc] @q22[cbcx] @q22[cbep] @q22[cbcp] @q22[qbe] @q22[qbc]
+save i(ec23) i(eb23) i(es23) q23#collector q23#base q23#emitter q23#substrate
+setcs inner = ( q23#collCI q23#baseBI q23#baseBP )
+save $inner
+save @q23[cbe] @q23[cbex] @q23[cbc] @q23[cbcx] @q23[cbep] @q23[cbcp] @q23[qbe] @q23[qbc]
+save i(ec24) i(eb24) i(es24) q24#collector q24#base q24#emitter q24#substrate
+setcs inner = ( q24#collCI q24#baseBI q24#baseBP )
+save $inner
+save @q24[cbe] @q24[cbex] @q24[cbc] @q24[cbcx] @q24[cbep] @q24[cbcp] @q24[qbe] @q24[qbc]
+save i(ec25) i(eb25) i(es25) q25#collector q25#base q25#emitter q25#substrate
+setcs inner = ( q25#collCI q25#baseBI q25#baseBP )
+save $inner
+save @q25[cbe] @q25[cbex] @q25[cbc] @q25[cbcx] @q25[cbep] @q25[cbcp] @q25[qbe] @q25[qbc]
+save i(ec26) i(eb26) i(es26) q26#collector q26#base q26#emitter q26#substrate
+setcs inner = ( q26#collCI q26#baseBI q26#baseBP )
+save $inner
+save @q26[cbe] @q26[cbex] @q26[cbc] @q26[cbcx] @q26[cbep] @q26[cbcp] @q26[qbe] @q26[qbc]
+save i(ec27) i(eb27) i(es27) q27#collector q27#base q27#emitter q27#substrate
+setcs inner = ( q27#collCI q27#baseBI q27#baseBP )
+save $inner
+save @q27[cbe] @q27[cbex] @q27[cbc] @q27[cbcx] @q27[cbep] @q27[cbcp] @q27[qbe] @q27[qbc]
+save i(ec28) i(eb28) i(es28) q28#collector q28#base q28#emitter q28#substrate
+setcs inner = ( q28#collCI q28#baseBI q28#baseBP )
+save $inner
+save @q28[cbe] @q28[cbex] @q28[cbc] @q28[cbcx] @q28[cbep] @q28[cbcp] @q28[qbe] @q28[qbc]
+save i(ec29) i(eb29) i(es29) q29#collector q29#base q29#emitter q29#substrate
+setcs inner = ( q29#collCI q29#baseBI q29#baseBP )
+save $inner
+save @q29[cbe] @q29[cbex] @q29[cbc] @q29[cbcx] @q29[cbep] @q29[cbcp] @q29[qbe] @q29[qbc]
+save i(ec30) i(eb30) i(es30) q30#collector q30#base q30#emitter q30#substrate
+setcs inner = ( q30#collCI q30#baseBI q30#baseBP )
+save $inner
+save @q30[cbe] @q30[cbex] @q30[cbc] @q30[cbcx] @q30[cbep] @q30[cbcp] @q30[qbe] @q30[qbc]
+save i(ec31) i(eb31) i(es31) q31#collector q31#base q31#emitter q31#substrate
+setcs inner = ( q31#collCI q31#baseBI q31#baseBP )
+save $inner
+save @q31[cbe] @q31[cbex] @q31[cbc] @q31[cbcx] @q31[cbep] @q31[cbcp] @q31[qbe] @q31[qbc]
+save i(ec32) i(eb32) i(es32) q32#collector q32#base q32#emitter q32#substrate
+setcs inner = ( q32#collCI q32#baseBI q32#baseBP )
+save $inner
+save @q32[cbe] @q32[cbex] @q32[cbc] @q32[cbcx] @q32[cbep] @q32[cbcp] @q32[qbe] @q32[qbc]
+save i(ec33) i(eb33) i(es33) q33#collector q33#base q33#emitter q33#substrate
+setcs inner = ( q33#collCI q33#baseBI q33#baseBP )
+save $inner
+save @q33[cbe] @q33[cbex] @q33[cbc] @q33[cbcx] @q33[cbep] @q33[cbcp] @q33[qbe] @q33[qbc]
+save i(ec34) i(eb34) i(es34) q34#collector q34#base q34#emitter q34#substrate
+setcs inner = ( q34#collCI q34#baseBI q34#baseBP )
+save $inner
+save @q34[cbe] @q34[cbex] @q34[cbc] @q34[cbcx] @q34[cbep] @q34[cbcp] @q34[qbe] @q34[qbc]
+save i(ec35) i(eb35) i(es35) q35#collector q35#base q35#emitter q35#substrate
+setcs inner = ( q35#collCI q35#baseBI q35#baseBP )
+save $inner
+save @q35[cbe] @q35[cbex] @q35[cbc] @q35[cbcx] @q35[cbep] @q35[cbcp] @q35[qbe] @q35[qbc]
+save i(ec36) i(eb36) i(es36) q36#collector q36#base q36#emitter q36#substrate
+setcs inner = ( q36#collCI q36#baseBI q36#baseBP )
+save $inner
+save @q36[cbe] @q36[cbex] @q36[cbc] @q36[cbcx] @q36[cbep] @q36[cbcp] @q36[qbe] @q36[qbc]
+save i(ec37) i(eb37) i(es37) q37#collector q37#base q37#emitter q37#substrate
+setcs inner = ( q37#collCI q37#baseBI q37#baseBP )
+save $inner
+save @q37[cbe] @q37[cbex] @q37[cbc] @q37[cbcx] @q37[cbep] @q37[cbcp] @q37[qbe] @q37[qbc]
+save i(ec38) i(eb38) i(es38) q38#collector q38#base q38#emitter q38#substrate
+setcs inner = ( q38#collCI q38#baseBI q38#baseBP )
+save $inner
+save @q38[cbe] @q38[cbex] @q38[cbc] @q38[cbcx] @q38[cbep] @q38[cbcp] @q38[qbe] @q38[qbc]
+save i(ec39) i(eb39) i(es39) q39#collector q39#base q39#emitter q39#substrate
+setcs inner = ( q39#collCI q39#baseBI q39#baseBP )
+save $inner
+save @q39[cbe] @q39[cbex] @q39[cbc] @q39[cbcx] @q39[cbep] @q39[cbcp] @q39[qbe] @q39[qbc]
+save i(ec40) i(eb40) i(es40) q40#collector q40#base q40#emitter q40#substrate
+setcs inner = ( q40#collCI q40#baseBI q40#baseBP )
+save $inner
+save @q40[cbe] @q40[cbex] @q40[cbc] @q40[cbcx] @q40[cbep] @q40[cbcp] @q40[qbe] @q40[qbc]
+save i(ec41) i(eb41) i(es41) q41#collector q41#base q41#emitter q41#substrate
+setcs inner = ( q41#collCI q41#baseBI q41#baseBP )
+save $inner
+save @q41[cbe] @q41[cbex] @q41[cbc] @q41[cbcx] @q41[cbep] @q41[cbcp] @q41[qbe] @q41[qbc]
+save i(ec42) i(eb42) i(es42) q42#collector q42#base q42#emitter q42#substrate
+setcs inner = ( q42#collCI q42#baseBI q42#baseBP )
+save $inner
+save @q42[cbe] @q42[cbex] @q42[cbc] @q42[cbcx] @q42[cbep] @q42[cbcp] @q42[qbe] @q42[qbc]
+save i(ec43) i(eb43) i(es43) q43#collector q43#base q43#emitter q43#substrate
+setcs inner = ( q43#collCI q43#baseBI q43#baseBP )
+save $inner
+save @q43[cbe] @q43[cbex] @q43[cbc] @q43[cbcx] @q43[cbep] @q43[cbcp] @q43[qbe] @q43[qbc]
+save i(ec44) i(eb44) i(es44) q44#collector q44#base q44#emitter q44#substrate
+setcs inner = ( q44#collCI q44#baseBI q44#baseBP )
+save $inner
+save @q44[cbe] @q44[cbex] @q44[cbc] @q44[cbcx] @q44[cbep] @q44[cbcp] @q44[qbe] @q44[qbc]
+save i(ec45) i(eb45) i(es45) q45#collector q45#base q45#emitter q45#substrate
+setcs inner = ( q45#collCI q45#baseBI q45#baseBP )
+save $inner
+save @q45[cbe] @q45[cbex] @q45[cbc] @q45[cbcx] @q45[cbep] @q45[cbcp] @q45[qbe] @q45[qbc]
+save i(ec46) i(eb46) i(es46) q46#collector q46#base q46#emitter q46#substrate
+setcs inner = ( q46#collCI q46#baseBI q46#baseBP )
+save $inner
+save @q46[cbe] @q46[cbex] @q46[cbc] @q46[cbcx] @q46[cbep] @q46[cbcp] @q46[qbe] @q46[qbc]
+save i(ec47) i(eb47) i(es47) q47#collector q47#base q47#emitter q47#substrate
+setcs inner = ( q47#collCI q47#baseBI q47#baseBP )
+save $inner
+save @q47[cbe] @q47[cbex] @q47[cbc] @q47[cbcx] @q47[cbep] @q47[cbcp] @q47[qbe] @q47[qbc]
+save i(ec48) i(eb48) i(es48) q48#collector q48#base q48#emitter q48#substrate
+setcs inner = ( q48#collCI q48#baseBI q48#baseBP )
+save $inner
+save @q48[cbe] @q48[cbex] @q48[cbc] @q48[cbcx] @q48[cbep] @q48[cbcp] @q48[qbe] @q48[qbc]
+save i(ec49) i(eb49) i(es49) q49#collector q49#base q49#emitter q49#substrate
+setcs inner = ( q49#collCI q49#baseBI q49#baseBP )
+save $inner
+save @q49[cbe] @q49[cbex] @q49[cbc] @q49[cbcx] @q49[cbep] @q49[cbcp] @q49[qbe] @q49[qbc]
+save i(ec50) i(eb50) i(es50) q50#collector q50#base q50#emitter q50#substrate
+setcs inner = ( q50#collCI q50#baseBI q50#baseBP )
+save $inner
+save @q50[cbe] @q50[cbex] @q50[cbc] @q50[cbcx] @q50[cbep] @q50[cbcp] @q50[qbe] @q50[qbc]
+save i(ec51) i(eb51) i(es51) q51#collector q51#base q51#emitter q51#substrate
+setcs inner = ( q51#collCI q51#baseBI q51#baseBP )
+save $inner
+save @q51[cbe] @q51[cbex] @q51[cbc] @q51[cbcx] @q51[cbep] @q51[cbcp] @q51[qbe] @q51[qbc]
+save i(ec52) i(eb52) i(es52) q52#collector q52#base q52#emitter q52#substrate
+setcs inner = ( q52#collCI q52#baseBI q52#baseBP )
+save $inner
+save @q52[cbe] @q52[cbex] @q52[cbc] @q52[cbcx] @q52[cbep] @q52[cbcp] @q52[qbe] @q52[qbc]
+save i(ec53) i(eb53) i(es53) q53#collector q53#base q53#emitter q53#substrate
+setcs inner = ( q53#collCI q53#baseBI q53#baseBP )
+save $inner
+save @q53[cbe] @q53[cbex] @q53[cbc] @q53[cbcx] @q53[cbep] @q53[cbcp] @q53[qbe] @q53[qbc]
+save i(ec54) i(eb54) i(es54) q54#collector q54#base q54#emitter q54#substrate
+setcs inner = ( q54#collCI q54#baseBI q54#baseBP )
+save $inner
+save @q54[cbe] @q54[cbex] @q54[cbc] @q54[cbcx] @q54[cbep] @q54[cbcp] @q54[qbe] @q54[qbc]
+save i(ec55) i(eb55) i(es55) q55#collector q55#base q55#emitter q55#substrate
+setcs inner = ( q55#collCI q55#baseBI q55#baseBP )
+save $inner
+save @q55[cbe] @q55[cbex] @q55[cbc] @q55[cbcx] @q55[cbep] @q55[cbcp] @q55[qbe] @q55[qbc]
+save i(ec56) i(eb56) i(es56) q56#collector q56#base q56#emitter q56#substrate
+setcs inner = ( q56#collCI q56#baseBI q56#baseBP )
+save $inner
+save @q56[cbe] @q56[cbex] @q56[cbc] @q56[cbcx] @q56[cbep] @q56[cbcp] @q56[qbe] @q56[qbc]
+save i(ec57) i(eb57) i(es57) q57#collector q57#base q57#emitter q57#substrate
+setcs inner = ( q57#collCI q57#baseBI q57#baseBP )
+save $inner
+save @q57[cbe] @q57[cbex] @q57[cbc] @q57[cbcx] @q57[cbep] @q57[cbcp] @q57[qbe] @q57[qbc]
+save i(ec58) i(eb58) i(es58) q58#collector q58#base q58#emitter q58#substrate
+setcs inner = ( q58#collCI q58#baseBI q58#baseBP )
+save $inner
+save @q58[cbe] @q58[cbex] @q58[cbc] @q58[cbcx] @q58[cbep] @q58[cbcp] @q58[qbe] @q58[qbc]
+save i(ec59) i(eb59) i(es59) q59#collector q59#base q59#emitter q59#substrate
+setcs inner = ( q59#collCI q59#baseBI q59#baseBP )
+save $inner
+save @q59[cbe] @q59[cbex] @q59[cbc] @q59[cbcx] @q59[cbep] @q59[cbcp] @q59[qbe] @q59[qbc]
+save i(ec60) i(eb60) i(es60) q60#collector q60#base q60#emitter q60#substrate
+setcs inner = ( q60#collCI q60#baseBI q60#baseBP )
+save $inner
+save @q60[cbe] @q60[cbex] @q60[cbc] @q60[cbcx] @q60[cbep] @q60[cbcp] @q60[qbe] @q60[qbc]
+save i(ec61) i(eb61) i(es61) q61#collector q61#base q61#emitter q61#substrate
+setcs inner = ( q61#collCI q61#baseBI q61#baseBP )
+save $inner
+save @q61[cbe] @q61[cbex] @q61[cbc] @q61[cbcx] @q61[cbep] @q61[cbcp] @q61[qbe] @q61[qbc]
+save i(ec62) i(eb62) i(es62) q62#collector q62#base q62#emitter q62#substrate
+setcs inner = ( q62#collCI q62#baseBI q62#baseBP )
+save $inner
+save @q62[cbe] @q62[cbex] @q62[cbc] @q62[cbcx] @q62[cbep] @q62[cbcp] @q62[qbe] @q62[qbc]
+save i(ec63) i(eb63) i(es63) q63#collector q63#base q63#emitter q63#substrate
+setcs inner = ( q63#collCI q63#baseBI q63#baseBP )
+save $inner
+save @q63[cbe] @q63[cbex] @q63[cbc] @q63[cbcx] @q63[cbep] @q63[cbcp] @q63[qbe] @q63[qbc]
+save i(ec64) i(eb64) i(es64) q64#collector q64#base q64#emitter q64#substrate
+setcs inner = ( q64#collCI q64#baseBI q64#baseBP )
+save $inner
+save @q64[cbe] @q64[cbex] @q64[cbc] @q64[cbcx] @q64[cbep] @q64[cbcp] @q64[qbe] @q64[qbc]
+save i(ec65) i(eb65) i(es65) q65#collector q65#base q65#emitter q65#substrate
+setcs inner = ( q65#collCI q65#baseBI q65#baseBP )
+save $inner
+save @q65[cbe] @q65[cbex] @q65[cbc] @q65[cbcx] @q65[cbep] @q65[cbcp] @q65[qbe] @q65[qbc]
+save i(ec66) i(eb66) i(es66) q66#collector q66#base q66#emitter q66#substrate
+setcs inner = ( q66#collCI q66#baseBI q66#baseBP )
+save $inner
+save @q66[cbe] @q66[cbex] @q66[cbc] @q66[cbcx] @q66[cbep] @q66[cbcp] @q66[qbe] @q66[qbc]
+save i(ec67) i(eb67) i(es67) q67#collector q67#base q67#emitter q67#substrate
+setcs inner = ( q67#collCI q67#baseBI q67#baseBP )
+save $inner
+save @q67[cbe] @q67[cbex] @q67[cbc] @q67[cbcx] @q67[cbep] @q67[cbcp] @q67[qbe] @q67[qbc]
+save i(ec68) i(eb68) i(es68) q68#collector q68#base q68#emitter q68#substrate
+setcs inner = ( q68#collCI q68#baseBI q68#baseBP )
+save $inner
+save @q68[cbe] @q68[cbex] @q68[cbc] @q68[cbcx] @q68[cbep] @q68[cbcp] @q68[qbe] @q68[qbc]
+save i(ec69) i(eb69) i(es69) q69#collector q69#base q69#emitter q69#substrate
+setcs inner = ( q69#collCI q69#baseBI q69#baseBP )
+save $inner
+save @q69[cbe] @q69[cbex] @q69[cbc] @q69[cbcx] @q69[cbep] @q69[cbcp] @q69[qbe] @q69[qbc]
+save i(ec70) i(eb70) i(es70) q70#collector q70#base q70#emitter q70#substrate
+setcs inner = ( q70#collCI q70#baseBI q70#baseBP )
+save $inner
+save @q70[cbe] @q70[cbex] @q70[cbc] @q70[cbcx] @q70[cbep] @q70[cbcp] @q70[qbe] @q70[qbc]
+save i(ec71) i(eb71) i(es71) q71#collector q71#base q71#emitter q71#substrate
+setcs inner = ( q71#collCI q71#baseBI q71#baseBP )
+save $inner
+save @q71[cbe] @q71[cbex] @q71[cbc] @q71[cbcx] @q71[cbep] @q71[cbcp] @q71[qbe] @q71[qbc]
+save i(ec72) i(eb72) i(es72) q72#collector q72#base q72#emitter q72#substrate
+setcs inner = ( q72#collCI q72#baseBI q72#baseBP )
+save $inner
+save @q72[cbe] @q72[cbex] @q72[cbc] @q72[cbcx] @q72[cbep] @q72[cbcp] @q72[qbe] @q72[qbc]
+save i(ec73) i(eb73) i(es73) q73#collector q73#base q73#emitter q73#substrate
+setcs inner = ( q73#collCI q73#baseBI q73#baseBP )
+save $inner
+save @q73[cbe] @q73[cbex] @q73[cbc] @q73[cbcx] @q73[cbep] @q73[cbcp] @q73[qbe] @q73[qbc]
+save i(ec74) i(eb74) i(es74) q74#collector q74#base q74#emitter q74#substrate
+setcs inner = ( q74#collCI q74#baseBI q74#baseBP )
+save $inner
+save @q74[cbe] @q74[cbex] @q74[cbc] @q74[cbcx] @q74[cbep] @q74[cbcp] @q74[qbe] @q74[qbc]
+save i(ec75) i(eb75) i(es75) q75#collector q75#base q75#emitter q75#substrate
+setcs inner = ( q75#collCI q75#baseBI q75#baseBP )
+save $inner
+save @q75[cbe] @q75[cbex] @q75[cbc] @q75[cbcx] @q75[cbep] @q75[cbcp] @q75[qbe] @q75[qbc]
+save i(ec76) i(eb76) i(es76) q76#collector q76#base q76#emitter q76#substrate
+setcs inner = ( q76#collCI q76#baseBI q76#baseBP )
+save $inner
+save @q76[cbe] @q76[cbex] @q76[cbc] @q76[cbcx] @q76[cbep] @q76[cbcp] @q76[qbe] @q76[qbc]
+save i(ec77) i(eb77) i(es77) q77#collector q77#base q77#emitter q77#substrate
+setcs inner = ( q77#collCI q77#baseBI q77#baseBP )
+save $inner
+save @q77[cbe] @q77[cbex] @q77[cbc] @q77[cbcx] @q77[cbep] @q77[cbcp] @q77[qbe] @q77[qbc]
+save i(ec78) i(eb78) i(es78) q78#collector q78#base q78#emitter q78#substrate
+setcs inner = ( q78#collCI q78#baseBI q78#baseBP )
+save $inner
+save @q78[cbe] @q78[cbex] @q78[cbc] @q78[cbcx] @q78[cbep] @q78[cbcp] @q78[qbe] @q78[qbc]
+save i(ec79) i(eb79) i(es79) q79#collector q79#base q79#emitter q79#substrate
+setcs inner = ( q79#collCI q79#baseBI q79#baseBP )
+save $inner
+save @q79[cbe] @q79[cbex] @q79[cbc] @q79[cbcx] @q79[cbep] @q79[cbcp] @q79[qbe] @q79[qbc]
+save i(ec80) i(eb80) i(es80) q80#collector q80#base q80#emitter q80#substrate
+setcs inner = ( q80#collCI q80#baseBI q80#baseBP )
+save $inner
+save @q80[cbe] @q80[cbex] @q80[cbc] @q80[cbcx] @q80[cbep] @q80[cbcp] @q80[qbe] @q80[qbc]
+save i(ec81) i(eb81) i(es81) q81#collector q81#base q81#emitter q81#substrate
+setcs inner = ( q81#collCI q81#baseBI q81#baseBP )
+save $inner
+save @q81[cbe] @q81[cbex] @q81[cbc] @q81[cbcx] @q81[cbep] @q81[cbcp] @q81[qbe] @q81[qbc]
+save i(ec82) i(eb82) i(es82) q82#collector q82#base q82#emitter q82#substrate
+setcs inner = ( q82#collCI q82#baseBI q82#baseBP )
+save $inner
+save @q82[cbe] @q82[cbex] @q82[cbc] @q82[cbcx] @q82[cbep] @q82[cbcp] @q82[qbe] @q82[qbc]
+save i(ec83) i(eb83) i(es83) q83#collector q83#base q83#emitter q83#substrate
+setcs inner = ( q83#collCI q83#baseBI q83#baseBP )
+save $inner
+save @q83[cbe] @q83[cbex] @q83[cbc] @q83[cbcx] @q83[cbep] @q83[cbcp] @q83[qbe] @q83[qbc]
+save i(ec84) i(eb84) i(es84) q84#collector q84#base q84#emitter q84#substrate
+setcs inner = ( q84#collCI q84#baseBI q84#baseBP )
+save $inner
+save @q84[cbe] @q84[cbex] @q84[cbc] @q84[cbcx] @q84[cbep] @q84[cbcp] @q84[qbe] @q84[qbc]
+save i(ec85) i(eb85) i(es85) q85#collector q85#base q85#emitter q85#substrate
+setcs inner = ( q85#collCI q85#baseBI q85#baseBP )
+save $inner
+save @q85[cbe] @q85[cbex] @q85[cbc] @q85[cbcx] @q85[cbep] @q85[cbcp] @q85[qbe] @q85[qbc]
+save i(ec86) i(eb86) i(es86) q86#collector q86#base q86#emitter q86#substrate
+setcs inner = ( q86#collCI q86#baseBI q86#baseBP )
+save $inner
+save @q86[cbe] @q86[cbex] @q86[cbc] @q86[cbcx] @q86[cbep] @q86[cbcp] @q86[qbe] @q86[qbc]
+save i(ec87) i(eb87) i(es87) q87#collector q87#base q87#emitter q87#substrate
+setcs inner = ( q87#collCI q87#baseBI q87#baseBP )
+save $inner
+save @q87[cbe] @q87[cbex] @q87[cbc] @q87[cbcx] @q87[cbep] @q87[cbcp] @q87[qbe] @q87[qbc]
+save i(ec88) i(eb88) i(es88) q88#collector q88#base q88#emitter q88#substrate
+setcs inner = ( q88#collCI q88#baseBI q88#baseBP )
+save $inner
+save @q88[cbe] @q88[cbex] @q88[cbc] @q88[cbcx] @q88[cbep] @q88[cbcp] @q88[qbe] @q88[qbc]
+save i(ec89) i(eb89) i(es89) q89#collector q89#base q89#emitter q89#substrate
+setcs inner = ( q89#collCI q89#baseBI q89#baseBP )
+save $inner
+save @q89[cbe] @q89[cbex] @q89[cbc] @q89[cbcx] @q89[cbep] @q89[cbcp] @q89[qbe] @q89[qbc]
+save i(ec90) i(eb90) i(es90) q90#collector q90#base q90#emitter q90#substrate
+setcs inner = ( q90#collCI q90#baseBI q90#baseBP )
+save $inner
+save @q90[cbe] @q90[cbex] @q90[cbc] @q90[cbcx] @q90[cbep] @q90[cbcp] @q90[qbe] @q90[qbc]
+save i(ec91) i(eb91) i(es91) q91#collector q91#base q91#emitter q91#substrate
+setcs inner = ( q91#collCI q91#baseBI q91#baseBP )
+save $inner
+save @q91[cbe] @q91[cbex] @q91[cbc] @q91[cbcx] @q91[cbep] @q91[cbcp] @q91[qbe] @q91[qbc]
+save i(ec92) i(eb92) i(es92) q92#collector q92#base q92#emitter q92#substrate
+setcs inner = ( q92#collCI q92#baseBI q92#baseBP )
+save $inner
+save @q92[cbe] @q92[cbex] @q92[cbc] @q92[cbcx] @q92[cbep] @q92[cbcp] @q92[qbe] @q92[qbc]
+save i(ec93) i(eb93) i(es93) q93#collector q93#base q93#emitter q93#substrate
+setcs inner = ( q93#collCI q93#baseBI q93#baseBP )
+save $inner
+save @q93[cbe] @q93[cbex] @q93[cbc] @q93[cbcx] @q93[cbep] @q93[cbcp] @q93[qbe] @q93[qbc]
+save i(ec94) i(eb94) i(es94) q94#collector q94#base q94#emitter q94#substrate
+setcs inner = ( q94#collCI q94#baseBI q94#baseBP )
+save $inner
+save @q94[cbe] @q94[cbex] @q94[cbc] @q94[cbcx] @q94[cbep] @q94[cbcp] @q94[qbe] @q94[qbc]
+save i(ec95) i(eb95) i(es95) q95#collector q95#base q95#emitter q95#substrate
+setcs inner = ( q95#collCI q95#baseBI q95#baseBP )
+save $inner
+save @q95[cbe] @q95[cbex] @q95[cbc] @q95[cbcx] @q95[cbep] @q95[cbcp] @q95[qbe] @q95[qbc]
+save i(ec96) i(eb96) i(es96) q96#collector q96#base q96#emitter q96#substrate
+setcs inner = ( q96#collCI q96#baseBI q96#baseBP )
+save $inner
+save @q96[cbe] @q96[cbex] @q96[cbc] @q96[cbcx] @q96[cbep] @q96[cbcp] @q96[qbe] @q96[qbc]
+save i(ec97) i(eb97) i(es97) q97#collector q97#base q97#emitter q97#substrate
+setcs inner = ( q97#collCI q97#baseBI q97#baseBP )
+save $inner
+save @q97[cbe] @q97[cbex] @q97[cbc] @q97[cbcx] @q97[cbep] @q97[cbcp] @q97[qbe] @q97[qbc]
+save i(ec98) i(eb98) i(es98) q98#collector q98#base q98#emitter q98#substrate
+setcs inner = ( q98#collCI q98#baseBI q98#baseBP )
+save $inner
+save @q98[cbe] @q98[cbex] @q98[cbc] @q98[cbcx] @q98[cbep] @q98[cbcp] @q98[qbe] @q98[qbc]
+save i(ec99) i(eb99) i(es99) q99#collector q99#base q99#emitter q99#substrate
+setcs inner = ( q99#collCI q99#baseBI q99#baseBP )
+save $inner
+save @q99[cbe] @q99[cbex] @q99[cbc] @q99[cbcx] @q99[cbep] @q99[cbcp] @q99[qbe] @q99[qbc]
+save i(ec100) i(eb100) i(es100) q100#collector q100#base q100#emitter q100#substrate
+setcs inner = ( q100#collCI q100#baseBI q100#baseBP )
+save $inner
+save @q100[cbe] @q100[cbex] @q100[cbc] @q100[cbcx] @q100[cbep] @q100[cbcp] @q100[qbe] @q100[qbc]
+dc vx 0 9 1
+write vbic_parameters.raw all
+quit
+.endc
+.end

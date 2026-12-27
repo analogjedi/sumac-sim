@@ -10,7 +10,7 @@ mod toy;
 
 use formula::{flow, largest, tanh, zero, Bench, Trace, D, VT};
 use sumac_circuit::{Integration, Source, Sweep, SweepScale, SweepTarget, Wave};
-use sumac_engine::{Cancel, Error, Simulator, TranSpec};
+use sumac_engine::{Cancel, Error, SetBy, Simulator, TranSpec};
 use sumac_num::C64;
 use std::f64::consts::TAU;
 
@@ -1140,6 +1140,220 @@ fn many_sources_may_be_set_at_the_same_time() {
     };
     let (one, all) = (first_step(1), first_step(16));
     assert!(all > 0.5 * one, "first step {all:e} s after 16 calls, {one:e} s after one");
+}
+
+/// A load settles in 40 fs. One step could cross the whole 500 ps ramp, with
+/// both stages already on the settled line. Then its ends were right to 1 nV
+/// but the straight line between them missed 142 uV, at both ends of the ramp.
+#[test]
+fn the_lines_follow_both_corners_of_an_external_ramp() {
+    let (edge, stop, tau) = (50e-9, 55e-9, 20.0 * 2e-15);
+    let (slow, fast) = (500e-12, 1e-12);
+    for bus in [vec![(0.0, slow)], vec![(1.8, slow)], vec![(0.0, fast)], vec![(1.8, fast)],
+                vec![(0.0, slow), (1.8, fast)], vec![(1.8, fast), (0.0, slow)]] {
+        let mut b = Bench::new();
+        (b.c.options.reltol, b.c.options.vntol, b.c.options.abstol) = (1e-5, 1e-8, 1e-13);
+        let allowance = 1.8 * b.c.options.reltol * b.c.options.trtol;
+        let mut changes = Vec::new();
+        let mut loads = Vec::new();
+        for (k, &(initial, length)) in bus.iter().enumerate() {
+            let a = b.node(&format!("bit{k}"));
+            let o = b.node(&format!("load{k}"));
+            let src = b.v(a, 0, Source::wave(Wave::External { initial }));
+            b.r(a, o, 20.0);
+            b.cap(o, 0, 2e-15);
+            changes.push((src, 1.8 - initial, length));
+            loads.push(o as usize);
+        }
+        let mut s = b.sim();
+        s.start_transient(&spec(slow, stop)).unwrap();
+        advance(&mut s, edge);
+        // Changing a source must discard a proposal under the old drive.
+        s.propose(stop).unwrap();
+        if let [(id, value, ramp)] = changes[..] {
+            s.set_external(id, value, ramp).unwrap();
+        } else {
+            s.set_externals(&changes).unwrap();
+        }
+        let mut longest = 0.0_f64;
+        while s.time() < stop {
+            let t = s.time();
+            let next = s.propose(stop).unwrap();
+            let x = s.committed();
+            let y = s.proposed().unwrap().1;
+            for (&o, &(initial, length)) in loads.iter().zip(&bus) {
+                // The 1 ps slew excites a 72 mV bend. Check it to the transient
+                // tolerance of the full swing and the original fixture to 1 uV.
+                let limit = if length == slow { 1e-6 } else { allowance };
+                for k in 1..=100 {
+                    let part = k as f64 / 100.0;
+                    let at = t - edge + (next - t) * part;
+                    let want = initial + (1.8 - 2.0 * initial) * filtered_edge(at, length, tau);
+                    let got = x[o] + part * (y[o] - x[o]);
+                    assert!((got - want).abs() < limit, "{bus:?} load {o}, {at:e} s into edge: {got} V instead of {want} V");
+                }
+            }
+            longest = longest.max(next - t);
+            s.commit(false);
+        }
+        assert!(longest > 0.99 * slow, "the bound outlasted the edge");
+        assert!(s.warnings().is_empty(), "{:?}", s.warnings());
+    }
+}
+
+/// A host overwrites a proposed step halfway through a rise, then holds
+/// the driver where it is. The load still has to catch up with that level.
+#[test]
+fn stopping_an_external_ramp_is_itself_a_corner() {
+    let mut b = Bench::new();
+    (b.c.options.reltol, b.c.options.vntol, b.c.options.abstol) = (1e-5, 1e-8, 1e-13);
+    let (a, o) = (b.node("bit"), b.node("load"));
+    let src = b.v(a, 0, external());
+    b.r(a, o, 20.0);
+    b.cap(o, 0, 2e-15);
+    let mut s = b.sim();
+    s.start_transient(&spec(500e-12, 51e-9)).unwrap();
+    advance(&mut s, 50e-9);
+    s.set_external(src, 1.8, 1e-9).unwrap();
+    let cut = 50.5e-9;
+    advance(&mut s, cut);
+    let goal = s.committed()[a as usize];
+    let lag = goal - s.committed()[o as usize];
+    assert!((lag - 72e-6).abs() < 1e-9);
+    s.propose(51e-9).unwrap();
+    s.set_external(src, 0.0, 1e-9).unwrap();
+    s.set_external(src, goal, 1e-9).unwrap();
+    while s.time() < 51e-9 {
+        let t = s.time();
+        let next = s.propose(51e-9).unwrap();
+        let mid = 0.5 * (s.committed()[o as usize] + s.proposed().unwrap().1[o as usize]);
+        let want = goal - lag * (-((t - cut) + (next - cut)) / (2.0 * 40e-15)).exp();
+        assert!((mid - want).abs() < 1e-6, "{mid} V instead of {want} V between {t:e} and {next:e}");
+        s.commit(false);
+    }
+}
+
+/// A host computes when a ramp ends, and may get there one rounding after the engine. An order to
+/// hold the level is then still given at the end of the ramp, where the load has yet to catch up.
+#[test]
+fn a_ramp_may_be_held_one_rounding_after_its_end() {
+    for late in 0..3 {
+        let mut b = Bench::new();
+        (b.c.options.reltol, b.c.options.vntol, b.c.options.abstol) = (1e-5, 1e-8, 1e-13);
+        let (a, o) = (b.node("bit"), b.node("load"));
+        let src = b.v(a, 0, external());
+        b.r(a, o, 20.0);
+        b.cap(o, 0, 2e-15);
+        let mut s = b.sim();
+        let (start, length, stop) = (50e-9, 500e-12, 51e-9);
+        s.start_transient(&spec(length, stop)).unwrap();
+        advance(&mut s, start);
+        s.set_external(src, 1.8, length).unwrap();
+        let end = f64::from_bits((start + length).to_bits() + late);
+        advance(&mut s, end);
+        s.set_external(src, 1.8, length).unwrap();
+        let lag = 1.8 / length * 40e-15;
+        while s.time() < stop {
+            let (t, before) = (s.time(), s.committed()[o as usize]);
+            let next = s.propose(stop).unwrap();
+            let mid = 0.5 * (before + s.proposed().unwrap().1[o as usize]);
+            let want = 1.8 - lag * (-((t - end) + (next - end)) / (2.0 * 40e-15)).exp();
+            assert!((mid - want).abs() < 1e-6, "{late} roundings late: {mid} V instead of {want} V from {t:e} to {next:e}");
+            s.commit(false);
+        }
+    }
+}
+
+/// The first step after the start of a ramp is short because of the ramp, also where the engine would
+/// have gone on with the longest step allowed. It counts as one that begins anew.
+#[test]
+fn a_step_that_a_ramp_keeps_short_counts_as_one_after_a_corner() {
+    let mut b = Bench::new();
+    let (a, o) = (b.node("bit"), b.node("load"));
+    let src = b.v(a, 0, external());
+    b.r(a, o, 20.0);
+    b.cap(o, 0, 2e-15);
+    let mut s = b.sim();
+    let (longest, start) = (500e-12, 50e-9);
+    s.start_transient(&spec(longest, 60e-9)).unwrap();
+    advance(&mut s, start);
+    let before = s.stats();
+    // Longer than the longest step, so that no corner is near.
+    s.set_external(src, 1.8, 5e-9).unwrap();
+    let step = s.propose(60e-9).unwrap() - start;
+    s.commit(false);
+    let after = s.stats();
+    assert!(step < 0.1 * longest, "{step:e} s");
+    let counted = |by: SetBy| after.set_by[by as usize] - before.set_by[by as usize];
+    assert_eq!((counted(SetBy::Restart), counted(SetBy::Longest)), (1, 0));
+    assert_eq!(after.set_by.iter().sum::<u64>(), after.accepted);
+}
+
+/// What counts at a write is how much the slope changes. A controller that follows a smooth curve
+/// with one ramp after the other changes it little: that costs 5.4 steps for each write here, and
+/// 8.0 if every ramp counts with all of its slope.
+#[test]
+fn ramps_that_follow_a_smooth_curve_cost_few_steps() {
+    let mut b = Bench::new();
+    let (a, o) = (b.node("in"), b.node("out"));
+    let src = b.v(a, 0, external());
+    b.r(a, o, 1e3);
+    b.cap(o, 0, 10e-9);
+    let mut s = b.sim();
+    let (period, writes) = (1e-6, 300);
+    s.start_transient(&spec(period, writes as f64 * period)).unwrap();
+    for k in 0..writes {
+        s.set_external(src, (0.02 * std::f64::consts::PI * k as f64).sin(), period).unwrap();
+        advance(&mut s, (k + 1) as f64 * period);
+    }
+    let steps = s.stats().accepted;
+    assert!(steps < 2000, "{steps} steps for {writes} writes");
+}
+
+/// Compare the lines on the union of two independent grids. Give the
+/// tabulated source a short first step at each corner, the external one none.
+#[test]
+fn an_external_ramp_agrees_with_a_resolved_table() {
+    let (start, length, stop) = (50e-9, 500e-12, 51e-9);
+    let end = start + length;
+    let sample = |table| {
+        let mut b = Bench::new();
+        (b.c.options.reltol, b.c.options.vntol, b.c.options.abstol) = (1e-5, 1e-8, 1e-13);
+        let (a, o) = (b.node("bit"), b.node("load"));
+        let src = if table {
+            let points = vec![(0.0, 0.0), (start, 0.0), (end, 1.8)];
+            Source::wave(Wave::Pwl { points, delay: 0.0, repeat_from: None })
+        } else {
+            external()
+        };
+        let driver = b.v(a, 0, src);
+        b.r(a, o, 20.0);
+        b.cap(o, 0, 2e-15);
+        let mut s = b.sim();
+        s.start_transient(&spec(length, stop)).unwrap();
+        advance(&mut s, start);
+        if !table {
+            s.set_external(driver, 1.8, length).unwrap();
+        }
+        let mut rows = vec![(start, s.committed()[o as usize])];
+        while s.time() < stop {
+            let t = s.time();
+            let limit = if table && (t == start || t == end) { t + 5e-15 } else { stop };
+            let next = s.propose(limit).unwrap();
+            s.commit(false);
+            rows.push((next, s.committed()[o as usize]));
+        }
+        rows
+    };
+    let (host, table) = (sample(false), sample(true));
+    for (points, other) in [(&host, &table), (&table, &host)] {
+        for &(t, v) in &points[1..] {
+            let k = other.partition_point(|p| p.0 < t);
+            let ((a, x), (b, y)) = (other[k - 1], other[k]);
+            let line = x + (y - x) * ((t - a) / (b - a));
+            assert!((line - v).abs() < 1e-6, "{line} V and {v} V at {t:e} s");
+        }
+    }
 }
 
 /// A caller may try a step and discard it. Whoever looks only at committed

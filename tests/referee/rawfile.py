@@ -85,19 +85,20 @@ def read(path):
                 values.extend(float(t) for t in tokens[p * per_point + 1:(p + 1) * per_point])
         if len(values) != total:
             raise ValueError(f"{path}: plot '{title}' is truncated ({len(values)} of {total} numbers)")
+        # An operating point, and what is found at one, has no axis; every column is a signal.
+        found = title.lower() in ("transfer function", "pole-zero analysis") or title.lower() == "sensitivity analysis" and not cplx
         columns = []
         for v in range(nvar):
             if cplx:
                 re = values[2 * v::2 * nvar]
                 im = values[2 * v + 1::2 * nvar]
                 column = [complex(a, b) for a, b in zip(re, im)]
-                if v == 0:
+                if v == 0 and not found:
                     column = array("d", re)
             else:
                 column = values[v::nvar]
             columns.append(column)
-        # ngspice gives an operating point no axis; every column is a signal.
-        if title.lower() == "operating point" and names[0] not in ("sweep", "time"):
+        if found or title.lower() == "operating point" and names[0] not in ("sweep", "time"):
             names.insert(0, "sweep")
             columns.insert(0, array("d", [0.0] * npoint))
         plots.append(Plot(title, names, columns, head.get("title", "")))

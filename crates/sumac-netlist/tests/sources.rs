@@ -8,7 +8,7 @@
 mod common;
 
 use common::*;
-use sumac_circuit::{Source, Wave};
+use sumac_circuit::{Circuit, Distribution, Noise, Random, Source, Wave};
 
 fn source(text: &str) -> Source {
     let c = circuit(&format!("v1 a 0 {text}\n.tran 1n 1u"));
@@ -168,8 +168,7 @@ fn mistakes_in_sources() {
         ("pwl(0 0 1n)", "'pwl' needs pairs of a time and a value, but has 3 numbers"),
         ("pwl(0 0 2n 1 1n 0)", "waveform time 0.000000001 does not come after 0.000000002"),
         ("pwl(0 0 2n 1) r=1n", "the waveform cannot repeat from 0.000000001, which is not one of its times"),
-        ("pwl(file=\"x.txt\")", "'file' is not supported"),
-        ("trnoise(1 2 3)", "'trnoise' sources are not supported"),
+        ("pwl(file=\"x.txt\")", "'v1': cannot find 'x.txt' (looked in '.')"),
         ("external 5", "'external' takes no values, not 1"),
         ("sin(0 1 1meg) r=5", "'r' only belongs to 'pwl'"),
         ("sin(0 1) pulse(0 1)", "'v1' has two waveforms"),
@@ -214,4 +213,129 @@ fn two_values_at_one_time_are_a_short_edge() {
     assert_eq!(points, [(0.0, 0.0), (1e-3 * 1e-9, 5.0), (1e-9, 5.0)]);
     let (points, _) = read("pwl(0 0 1n 1 1n 0)");
     assert_eq!(points, [(0.0, 0.0), (1e-9, 1.0), (1e-9 + 1e-3 * 1e-9, 0.0)]);
+}
+
+fn noise(c: &Circuit, name: &str) -> Noise {
+    match device(c, name).source.as_ref().unwrap().wave.clone() {
+        Some(Wave::Noise(n)) => *n,
+        other => panic!("{name}: {other:?}"),
+    }
+}
+
+fn random(text: &str) -> Random {
+    match wave(text) {
+        Wave::Random(r) => r,
+        other => panic!("{text}: {other:?}"),
+    }
+}
+
+#[test]
+fn noise_has_seven_numbers() {
+    let c = circuit("v1 a 0 dc 2 ac 3 trnoise(1m, 'n' 1 2m 5m 20u 40u)\ni1 b 0 trnoise 1u 1n\nv3 c 0 trnoise(0 0 0 0)\n.param n=1n\n.tran 1n 1u");
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    let n = noise(&c, "v1");
+    assert_eq!([n.offset, n.rms, n.step, n.exponent, n.flicker_rms], [2.0, 1e-3, 1e-9, 1.0, 2e-3]);
+    assert_eq!([n.height, n.capture, n.emission], [5e-3, 20e-6, 40e-6]);
+    assert_eq!((n.samples(), n.flicker.len(), n.flicker[0]), (1001, 1001, 0.0));
+    let s = device(&c, "v1").source.as_ref().unwrap();
+    assert_eq!((s.dc_value(), s.value(0.0), s.ac_mag), (2.0, 2.0, 3.0));
+    let n = noise(&c, "i1");
+    assert_eq!((n.rms, n.step, n.flicker.len()), (1e-6, 1e-9, 0));
+    let s = device(&c, "v3").source.as_ref().unwrap();
+    assert_eq!((s.dc_value(), s.value(3e-7), s.next_corner(0.0)), (0.0, 0.0, f64::INFINITY));
+}
+
+#[test]
+fn random_values_have_a_type_a_step_a_delay_and_two_parameters() {
+    let r = random("dc 1 trrandom(2 10u 25u 0.1 3)");
+    assert_eq!((r.offset, r.law, r.step, r.delay, r.a, r.b), (1.0, Distribution::Normal, 1e-5, 2.5e-5, 0.1, 3.0));
+    // An edge is as long as the step of .tran, or a thousandth of its own step.
+    assert_eq!((r.edge, random("trrandom(3 10n)").edge), (1e-9, 1e-3 * 10e-9));
+    let r = random("trrandom(1 1u)");
+    assert_eq!((r.law, r.delay, r.a, r.b), (Distribution::Uniform, 0.0, 1.0, 0.0));
+    assert_eq!(source("trrandom(4 1u 0 3 2)").dc_value(), 0.0);
+    assert_eq!(source("trrandom(4 1u 0 3 2)").value(0.0), 2.0);
+}
+
+/// A number belongs to the seed, the full name of the source and its place, and to nothing else.
+#[test]
+fn random_numbers_belong_to_their_source() {
+    let deck = "v1 a 0 trnoise(1 1n 1 1 1 10n 10n)\nv2 b 0 trnoise(1 1n 1 1 1 10n 10n)\nv3 r 0 trrandom(2 1n)\n\
+                .subckt s p\nv1 p 0 trnoise(1 1n)\n.ends\nx1 c s\nx2 d s\n";
+    let values = |c: &Circuit, name: &str| -> Vec<u64> {
+        let s = device(c, name).source.as_ref().unwrap();
+        (0..2000).map(|k| s.value(k as f64 * 0.5e-9).to_bits()).collect()
+    };
+    let c = circuit(&format!("{deck}.tran 1n 1u"));
+    let all: Vec<_> = ["v1", "v2", "v3", "x1.v1", "x2.v1"].map(|n| values(&c, n)).into();
+    for (k, a) in all.iter().enumerate() {
+        assert!(!all[..k].contains(a), "source {k}");
+    }
+    // Other cards, another order, another stop time, the seed that is taken anyway.
+    let more = circuit(&format!("x2 d s\nv0 z 0 trnoise(1 1n 1 1)\n.options seed=1\n{}\n.tran 1n 3u", deck.replace("x2 d s\n", "")));
+    for (name, a) in ["v1", "v2", "v3", "x1.v1", "x2.v1"].iter().zip(&all) {
+        assert_eq!(&values(&more, name), a, "{name}");
+    }
+    let other = circuit(&format!("{deck}.options seed=2\n.tran 1n 1u"));
+    for (name, a) in ["v1", "v2", "v3", "x1.v1", "x2.v1"].iter().zip(&all) {
+        assert_ne!(&values(&other, name), a, "{name}");
+    }
+}
+
+/// Two `.tran` cards share the source: its noise has to last for the longer one.
+#[test]
+fn noise_is_made_for_the_longest_analysis() {
+    let c = circuit("v1 a 0 trnoise(0 1n 1 1)\n.tran 1n 1u\n.tran 1n 3u");
+    assert_eq!(noise(&c, "v1").samples(), 3002);
+    // Without any there is nothing to last for, and nothing to refuse.
+    let c = circuit("v1 a 0 dc 1 trnoise(0 1f 1 1)\nr1 a 0 1\n.op");
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+}
+
+#[test]
+fn noise_that_makes_no_sense_is_refused() {
+    let step = "'trnoise' has an amplitude but no time step: its second number must be above 0";
+    let times = "'trnoise' with steps needs a capture time and an emission time above 0";
+    for (text, message) in [
+        ("trnoise()", "'trnoise' takes at least 1 values, not 0"),
+        (
+            "trnoise(1 2 3 4 5 6 7 8)",
+            "'trnoise' takes up to 7 numbers (rms, step, exponent and rms of the 1/f part, height, capture time and emission time of the \
+             steps), and this one has 8",
+        ),
+        ("trnoise(1)", step),
+        ("trnoise(1 0)", step),
+        ("trnoise(0 0 1 1)", step),
+        ("trnoise(-1 1n)", "'trnoise': the rms value must not be negative"),
+        ("trnoise(1 -1n)", "'trnoise': the step must not be negative"),
+        ("trnoise(0 1n 1 -1)", "'trnoise': the rms of the 1/f part must not be negative"),
+        ("trnoise(0 0 0 0 -1 1u 1u)", "'trnoise': the height of the steps must not be negative"),
+        ("trnoise(0 0 0 0 1)", times),
+        ("trnoise(0 0 0 0 1 1u)", times),
+        ("trnoise(0 0 0 0 1 -1u 1u)", times),
+        ("trnoise(0 1n 2.5 1)", "'trnoise': the exponent of the 1/f part must be above 0 and below 2, and this one is 2.5"),
+        ("trnoise(0 1n 2 1)", "'trnoise': the exponent of the 1/f part must be above 0 and below 2, and this one is 2"),
+        ("trnoise(0 1n 0 1)", "'trnoise': the exponent of the 1/f part must be above 0 and below 2, and this one is 0"),
+        (
+            "trnoise(0 0.2p 1 1)",
+            "'trnoise': the 1/f part would need 5000002 values (stop time / step), and up to 2097152 are made: use a longer step or \
+             leave the 1/f part out",
+        ),
+        (
+            "trnoise(0 0 0 0 1 1f 1f)",
+            "'trnoise': the steps would change the level more than 2097152 times until the stop time: use longer capture and emission times",
+        ),
+        ("trrandom(1)", "'trrandom' takes 2 to 5 values, not 1"),
+        ("trrandom(7 1n)", "'trrandom' needs a type from 1 to 4 (uniform, normal, exponential, Poisson), and this one has 7"),
+        ("trrandom(1.5 1n)", "'trrandom' needs a type from 1 to 4 (uniform, normal, exponential, Poisson), and this one has 1.5"),
+        ("trrandom(1 0)", "'trrandom' needs a time step above 0"),
+        ("trrandom(1 -1n)", "'trrandom' needs a time step above 0"),
+        ("trrandom(1 1n -1n)", "'trrandom': the delay must not be negative"),
+        ("trrandom(3 1n 0 0)", "'trrandom' of type 3 needs a mean above 0"),
+        ("trrandom(4 1n 0 -2)", "'trrandom' of type 4 needs a mean above 0 and up to 500, and this one has -2"),
+        ("trrandom(4 1n 0 1000)", "'trrandom' of type 4 needs a mean above 0 and up to 500, and this one has 1000"),
+        ("pat(1 0 0 1n 1n 1n b01)", "'pat' sources are not supported"),
+    ] {
+        assert_eq!(error(&format!("v1 a 0 {text}\n.tran 1n 1u")), format!("test.cir:2: {message}"), "{text}");
+    }
 }

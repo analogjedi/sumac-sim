@@ -342,7 +342,7 @@ r2 b 0 1k
         "deck.cir:13: cannot record 'v(nosuch)': there is no node 'nosuch'",
         "deck.cir:13: '.print': other is left out: there is no signal, parameter or constant 'other'",
         "deck.cir:15: '.print': the deck runs no noise analysis",
-        "deck.cir:16: '.print': it prints nothing, because 'v(a)' is not an analysis: op, dc, ac, tran or noise comes first",
+        "deck.cir:16: '.print': it prints nothing, because 'v(a)' is not an analysis: op, dc, ac, tran, noise, tf, sens or pz comes first",
     ]);
 }
 

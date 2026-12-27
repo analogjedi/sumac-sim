@@ -1,0 +1,4 @@
+# tools/test_clippy.py looks for these, and only for these.
+disallowed-methods = [
+    { path = "f64::mul_add", reason = "in a build for x86-64 processors without the instruction this is the C library's: call sumac_num::math::fma" },
+]

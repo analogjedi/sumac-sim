@@ -344,7 +344,7 @@ impl Session<'_, '_> {
             })
             .filter(|(id, what)| !circuit.saves.contains(&Save::Internal(*id, what.to_string())))
             .collect();
-        if wanted.is_empty() || matches!(circuit.analyses[..], [Analysis::Noise { .. }]) {
+        if wanted.is_empty() || matches!(circuit.analyses[..], [Analysis::Noise { .. } | Analysis::Tf { .. } | Analysis::Sens { .. } | Analysis::Pz { .. }]) {
             return Vec::new();
         }
         // A circuit that cannot be built says so when it is run.
@@ -826,7 +826,7 @@ fn made(plot: &Plot, analysis: &Analysis) -> Made {
         kind,
         title: plot.info.name.clone(),
         vectors: vectors.collect(),
-        scale: (!matches!(kind, Kind::Op | Kind::NoiseTotal | Kind::Other)).then_some(0),
+        scale: after::scale(kind, &plot.info),
         rows: after::rows(plot),
         measured: Vec::new(),
         tran: match *analysis {
@@ -838,7 +838,7 @@ fn made(plot: &Plot, analysis: &Analysis) -> Made {
 
 /// The plot of a raw file. It is complex if any of its vectors is.
 fn from_sheet(sheet: &Sheet) -> Plot {
-    const UNITS: [Unit; 7] = [Unit::Volt, Unit::Ampere, Unit::Second, Unit::Hertz, Unit::Celsius, Unit::VoltPerRootHertz, Unit::AmperePerRootHertz];
+    const UNITS: [Unit; 10] = [Unit::Volt, Unit::Ampere, Unit::Second, Unit::Hertz, Unit::Celsius, Unit::VoltPerRootHertz, Unit::AmperePerRootHertz, Unit::Ohm, Unit::Siemens, Unit::RadPerSecond];
     let complex = sheet.vectors.iter().any(|v| matches!(v.values, Values::Complex(_)));
     let signal = |v: &Vector| Signal::new(v.name.clone(), UNITS.into_iter().find(|u| u.symbol() == v.unit).unwrap_or(Unit::None));
     let mark = |row: &Row| match row {

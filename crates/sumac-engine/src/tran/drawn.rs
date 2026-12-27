@@ -44,11 +44,11 @@
 //! when it is done, without `u` ([`Stepper::draw_first`]).
 
 use super::newton::{Of, Signed};
-use super::point::{settled, Basis, BEND, SAME};
+use super::point::{settled, Basis, BEND, REACH, SAME};
 use super::{greater, loose, Attempt, Formula, Setting, Stepper, MISSED, REJECT};
-use crate::equations::{Equations, Hold, Mode, Values};
+use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::solver::{finite, Reference};
-use crate::{Core, Error};
+use crate::{Core, Error, ErrorTerm};
 use sumac_device::Limiting;
 
 /// Part of the distance between prediction and solution that counts as error. The error of
@@ -63,6 +63,10 @@ const AMPS_DRAWN: f64 = 0.3;
 const AMPS_FIRST: f64 = 0.5;
 /// A state that has to be moved by this many tolerances is not that of a smooth wave.
 const GUARD: f64 = 4.0;
+/// More than this part of [`GUARD`] is far. What the drawing moves is found with the derivatives at
+/// hand, and up to [`REJECT`] a step is still kept: there they have to hold as well as anywhere, and
+/// are not tried beyond [`BEND`]. See [`REACH`] for what that was measured with.
+const MOVED_FAR: f64 = 1.0;
 /// Weight of what a break within the step does to the charge that a source delivers: see
 /// [`Breaks`].
 const BREAK: f64 = 1.5;
@@ -75,9 +79,9 @@ const AFTER_UNDRAWN: f64 = 0.9;
 /// Further from the solution than this many tolerances there is nothing to draw yet.
 const NEAR: f64 = 10.0;
 /// `C p` was found with the capacitances of the place where the derivatives were taken. They
-/// hold at the end of the step if the devices are within [`BEND`] bend lengths of that place,
-/// and if the last evaluations leave no more over for a source than this many tolerances of
-/// its current. Where a capacitance has jumped on the way, that is hundreds of them.
+/// are taken to hold at the end of the step if the devices are within [`REACH`] bend lengths of
+/// that place, and if the last evaluations leave no more over for a source than this many
+/// tolerances of its current. Where a capacitance has jumped on the way, that is hundreds of them.
 const UNFORESEEN: f64 = 1.0;
 /// The most by which a mode that grows as `exp(s t)` may grow in a step, as the part `s h / 2` of
 /// what the rule would turn round, at a `reltol` of 1e-3. The logarithm of its growth is then
@@ -132,6 +136,8 @@ pub(super) struct Drawing {
     end: Vec<f64>,
     /// The end of the step before it was drawn, with all that belongs to it.
     before: Undrawn,
+    /// The terms of the error of the state drawn last, in the order of [`ErrorTerm`].
+    terms: [f64; ErrorTerm::NAMES.len()],
 }
 
 #[derive(Default)]
@@ -146,6 +152,8 @@ struct Undrawn {
     current: Vec<f64>,
     charge: Vec<f64>,
     memory: Vec<f64>,
+    /// See [`Equations::keep_along`].
+    along: Vec<f64>,
 }
 
 impl Drawing {
@@ -166,12 +174,18 @@ impl Drawing {
             slope: zero(),
             end: zero(),
             before: Undrawn::default(),
+            terms: [0.0; ErrorTerm::NAMES.len()],
         }
+    }
+    /// One more part of the error counts under this name.
+    fn count(&mut self, term: ErrorTerm, error: f64) {
+        let known = &mut self.terms[term as usize];
+        *known = greater(*known, error);
     }
 }
 
 impl Undrawn {
-    fn keep(&mut self, s: &Stepper) {
+    fn keep(&mut self, eq: &Equations, s: &Stepper) {
         self.x.clone_from(&s.x1);
         self.estimate.clone_from(&s.estimate);
         self.q.clone_from(&s.q1);
@@ -182,8 +196,9 @@ impl Undrawn {
         self.current.clone_from(&s.values.current);
         self.charge.clone_from(&s.values.charge);
         self.memory.clone_from(&s.values.new_memory);
+        eq.keep_along(&s.values.q, &mut self.along);
     }
-    fn give_back(&self, s: &mut Stepper) {
+    fn give_back(&self, eq: &Equations, s: &mut Stepper) {
         s.x1.copy_from_slice(&self.x);
         s.q1.copy_from_slice(&self.q);
         s.rate1.copy_from_slice(&self.rate);
@@ -193,6 +208,7 @@ impl Undrawn {
         s.values.current.copy_from_slice(&self.current);
         s.values.charge.copy_from_slice(&self.charge);
         s.values.new_memory.copy_from_slice(&self.memory);
+        eq.give_back_along(&self.along, &mut s.values.q);
         // The charges in `q1` are those of the solution already.
         s.moved = true;
     }
@@ -297,11 +313,11 @@ impl Stepper {
         let attempt = self.one_stage(core, t1, m, s)?;
         let Attempt::Done { error, .. } = attempt else { return Ok(attempt) };
         let undrawn = greater(error, self.worst(&core.eq, &core.opt, |u| self.estimate[u]));
-        d.before.keep(self);
+        d.before.keep(&core.eq, self);
         if let Drawn::Yes(attempt) = self.together(core, t1, s, Guess::Solution, d)? {
             return Ok(attempt);
         }
-        d.before.give_back(self);
+        d.before.give_back(&core.eq, self);
         self.is_drawn = false;
         Ok(Attempt::Done { error: undrawn, volts: undrawn })
     }
@@ -378,7 +394,9 @@ impl Stepper {
             } else if self.accepts(core, alpha, update, by) {
                 Found::Yes
             } else {
-                self.close_in(core, t1, alpha, update)?
+                // Where the drawing had to move the state far, all hangs on its derivatives.
+                let far = d.terms[ErrorTerm::Guard as usize] > MOVED_FAR;
+                self.close_in(core, t1, alpha, update, if far { BEND } else { REACH })?
             };
             match found {
                 Found::Yes => return self.arrived(core, t1, alpha, s, guess, error, d),
@@ -412,7 +430,9 @@ impl Stepper {
             return Ok(None);
         }
         let amps = self.amps_over(core, h, &d.moved, AMPS_DRAWN);
-        let undrawn = greater(miss, self.guard(core, t1, h, &d.moved));
+        let guard = self.guard(core, t1, h, &d.moved);
+        d.terms = [miss, guard, amps, 0.0, 0.0, 0.0, 0.0];
+        let undrawn = greater(miss, guard);
         let error = greater(undrawn, amps);
         if error > REJECT {
             return Ok(Some((error, undrawn)));
@@ -437,6 +457,8 @@ impl Stepper {
         // in a shorter one a third of `z`, but in between it passes through zero.
         let volts = CAUTION_DRAWN * self.worst(&core.eq, &core.opt, |u| d.over[u]);
         let amps = self.amps_over(core, h, &d.over, CAUTION_DRAWN * AMPS_DRAWN);
+        d.count(ErrorTerm::VoltsOver, volts);
+        d.count(ErrorTerm::CurrentsOver, amps);
         let volts = greater(undrawn, volts);
         let error = greater(error, greater(volts, amps));
         for u in 1..n {
@@ -488,6 +510,18 @@ impl Stepper {
         eq.nodes().map(|u| 0.5 * (self.rate1[u] - d.rate[u] - d.over_charge[u]).abs()).sum()
     }
 
+    /// Which term the `error` of the step just drawn is; of equal ones the first.
+    pub(super) fn largest_term(&self, error: f64) -> ErrorTerm {
+        use ErrorTerm::*;
+        let terms = &self.drawing.as_ref().expect("in place between the steps").terms;
+        let largest = [Miss, Guard, CurrentsMoved, VoltsOver, CurrentsOver, Break, NotDrawn]
+            .into_iter()
+            .reduce(|a, b| if terms[b as usize] > terms[a as usize] { b } else { a })
+            .expect("there are terms");
+        debug_assert_eq!(terms[largest as usize], error, "a term of the error is not counted");
+        largest
+    }
+
     /// What is in `over` passes through the circuit once more: that is how far the state has
     /// moved too much. Returns false if there is no finite result.
     fn pass_on(&mut self, core: &mut Core, alpha: f64, d: &mut Drawing) -> bool {
@@ -525,12 +559,13 @@ impl Stepper {
 
     /// `x1` is the end of the step. What is left to be asked is whether anything breaks in it.
     #[allow(clippy::too_many_arguments)]
-    fn arrived(&mut self, core: &mut Core, t1: f64, alpha: f64, s: Setting, guess: Guess, error: f64, d: &Drawing) -> Result<Drawn, Error> {
+    fn arrived(&mut self, core: &mut Core, t1: f64, alpha: f64, s: Setting, guess: Guess, error: f64, d: &mut Drawing) -> Result<Drawn, Error> {
         let broken = self.broken(core, t1 - self.from(), d);
         if broken > REJECT {
             return Ok(Drawn::Yes(Attempt::Broken { error: broken }));
         }
         let error = greater(error, broken);
+        d.count(ErrorTerm::Break, broken);
         if guess == Guess::Ahead && !core.eq.sys.batches.is_empty() {
             self.remember_curve(t1, false);
         }
@@ -639,15 +674,16 @@ impl Stepper {
 
     /// Newton's method with the derivatives at hand, towards the state that `known` stands for.
     /// `dx` is the first correction, of size `last`. Where those derivatives do not lead there,
-    /// or do not hold there, `x1` is the place to take new ones.
-    fn close_in(&mut self, core: &mut Core, t1: f64, alpha: f64, mut last: f64) -> Result<Found, Error> {
+    /// or do not hold there, `x1` is the place to take new ones. They are tried as far as `reach`
+    /// bend lengths from where they were taken: see [`REACH`].
+    fn close_in(&mut self, core: &mut Core, t1: f64, alpha: f64, mut last: f64, reach: f64) -> Result<Found, Error> {
         let mut foreseen = true;
         for _ in 0..if self.aimed { PASSES_AIMED } else { PASSES } {
             self.x1.iter_mut().zip(&self.dx).for_each(|(x, dx)| *x += dx);
             if !finite(&self.x1) {
                 return Ok(Found::No);
             }
-            if !self.within_bends(&core.eq, BEND) {
+            if !self.within_bends(&core.eq, reach) {
                 return Ok(Found::Elsewhere);
             }
             if self.evaluate(core, t1, alpha, false, Limiting::On) || !self.back(core, Of::Residual) {
@@ -729,12 +765,14 @@ impl Stepper {
     fn draw_first_with(&mut self, core: &mut Core, t1: f64, h: f64, s: Setting, solved: f64, found: (f64, f64), d: &mut Drawing) -> Result<Attempt, Error> {
         let alpha = 2.0 / h;
         let linear = core.eq.sys.batches.is_empty();
-        d.before.keep(self);
+        d.before.keep(&core.eq, self);
         d.end.copy_from_slice(&self.x1);
         if !linear {
             d.end.iter_mut().zip(&self.dx).for_each(|(x, dx)| *x += dx);
         }
         let (mut error, mut volts) = found;
+        d.terms.fill(0.0);
+        d.count(ErrorTerm::NotDrawn, error);
         for look in 0..LOOKS {
             // The derivatives of the end itself. The next step begins with them.
             if !linear && self.evaluate(core, t1, solved, true, Limiting::Adopt) {
@@ -756,7 +794,7 @@ impl Stepper {
             if look == 0 && s.compare && h > 32.0 * self.instant(t1) {
                 let mut harmless = self.growth.harmless.clone();
                 if !self.grows_slowly(core, h, &mut harmless)? {
-                    d.before.give_back(self);
+                    d.before.give_back(&core.eq, self);
                     return Ok(Attempt::Unstable);
                 }
             }
@@ -777,13 +815,17 @@ impl Stepper {
                 // Where no step is shorter it stands if the voltages are right. In its place a jump would
                 // be crossed, and then nothing tells how large any error is.
                 if !self.shortest_first {
-                    error = greater(error, self.amps_over(core, h, &d.over, AMPS_FIRST));
+                    let amps = self.amps_over(core, h, &d.over, AMPS_FIRST);
+                    d.count(ErrorTerm::CurrentsOver, amps);
+                    error = greater(error, amps);
                 }
             }
             if error > REJECT || !self.pull(core, t1, h, d) {
                 break;
             }
-            volts = greater(volts, self.guard(core, t1, h, &d.moved));
+            let guard = self.guard(core, t1, h, &d.moved);
+            d.count(ErrorTerm::Guard, guard);
+            volts = greater(volts, guard);
             error = greater(error, volts);
             d.over.iter_mut().zip(&d.moved).for_each(|(over, z)| *over = z / 3.0);
             if error > REJECT || !self.pass_on(core, alpha, d) {
@@ -800,7 +842,7 @@ impl Stepper {
             }
             let broken = if self.shortest_first { 0.0 } else { self.broken(core, h, d) };
             if broken > REJECT {
-                d.before.give_back(self);
+                d.before.give_back(&core.eq, self);
                 return Ok(Attempt::Broken { error: broken });
             }
             let found = if linear {
@@ -810,7 +852,8 @@ impl Stepper {
                 self.moved = false;
                 Found::Yes
             } else {
-                self.close_in(core, t1, alpha, f64::INFINITY)?
+                // Behind a corner nothing but its derivatives speaks for the drawing.
+                self.close_in(core, t1, alpha, f64::INFINITY, BEND)?
             };
             match found {
                 // A solution that needed other pivots has other signs as well.
@@ -824,7 +867,7 @@ impl Stepper {
                 Found::No => break,
             }
         }
-        d.before.give_back(self);
+        d.before.give_back(&core.eq, self);
         Ok(Attempt::Done { error, volts })
     }
 
@@ -871,6 +914,7 @@ pub(super) fn look_aside(core: &mut Core, x: &[f64], drive: &[f64], t: f64, besi
     let mode = Mode {
         time: t,
         charges: false,
+        way: Way::On,
         derivatives: false,
         sums: false,
         limiting: Limiting::Off,

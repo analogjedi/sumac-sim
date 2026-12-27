@@ -1,0 +1,7 @@
+Random steps of 10 mV, 20 us down and 40 us up in the mean
+.param seed=1
+.options seed={seed}
+v1 a 0 dc 0 trnoise(0 0 0 0 10m 20u 40u)
+r1 a 0 1k
+.tran 1u 100m
+.end

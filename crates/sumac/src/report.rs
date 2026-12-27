@@ -104,11 +104,15 @@ impl Step {
         let kind = kind(&plot.info);
         let Some(extent) = self.extent(k) else { return format!("{}: no rows\n", kind.heading()) };
         let signals = &plot.info.signals;
-        if extent.rows == 1 && matches!(kind, Kind::Op | Kind::NoiseTotal) {
+        if extent.rows == 1 && matches!(kind, Kind::Op | Kind::NoiseTotal | Kind::Tf | Kind::Sens | Kind::Pz) {
             let width = signals.iter().map(|s| s.name.chars().count()).max().unwrap_or(0);
             let mut out = format!("{}\n", kind.heading());
             for (signal, column) in signals.iter().zip(&plot.columns) {
-                let line = format!("  {:<width$}    {:>13} {}", signal.name, figure(column[0]), signal.unit.symbol());
+                let value = match column[..] {
+                    [re, im] => format!("{:>13}, {:>13}", figure(re), figure(im)),
+                    _ => format!("{:>13}", figure(column[0])),
+                };
+                let line = format!("  {:<width$}    {value} {}", signal.name, signal.unit.symbol());
                 out += line.trim_end();
                 out += "\n";
             }

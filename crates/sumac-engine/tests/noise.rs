@@ -31,6 +31,7 @@ impl DeviceBuilder for NoisyResistor {
                 from: a,
                 to: b,
                 white: FOUR_KT * g,
+                cold: false,
                 flicker: d.params.get_or("kf", 0.0),
                 current_exponent: 2.0,
                 exponent: 1.0,

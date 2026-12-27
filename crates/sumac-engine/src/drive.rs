@@ -17,11 +17,32 @@ struct Ramp {
     to: f64,
     start: f64,
     duration: f64,
+    /// Slope and swing of the ramp that this one has cut short or follows without a pause, or 0.
+    before: (f64, f64),
 }
 
 impl Ramp {
+    fn fixed(value: f64) -> Ramp {
+        Ramp { from: value, to: value, start: 0.0, duration: 0.0, before: (0.0, 0.0) }
+    }
+    fn end(&self) -> f64 {
+        self.start + self.duration
+    }
+    /// Its slope and its swing.
+    fn course(&self) -> (f64, f64) {
+        let swing = self.to - self.from;
+        (if swing == 0.0 { 0.0 } else { swing / self.duration }, swing.abs())
+    }
+    /// The time in which the source leaves the line that it was on by one tolerance of the
+    /// larger swing, at a corner between these two courses. What moves by less than `least`,
+    /// as an unchanged bit of a bus, sets no bound.
+    fn departs((slope, swing): (f64, f64), (before, swung): (f64, f64), least: f64, reltol: f64) -> f64 {
+        let (bend, swing) = ((slope - before).abs(), swing.max(swung));
+        if swing > least && bend > 0.0 { (reltol * swing + least) / bend } else { f64::INFINITY }
+    }
+
     fn at(&self, t: f64) -> f64 {
-        if t >= self.start + self.duration {
+        if t >= self.end() {
             self.to
         } else {
             self.from + (self.to - self.from) * ((t - self.start) / self.duration).clamp(0.0, 1.0)
@@ -61,7 +82,7 @@ impl Drive {
             stamp: s.clone(),
             volts: s.rows.iter().any(|r| sys.kind(r.0) != UnknownKind::Voltage),
             ramp: match s.source.wave {
-                Some(Wave::External { initial }) => Some(Ramp { from: initial, to: initial, start: 0.0, duration: 0.0 }),
+                Some(Wave::External { initial }) => Some(Ramp::fixed(initial)),
                 _ => None,
             },
             swept: None,
@@ -130,22 +151,49 @@ impl Drive {
         }
     }
 
+    /// The longest first step from `t` if an external ramp begins or ends there: that in which the
+    /// source leaves its old course by one tolerance of its swing. Both stages of a longer one
+    /// can land after a fast load has settled. Then they agree on an accurate end, and the line to
+    /// it misses the whole bend. Times no more than `gap` apart are one.
+    pub fn ramp_step(&self, t: f64, gap: f64, opt: &Options) -> f64 {
+        let step = |i: &Input| {
+            let r = i.ramp?;
+            let least = if i.volts { opt.vntol } else { opt.abstol };
+            let at = |corner: f64, now, before| {
+                if (corner - t).abs() <= gap { Ramp::departs(now, before, least, opt.reltol) } else { f64::INFINITY }
+            };
+            Some(at(r.start, r.course(), r.before).min(at(r.end(), (0.0, 0.0), r.course())))
+        };
+        self.inputs.iter().filter_map(step).fold(f64::INFINITY, f64::min)
+    }
+
     /// Controlled sources have arrived where they were going, and stay there.
     pub fn settle(&mut self) {
         for r in self.inputs.iter_mut().filter_map(|i| i.ramp.as_mut()) {
-            *r = Ramp { from: r.to, to: r.to, start: 0.0, duration: 0.0 };
+            *r = Ramp::fixed(r.to);
         }
     }
 
-    /// Let an external source move to `value`, starting at time `t`.
-    pub fn set(&mut self, circuit: &Circuit, dev: DeviceId, value: f64, t: f64, duration: f64) -> Result<(), Error> {
+    /// Let an external source move to `value`, starting at time `t`. Times no more than `gap`
+    /// apart are one.
+    pub fn set(&mut self, circuit: &Circuit, dev: DeviceId, value: f64, t: f64, gap: f64, duration: f64) -> Result<(), Error> {
         let name = || circuit.devices[dev as usize].name.clone();
         if !(duration > 0.0) || !value.is_finite() {
             return Err(Error::Request(format!("'{}' needs a finite value and a positive ramp time", name())));
         }
         match self.inputs.iter_mut().find(|i| i.stamp.device == dev) {
             Some(Input { ramp: Some(r), .. }) => {
-                *r = Ramp { from: r.at(t), to: value, start: t, duration };
+                let before = if t < r.end() && t - r.start <= gap {
+                    // Another call in the same instant: the ramp it replaces has never run.
+                    r.before
+                } else if t - r.end() <= gap {
+                    // Even an order to hold the present level makes a corner here. The caller may
+                    // compute the end of the last ramp one rounding later than we do.
+                    r.course()
+                } else {
+                    (0.0, 0.0)
+                };
+                *r = Ramp { from: r.at(t), to: value, start: t, duration, before };
                 Ok(())
             }
             _ => Err(Error::Request(format!("'{}' is not an external source", name()))),
@@ -154,9 +202,9 @@ impl Drive {
 
     /// Give an external source a value as if it had always had it.
     pub fn preset(&mut self, circuit: &Circuit, dev: DeviceId, value: f64) -> Result<(), Error> {
-        self.set(circuit, dev, value, 0.0, 1.0)?;
+        self.set(circuit, dev, value, 0.0, 0.0, 1.0)?;
         for i in self.inputs.iter_mut().filter(|i| i.stamp.device == dev) {
-            i.ramp = Some(Ramp { from: value, to: value, start: 0.0, duration: 0.0 });
+            i.ramp = Some(Ramp::fixed(value));
         }
         Ok(())
     }

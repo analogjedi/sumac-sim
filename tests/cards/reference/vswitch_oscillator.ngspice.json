@@ -1,0 +1,11 @@
+{
+ "netlist": "vswitch_oscillator.cir",
+ "program": "ngspice",
+ "version": "ngspice-47",
+ "command": "ngspice -b -r vswitch_oscillator.raw vswitch_oscillator.cir, with 'set ngbehavior=psa' in .spiceinit",
+ "numbers": {
+  "period": [
+   2.29708987927293e-05
+  ]
+ }
+}

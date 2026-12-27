@@ -40,6 +40,9 @@ impl Kind {
             Kind::Tran => ("tran", "transient analysis", "Transient Analysis"),
             Kind::Noise => ("noise", "noise analysis", "Noise Spectral Density Curves"),
             Kind::NoiseTotal => ("noise-total", "summed noise", "Integrated Noise"),
+            Kind::Tf => ("tf", "transfer function", "Transfer Function"),
+            Kind::Sens => ("sens", "sensitivity analysis", "Sensitivity Analysis"),
+            Kind::Pz => ("pz", "poles and zeros", "Pole-Zero Analysis"),
             Kind::Spectrum => ("spectrum", "spectrum", "Spectrum"),
             Kind::Other => ("other", "plot of another kind", "Unknown"),
         }

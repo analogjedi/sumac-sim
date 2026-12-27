@@ -37,7 +37,7 @@ mod report;
 
 pub use control::{same_file, Control, Inputs, Progress};
 pub use data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
-pub use design::{Design, LoadOptions};
+pub use design::{with_room, Design, LoadOptions};
 pub use error::{Error, Kind as ErrorKind};
 pub use run::{Report, Run, Stats};
 pub use sim::Simulation;

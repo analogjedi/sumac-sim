@@ -17,8 +17,8 @@
  *   sumac_sim       a simulation stepped by hand. Independent of the circuit.
  *   sumac_cancel    a flag that stops a run or a simulation from outside.
  * Free each with its _free function; freeing NULL does nothing. Nor does freeing
- * a circuit, result or simulation while a call on it is running, as from its
- * progress callback: free it when that call has returned.
+ * a circuit, result or simulation while a call on it is running, as from a
+ * callback of its run: free it when that call has returned.
  *
  * Errors
  *   Functions return SUMAC_OK or an error status. The message of the last
@@ -31,7 +31,7 @@
  *   Different handles may be used from different threads at the same time. One
  *   handle must be used by one thread at a time, but may be passed from thread
  *   to thread. A call on a handle that is in use, from another thread, from a
- *   signal handler or from the progress callback of its run, is refused with
+ *   signal handler or from a callback of its run, is refused with
  *   SUMAC_ERR_STATE and does not disturb the call under way. Until that one
  *   returns, _error says that the object is in use.
  *   Arrays and strings obtained from a sumac_result may be read by any number
@@ -62,7 +62,7 @@ extern "C" {
 #endif
 
 #define SUMAC_API_VERSION_MAJOR 0
-#define SUMAC_API_VERSION_MINOR 4
+#define SUMAC_API_VERSION_MINOR 5
 
 /* Status of a call. */
 #define SUMAC_OK 0
@@ -102,8 +102,8 @@ uint32_t sumac_api_version(void);
 #define SUMAC_CCCS 8       /* p n; a voltage source as control; param gain */
 #define SUMAC_CCVS 9       /* p n; a voltage source as control; param gain */
 #define SUMAC_DIODE 10     /* anode cathode */
-#define SUMAC_BJT 11       /* c b e [s] */
-#define SUMAC_MOSFET 12    /* d g s b */
+#define SUMAC_BJT 11       /* c b e [s [dt]]; dt, for VBIC only, is the rise of its temperature */
+#define SUMAC_MOSFET 12    /* d g s b; d g s for a VDMOS */
 #define SUMAC_SWITCH 13    /* p n cp cn, or p n with a voltage source as control */
 
 #define SUMAC_MODEL_R 0
@@ -115,6 +115,8 @@ uint32_t sumac_api_version(void);
 #define SUMAC_MODEL_PMOS 6
 #define SUMAC_MODEL_SW 7
 #define SUMAC_MODEL_CSW 8
+#define SUMAC_MODEL_VDMOSN 9
+#define SUMAC_MODEL_VDMOSP 10
 
 #define SUMAC_SWEEP_LINEAR 0 /* points in all */
 #define SUMAC_SWEEP_DECADE 1 /* points per factor of ten */
@@ -124,9 +126,10 @@ uint32_t sumac_api_version(void);
 #define SUMAC_RAW_ASCII 1
 
 /* Make an empty circuit. On an x86-64 processor without fused multiply-add and
- * AVX2 (or without AVX, if the library was built for older ones), and under an emulator that computes wrong numbers as Rosetta does, this
- * gives SUMAC_ERR_UNSUPPORTED and a null pointer, for which sumac_circuit_error
- * says why. */
+ * AVX2 (or without AVX, if the library was built for older ones), and under an
+ * emulator that computes wrong numbers as Rosetta does, this gives
+ * SUMAC_ERR_UNSUPPORTED and a null pointer, for which sumac_circuit_error says
+ * why. */
 int sumac_circuit_create(sumac_circuit **out);
 void sumac_circuit_free(sumac_circuit *circuit);
 const char *sumac_circuit_error(const sumac_circuit *circuit);
@@ -240,6 +243,61 @@ int sumac_circuit_warning(sumac_circuit *circuit, size_t index, const char **war
  * complete. An analysis that fails before producing data has no plot; its
  * error is in the statistics. If nothing could be run, *result is NULL. */
 int sumac_circuit_run(sumac_circuit *circuit, const char *raw_path, int format, sumac_result **result);
+
+/* ---- A long transient analysis in little memory -------------------------- */
+
+/* What a row of a transient analysis is, one byte for each row. */
+#define SUMAC_ROW_POINT 0  /* the circuit was solved at this moment */
+#define SUMAC_ROW_AFTER 1  /* what is there just after a corner of a source */
+#define SUMAC_ROW_WITHIN 2 /* between two points, where nothing was solved: with it the
+                             * straight lines between all rows hold the charge that has
+                             * flowed. It does not say what flows at this moment. */
+
+/* The next two functions do the one transient analysis of a circuit. A circuit
+ * that asks for anything else as well, or for none, is SUMAC_ERR_ARGUMENT.
+ * Steps, rows, numbers, warnings, progress and cancelling are those of
+ * sumac_circuit_run, to the last bit. No row is left out: a run that has more
+ * than a limit allows ends there with SUMAC_ERR_SOLVE.
+ *
+ * The limits count what the rows take, 8 bytes for each number and 1 for the
+ * mark, so 8 * signals + 1 for a row, time being one of the signals. The
+ * circuit, the matrix and what the allocator adds are not in it.
+ *
+ * Keep the results in memory, but no more than max_rows rows and max_bytes
+ * bytes. 0 means no limit; one of the two must be given. *result is set as by
+ * sumac_circuit_run: after a run that failed, was cancelled or came to its
+ * limit it holds the rows until then, and the error of the plot says why it is
+ * incomplete. */
+int sumac_circuit_tran_bounded(sumac_circuit *circuit, size_t max_rows, size_t max_bytes,
+                               sumac_result **result);
+
+/* Receives rows as they are found. values holds rows * columns numbers, one row
+ * after the other: the time, then the signals asked for, in that order. marks
+ * holds one SUMAC_ROW_ for each row. Both belong to the library and are valid
+ * until the function returns. Time grows from row to row, and from one call to
+ * the next.
+ *
+ * It is called on the thread that called sumac_circuit_tran_stream, which waits
+ * for it, and the same holds for it as for sumac_progress: other handles may be
+ * used, this circuit refuses every call, no longjmp and no C++ exception.
+ * Return 0 to go on. After any other number it is not called again, and the run
+ * ends with SUMAC_ERR_CANCELLED. */
+typedef int (*sumac_chunk)(void *user, size_t rows, size_t columns, const double *values,
+                           const uint8_t *marks);
+
+/* Keep nothing, and hand the rows to receive in blocks of at most chunk_bytes
+ * bytes and 65536 rows. Every block but the last is full. signals are count
+ * names as for sumac_result_find, of signals that the circuit records, each
+ * once and without time; NULL if count is 0. A name that does not exist is
+ * refused before the first step. max_rows 0 means no limit.
+ *
+ * SUMAC_OK says that receive has had every row up to the stop time. Whatever else
+ * ends the run, a step that fails, sumac_cancel_request or max_rows, receive has
+ * had every row until then; only if receive itself asked to stop are the rest not
+ * handed out. */
+int sumac_circuit_tran_stream(sumac_circuit *circuit, size_t max_rows, size_t chunk_bytes,
+                              size_t count, const char *const *signals, sumac_chunk receive,
+                              void *user);
 
 /* ---- Everything a netlist asks for -------------------------------------- */
 
@@ -421,7 +479,8 @@ void sumac_result_free(sumac_result *result);
 const char *sumac_result_error(const sumac_result *result);
 int sumac_result_plot_count(sumac_result *result, size_t *count);
 /* "Operating Point", "DC transfer characteristic", "AC Analysis",
- * "Transient Analysis", "Noise Spectral Density Curves", "Integrated Noise". */
+ * "Transient Analysis", "Noise Spectral Density Curves", "Integrated Noise",
+ * "Transfer Function", "Sensitivity Analysis", "Pole-Zero Analysis". */
 int sumac_result_plot_name(sumac_result *result, size_t plot, const char **name);
 /* The analysis the plot is from: its position among the analysis cards, counted
  * from 0, as in sumac_progress and in the list "analyses" of the statistics. */
@@ -430,13 +489,18 @@ int sumac_result_plot_analysis(sumac_result *result, size_t plot, size_t *analys
 int sumac_result_plot_error(sumac_result *result, size_t plot, const char **error);
 int sumac_result_plot_shape(sumac_result *result, size_t plot, size_t *signals, size_t *points,
                             int *is_complex);
-/* unit is "V", "A", "s", "Hz", "degC", "V/sqrt(Hz)", "A/sqrt(Hz)" or "". */
+/* unit is "V", "A", "s", "Hz", "degC", "V/sqrt(Hz)", "A/sqrt(Hz)", "Ohm", "S",
+ * "rad/s" or "". */
 int sumac_result_signal(sumac_result *result, size_t plot, size_t signal, const char **name,
                         const char **unit);
 int sumac_result_find(sumac_result *result, size_t plot, const char *name, size_t *signal);
 /* The signal's values, not copied: points doubles, or 2 * points alternating
  * real and imaginary parts for a complex plot. Lives as long as the result. */
 int sumac_result_data(sumac_result *result, size_t plot, size_t signal, const double **data);
+/* What each row of the plot is: one byte for each point, SUMAC_ROW_POINT,
+ * SUMAC_ROW_AFTER or SUMAC_ROW_WITHIN. Only a transient analysis has rows of
+ * the last two. Lives as long as the result. */
+int sumac_result_marks(sumac_result *result, size_t plot, const uint8_t **marks);
 /* Sizes, times and work done, as JSON. */
 int sumac_result_stats_json(sumac_result *result, const char **json);
 /* Plots that are not complete are marked as in sumac_circuit_run, and the

@@ -7,9 +7,9 @@
 use crate::data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
 use crate::signals::{check_transient, Record};
 use crate::{builders, Control, Design, Error, ErrorKind, Inputs, Progress, TranSpec};
-use sumac_circuit::{longest_step, Analysis, Circuit, NodeId, Sweep, SweepList, SweepScale, SweepTarget};
+use sumac_circuit::{longest_step, Analysis, Circuit, DeviceId, NodeId, Output, Sweep, SweepList, SweepScale, SweepTarget, GROUND};
 use sumac_device::{System, Unknown, UnknownKind};
-use sumac_engine::{Cancel, Mark, Remark, Simulator};
+use sumac_engine::{By, Cancel, ErrorTerm, Mark, Remark, Sensitivity, SetBy, Simulator};
 use sumac_num::{math, real};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
@@ -18,7 +18,7 @@ use std::time::Instant;
 /// What one analysis did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Report {
-    /// `op`, `dc`, `ac`, `tran` or `noise`.
+    /// `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens` or `pz`.
     pub analysis: &'static str,
     pub seconds: f64,
     /// Points recorded.
@@ -43,9 +43,16 @@ pub struct Stats {
 impl Stats {
     pub fn to_json(&self) -> String {
         let one = |r: &Report| {
+            // Only a transient analysis has steps.
+            let steps = if r.analysis == "tran" {
+                let (set_by, error_term) = (counts(&SetBy::NAMES, &r.work.set_by), counts(&ErrorTerm::NAMES, &r.work.error_term));
+                format!(",\"set_by\":{set_by},\"error_term\":{error_term}")
+            } else {
+                String::new()
+            };
             let error = r.error.as_ref().map_or(String::new(), |e| format!(",\"error\":{}", quote(&e.to_string())));
             format!(
-                "{{\"type\":\"{}\",\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"factorizations\":{},\"solves\":{},\"drawn\":{},\"kinks\":{},\"jumps\":{},\"unheld\":{},\"events_not_located\":{},\"blind_first_steps\":{},\"refined\":{},\"renewed\":{},\"questions\":{},\"short_questions\":{},\"limited_steps\":{}{error}}}",
+                "{{\"type\":\"{}\",\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"factorizations\":{},\"solves\":{},\"drawn\":{},\"kinks\":{},\"jumps\":{},\"unheld\":{},\"events_not_located\":{},\"blind_first_steps\":{},\"refined\":{},\"renewed\":{},\"questions\":{},\"short_questions\":{},\"limited_steps\":{}{steps}{error}}}",
                 r.analysis, r.seconds, r.points, r.work.accepted, r.work.rejected, r.work.diverged, r.work.unstable, r.work.evaluations, r.work.checks, r.work.factorizations, r.work.solves, r.work.drawn, r.work.kinks, r.work.jumps, r.work.unheld,
                 r.work.events_not_located, r.work.blind_first_steps, r.work.refined, r.work.renewed, r.work.questions,
                 r.work.short_questions,
@@ -62,6 +69,12 @@ impl Stats {
             self.analyses.iter().map(one).collect::<Vec<_>>().join(",")
         )
     }
+}
+
+/// Numbers with their names, as an object of JSON.
+fn counts(names: &[&str], n: &[u64]) -> String {
+    let all: Vec<_> = names.iter().zip(n).map(|(name, n)| format!("\"{name}\":{n}")).collect();
+    format!("{{{}}}", all.join(","))
 }
 
 pub(crate) fn quote(s: &str) -> String {
@@ -157,6 +170,9 @@ impl Sink for Counted<'_> {
         self.row.extend(row.iter().map(|&v| plain(v)));
         self.sink.row(&self.row, mark)
     }
+    fn announce(&mut self, info: &PlotInfo) -> Result<(), Error> {
+        self.sink.announce(info)
+    }
     fn points_only(&self) -> bool {
         self.sink.points_only()
     }
@@ -192,8 +208,24 @@ impl Design {
     /// has: the plot of the analysis that was cancelled ends at its last point,
     /// and those that had not begun are reported as cancelled too.
     pub fn run_controlled(&self, sink: &mut dyn Sink, control: &mut Control<'_>) -> Result<Run, Error> {
+        self.run_cards(sink, control, false)
+    }
+
+    /// The same for a sink that takes the rows of one transient analysis and nothing else: any other
+    /// netlist is refused before the run.
+    pub fn run_transient_into(&self, sink: &mut dyn Sink, control: &mut Control<'_>) -> Result<Run, Error> {
+        self.run_cards(sink, control, true)
+    }
+
+    fn run_cards(&self, sink: &mut dyn Sink, control: &mut Control<'_>, one_transient: bool) -> Result<Run, Error> {
         let started = Instant::now();
         let mut circuit = self.circuit()?;
+        if one_transient && !matches!(circuit.analyses[..], [Analysis::Tran { .. }]) {
+            let found: Vec<_> = circuit.analyses.iter().map(short_name).collect();
+            let found = if found.is_empty() { "none".into() } else { found.join(", ") };
+            let what = format!("this call does one transient analysis and nothing else; the circuit asks for: {found}");
+            return Err(Error::argument(what).after(&circuit.warnings));
+        }
         crate::session::tell_not_run(self, &mut circuit.warnings);
         let mut run = self.run_circuit(&circuit, started, sink, control)?;
         // `.print` has always been a wish for what to record, and that is done.
@@ -239,12 +271,13 @@ impl Design {
             };
             let mut result = sim.and_then(|mut sim| {
                 sim.set_cancel(control.cancel().clone());
-                let result = self.analyse(circuit, &mut sim, (index, analysis), &mut out, &mut work, &mut run.remarks, control);
+                let mut said = Vec::new();
+                let result = self.analyse(circuit, &mut sim, (index, analysis), &mut out, &mut work, (&mut run.remarks, &mut said), control);
                 // A temperature sweep has counted the work of its own circuits.
                 if work == sumac_engine::Stats::default() {
                     work = sim.stats();
                 }
-                for w in sim.warnings() {
+                for w in said.iter().chain(sim.warnings()) {
                     run.warnings.push(format!("{}: {w}", short_name(analysis)));
                 }
                 sim.remarks().iter().for_each(|r| r.clone().join(&mut run.remarks));
@@ -279,7 +312,7 @@ impl Design {
         (index, analysis): (usize, &Analysis),
         out: &mut dyn Sink,
         work: &mut sumac_engine::Stats,
-        remarks: &mut Vec<Remark>,
+        (remarks, warnings): (&mut Vec<Remark>, &mut Vec<String>),
         control: &mut Control<'_>,
     ) -> Result<(), Error> {
         let mut done = 0;
@@ -310,7 +343,7 @@ impl Design {
                 let header = info(PlotKind::DcSweep, Some(sweep_signal(circuit, &loops)?));
                 out.begin(&header)?;
                 if loops.iter().any(|l| l.target() == SweepTarget::Temperature) {
-                    return self.temperature_sweep(circuit, &header, &loops, out, work, remarks, &mut |total| count(control, total), &cancel);
+                    return self.temperature_sweep(circuit, &header, &loops, out, work, (remarks, warnings), &mut |total| count(control, total), &cancel);
                 }
                 let total = loops.iter().map(Loop::count).product::<Result<usize, _>>()?;
                 let mut failed = Ok(());
@@ -374,7 +407,9 @@ impl Design {
                 // From the start on the engine finds the same length and knows that nobody asked for it.
                 let limit = if start > 0.0 { Some(max_step) } else { given };
                 sim.start_transient(&TranSpec { step, stop, max_step: limit, uic })?;
-                out.begin(&info(PlotKind::Transient, Some(Signal::new("time", Unit::Second))))?;
+                let header = info(PlotKind::Transient, Some(Signal::new("time", Unit::Second)));
+                out.announce(&header)?;
+                out.begin(&header)?;
                 transient(sim, &record, (start, stop, max_step), out, &mut |reached, steps| {
                     control.report(Progress { analysis: index, reached, end: stop, steps })
                 })
@@ -417,6 +452,66 @@ impl Design {
                 out.begin(&header)?;
                 out.point(&[report.output.sqrt(), report.input.sqrt()])
             }
+            &Analysis::Tf { output, input } => {
+                let found = sim.transfer(output, input)?;
+                let mut header = info(PlotKind::TransferFunction, None);
+                header.signals = transfer_signals(circuit, output, input);
+                out.begin(&header)?;
+                out.point(&[found.gain, found.output, found.input].map(plain))?;
+                count(control, 1);
+                Ok(())
+            }
+            &Analysis::Sens { output, ac } => {
+                let mut total = 1;
+                if let Some((scale, points, start, stop)) = ac {
+                    check_frequency_count(scale, points, start, stop)?;
+                    total = sumac_engine::frequencies(scale, points, start, stop)?.len();
+                }
+                let mut header = info(PlotKind::Sensitivity, ac.map(|_| Signal::new("frequency", Unit::Hertz)));
+                header.complex = ac.is_some();
+                header.signals.truncate(usize::from(ac.is_some()));
+                let unit = if matches!(output, Output::Voltage(..)) { Unit::Volt } else { Unit::Ampere };
+                let mut failed = Ok(());
+                let mut began = false;
+                let solved = sim.sensitivities(output, ac, &builders(), |f, list, values| {
+                    if failed.is_err() {
+                        return;
+                    }
+                    if !std::mem::replace(&mut began, true) {
+                        header.signals.extend(list.iter().map(|s| sensitivity_signal(circuit, s, unit)));
+                        failed = out.begin(&header);
+                    }
+                    row.clear();
+                    match ac {
+                        Some(_) => {
+                            row.extend([f, 0.0]);
+                            row.extend(values.iter().flat_map(|v| [plain(v.re), plain(v.im)]));
+                        }
+                        None => row.extend(values.iter().map(|v| plain(v.re))),
+                    }
+                    failed = std::mem::replace(&mut failed, Ok(())).and_then(|()| out.point(&row));
+                    count(control, total);
+                });
+                solved.map_err(Error::from).and(failed)
+            }
+            &Analysis::Pz { input, output, volts, poles, zeros } => {
+                let of = sumac_engine::PoleZero { input, output, volts };
+                sim.poles_and_zeros(of, poles, zeros).map_err(Error::from).and_then(|found| {
+                    let mut header = info(PlotKind::PoleZero, None);
+                    header.complex = true;
+                    header.signals.clear();
+                    for (name, places) in [("pole", &found.0), ("zero", &found.1)] {
+                        header.signals.extend((1..=places.len()).map(|k| Signal::new(format!("{name}({k})"), Unit::RadPerSecond)));
+                        row.extend(places.iter().flat_map(|s| [plain(s.re), plain(s.im)]));
+                    }
+                    if row.is_empty() {
+                        return Ok(());
+                    }
+                    out.begin(&header)?;
+                    count(control, 1);
+                    out.point(&row)
+                })
+            }
             other => Err(Error::unsupported(format!("analysis {other:?} is not supported"))),
         }
     }
@@ -431,7 +526,7 @@ impl Design {
         loops: &[Loop<'_>],
         out: &mut dyn Sink,
         work: &mut sumac_engine::Stats,
-        remarks: &mut Vec<Remark>,
+        (remarks, warnings): (&mut Vec<Remark>, &mut Vec<String>),
         count: &mut dyn FnMut(usize),
         cancel: &Cancel,
     ) -> Result<(), Error> {
@@ -486,6 +581,10 @@ impl Design {
                 record.read(sim, sim.solution(), 0.0, &mut row);
                 out.point(&row)
             });
+            // Each temperature has a simulator of its own, and one that warns is enough.
+            if warnings.is_empty() {
+                warnings.extend_from_slice(sim.warnings());
+            }
             if result.is_err() {
                 break;
             }
@@ -502,6 +601,38 @@ impl Design {
         }
         result
     }
+}
+
+/// The three values of a transfer function, named as in ngspice.
+fn transfer_signals(circuit: &Circuit, output: Output, input: DeviceId) -> Vec<Signal> {
+    let device = |id: DeviceId| &circuit.devices[id as usize].name;
+    let (volts, at) = match output {
+        Output::Voltage(a, GROUND) => (true, format!("output_impedance_at_v({})", circuit.node_name(a))),
+        Output::Voltage(a, b) => (true, format!("output_impedance_at_v({},{})", circuit.node_name(a), circuit.node_name(b))),
+        Output::Current(id) => (false, format!("{}#output_impedance", device(id))),
+    };
+    let unit = match (volts, circuit.devices[input as usize].kind == sumac_circuit::Kind::VSource) {
+        (true, false) => Unit::Ohm,
+        (false, true) => Unit::Siemens,
+        _ => Unit::None,
+    };
+    vec![
+        Signal::new("transfer_function", unit),
+        Signal::new(at, Unit::Ohm),
+        Signal::new(format!("{}#input_impedance", device(input)), Unit::Ohm),
+    ]
+}
+
+/// The names that ngspice gives. `unit` is that of the output.
+fn sensitivity_signal(circuit: &Circuit, of: &Sensitivity, unit: Unit) -> Signal {
+    let (end, unit) = match of.by {
+        By::Value => ("", Unit::None),
+        By::AcValue => ("_ac", Unit::None),
+        By::Copies => ("_m", unit),
+        By::Logarithm => ("_scale", unit),
+        By::AcMagnitude => ("_acmag", Unit::None),
+    };
+    Signal::new(format!("{}{end}", circuit.devices[of.device as usize].name), unit)
 }
 
 /// The simulator of the first analysis, if the run can begin. If it cannot, the error comes
@@ -757,6 +888,9 @@ fn short_name(a: &Analysis) -> &'static str {
         Analysis::Ac { .. } => "ac",
         Analysis::Tran { .. } => "tran",
         Analysis::Noise { .. } => "noise",
+        Analysis::Tf { .. } => "tf",
+        Analysis::Sens { .. } => "sens",
+        Analysis::Pz { .. } => "pz",
         _ => "unknown",
     }
 }

@@ -1,0 +1,16 @@
+Boost 5 V to 12 V at 500 kHz with a power transistor and a Schottky diode, started from zero
+vin in 0 5
+l1 in a 10u
+rdcr a sw 20m
+vg gx 0 pulse(0 5 0 5n 5n 1.19u 2u)
+rg gx g 4
+m1 sw g 0 fet
+.model fet vdmos vto=1.6 kp=30 theta=0.05 rd=15m rs=4m rg=2 rb=5m cgs=0.7n cgdmin=20p cgdmax=0.5n a=0.5
++ is=10p n=1.05 cjo=0.4n vj=0.7 m=0.45 tt=20n
+d1 sw out sch
+.model sch d(is=5e-7 n=1.05 rs=30m cjo=180p vj=0.4 m=0.45)
+cout out esr 22u
+resr esr 0 5m
+rload out 0 24
+.tran 10n 600u uic
+.end

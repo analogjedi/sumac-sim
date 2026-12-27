@@ -216,6 +216,29 @@ fn transform(mut x: Vec<C64>) -> Vec<C64> {
     a.iter().zip(&chirp).map(|(a, &c)| a.conj() * c * (1.0 / size as f64)).collect()
 }
 
+/// The sums over k <= n of a[k] b[n - k], for all n of two rows of one length.
+pub fn causal_sum(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let n = a.len().min(b.len());
+    // Long enough that nothing comes round to the beginning.
+    let size = (2 * n).next_power_of_two();
+    // Two real rows in one transform z: the product of their spectra at line k is
+    // (z[k]^2 - conj(z[-k])^2) / 4i.
+    let mut x: Vec<C64> = a.iter().zip(b).map(|(&a, &b)| C64::new(a, b)).collect();
+    x.resize(size, C64::ZERO);
+    transform_two(&mut x);
+    // The conjugate, because a transform of that goes back.
+    let product = |here: C64, there: C64| {
+        let d = here * here - there.conj() * there.conj();
+        C64::new(0.25 * d.im, 0.25 * d.re)
+    };
+    for k in 0..=size / 2 {
+        let mirrored = (size - k) % size;
+        (x[k], x[mirrored]) = (product(x[k], x[mirrored]), product(x[mirrored], x[k]));
+    }
+    transform_two(&mut x);
+    x[..n].iter().map(|z| z.re / size as f64).collect()
+}
+
 /// The same in place, where the length is a power of two.
 fn transform_two(x: &mut [C64]) {
     let n = x.len();

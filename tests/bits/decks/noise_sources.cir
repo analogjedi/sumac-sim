@@ -1,0 +1,32 @@
+Noise and random values over time, and a waveform from a file
+.options seed=7
+V1 w 0 dc 1 ac 1 trnoise(20m 10n)
+I1 0 f dc 1m trnoise(0 10n 1.2 30u)
+V2 s 0 dc 0.2 trnoise(5m 25n 0.8 2m 50m 0.3u 0.5u)
+X1 u1 cell
+X2 u2 cell
+.subckt cell p
+V1 p 0 trnoise(10m 20n 1 5m)
+.ends
+V3 r1 0 dc 1 trrandom(1 40n 0.1u 0.5 0.1)
+V4 r2 0 trrandom(2 50n 0 0.2)
+V5 r3 0 trrandom(3 70n 0 0.1 0.2)
+V6 r4 0 trrandom(4 90n 0.2u 3 1)
+V7 t 0 pwl file=noise_sources.pwl td=0.1u r=0.4u
+Rf f 0 1k
+Cf f 0 20p
+Ra w a 1k
+Rb s a 2k
+Rc u1 a 3k
+Rd u2 a 5k
+D1 a k dm
+Rk k 0 1k
+Ck k 0 10p
+.model dm d(is=1e-14 n=1.2 rs=10 cjo=2p)
+B1 x 0 v = v(r1)*v(r2) + v(r3)*0.1*v(r4) + tanh(v(t))
+Rx x 0 1k
+.op
+.dc V1 0 1 0.25
+.noise v(k) V1 dec 2 1k 1meg
+.tran 5n 4u
+.end

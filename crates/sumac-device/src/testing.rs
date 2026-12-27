@@ -6,6 +6,7 @@
 //! any new model, at many bias points, and [`check_bend`] if it declares how fast it
 //! bends.
 
+use crate::system::Unknown;
 use crate::batch::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Limiting, Topology};
 use std::ops::Range;
 
@@ -109,10 +110,16 @@ impl Default for Checks {
 /// Returns a description of the first violation. Where a model has a genuine
 /// kink the caller should avoid sitting exactly on it.
 pub fn check_batch(b: &dyn DeviceBatch, x: &[f64], gmin: f64, c: &Checks) -> Result<(), String> {
+    check_batch_from(b, x, x, gmin, c)
+}
+
+/// The same for a batch that counts its charges along the way from the place `from`: see
+/// [`DeviceBatch::counts_along`].
+pub fn check_batch_from(b: &dyn DeviceBatch, x: &[f64], from: &[f64], gmin: f64, c: &Checks) -> Result<(), String> {
     let t = b.topology();
     validate_topology(t, x.len())?;
     let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
-    let base = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    let base = EvalCx { x, from, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
     let state = vec![0.0; t.limit_layout().len(t.n_blocks())];
     let r = eval_all(b, &base, &state, usize::MAX);
     if r.limit != state {
@@ -152,6 +159,12 @@ pub fn check_batch(b: &dyn DeviceBatch, x: &[f64], gmin: f64, c: &Checks) -> Res
                     return Err(format!("instance {i}: {what} not conserved, sum {sum:e} of terms up to {size:e}"));
                 }
             }
+        }
+    }
+    if b.counts_along() {
+        let still = eval_all(b, &EvalCx { x: from, ..base }, &state, usize::MAX);
+        if still.q.iter().any(|q| *q != 0.0) {
+            return Err("a batch that counts along the way has a charge where it counts from".into());
         }
     }
 
@@ -232,7 +245,8 @@ pub fn check_batch(b: &dyn DeviceBatch, x: &[f64], gmin: f64, c: &Checks) -> Res
 /// Verify what every instance declares with [`DeviceBatch::bend`] around the point `x`: an
 /// eighth of the length away in several directions, or 1 V if it is infinite. The caller
 /// should stay as far from any place where two formulas of the model meet with different
-/// slopes.
+/// slopes. The heat of a device is left out: it is a product of voltages and currents, whose
+/// slopes pass through zero, and it bends even where all currents are straight.
 pub fn check_bend(b: &dyn DeviceBatch, x: &[f64], gmin: f64) -> Result<(), String> {
     let t = b.topology();
     let local = |i: usize| &t.index[i * t.n_local..][..t.n_local];
@@ -242,12 +256,14 @@ pub fn check_bend(b: &dyn DeviceBatch, x: &[f64], gmin: f64) -> Result<(), Strin
         if bend.is_nan() || bend < 0.0 {
             return Err(format!("instance {i}: a bend length of {bend} V"));
         }
-        for &u in local(i) {
-            length[u as usize] = length[u as usize].min(0.125 * bend);
+        for (k, &u) in local(i).iter().enumerate() {
+            length[u as usize] = length[u as usize].min(0.125 * b.bend_at(i, k));
         }
     }
     let (jl, state) = (t.jacobian_layout(), vec![0.0; t.limit_layout().len(t.n_blocks())]);
-    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    let cx = EvalCx { x, from: x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin };
+    // The row of an unknown with a length of its own is that of the heat.
+    let bends = |i: usize, row: usize| b.bend_at(i, row) == b.bend(i);
     let here = eval_all(b, &cx, &state, usize::MAX);
     // Each unknown goes up in half of the trials and down in the others, any two of them
     // apart in some and together in others.
@@ -261,16 +277,20 @@ pub fn check_bend(b: &dyn DeviceBatch, x: &[f64], gmin: f64) -> Result<(), Strin
         for i in (0..t.n_inst()).filter(|&i| b.bend(i) > 0.0) {
             // The larger of two numbers that differ by a factor of e^(2 s) loses this part of
             // itself.
-            let (bend, moved) = (b.bend(i), local(i).iter().map(|&u| length[u as usize]).fold(0.0, f64::max));
-            let most = -sumac_num::real::exp_m1(-2.0 * moved / bend);
-            for (what, a, b) in [("dF/dx", &here.j, &there.j), ("dQ/dx", &here.jc, &there.jc)] {
-                for row in 0..t.n_local as u8 {
+            // Volts and kelvins alike, each against its own length.
+            let part = |(k, &u): (usize, &Unknown)| length[u as usize] / b.bend_at(i, k);
+            let moved = local(i).iter().enumerate().map(part).fold(0.0, f64::max);
+            let most = -sumac_num::real::exp_m1(-2.0 * moved);
+            // A charge that vanishes as an exponential is none long before it is 0: 1e-21 F take
+            // an electron for 160 V.
+            for (what, a, b, floor) in [("dF/dx", &here.j, &there.j, 0.0), ("dQ/dx", &here.jc, &there.jc, 1e-21)] {
+                for row in (0..t.n_local as u8).filter(|&row| bends(i, row as usize)) {
                     let entries = || t.jacobian.iter().enumerate().filter(move |(_, entry)| entry.0 == row).map(|(e, _)| jl.at(i, e));
                     let largest = entries().map(|k| a[k].abs().max(b[k].abs())).fold(0.0, f64::max);
                     for k in entries() {
-                        if (a[k] - b[k]).abs() > (most + 1e-9) * largest {
+                        if (a[k] - b[k]).abs() > (most + 1e-9) * largest + floor {
                             return Err(format!(
-                                "instance {i}: {what} in row {row} changes from {:e} to {:e}, by {:.3} of the largest there, within {moved:e} V: more than the bend length {bend:e} V allows",
+                                "instance {i}: {what} in row {row} changes from {:e} to {:e}, by {:.3} of the largest there, within {moved:.3} of the bend length: more than that allows",
                                 a[k], b[k], (a[k] - b[k]).abs() / largest
                             ));
                         }
@@ -291,7 +311,7 @@ pub fn check_limiting(b: &dyn DeviceBatch, state: &[f64], x: &[f64], x2: &[f64],
     let t = b.topology();
     let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
     let at = |x: &[f64]| {
-        let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::On, gmin };
+        let cx = EvalCx { x, from: x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::On, gmin };
         eval_all(b, &cx, state, 2)
     };
     let (r1, r2) = (at(x), at(x2));

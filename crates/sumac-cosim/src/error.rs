@@ -41,7 +41,7 @@ impl fmt::Display for Error {
             Error::Rounding(m) => f.write_str(m),
             Error::Analog { reached, source } => {
                 source.fmt(f)?;
-                match source {
+                match source.cause() {
                     // Mentions the analog time itself; say how it relates to the rest.
                     sumac_engine::Error::StepTooSmall { time, .. } if seconds(*reached) > *time => {
                         write!(f, "; the digital side has already run to {} and cannot go back", show(*reached))

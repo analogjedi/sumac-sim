@@ -1,0 +1,38 @@
+a half bridge with package inductances, capacitors in place of its diodes, and no pulse
+vd dd 0 47.36
+caa a12 a8 2.571e-09
+cina a6 a8 3.52e-09
+cbodya a7b a5 7.146e-10
+rbodya a7 a7b 2.5m
+ldraina dd a5 7.438e-10
+lsourcea sw a7 4.062e-10
+rldraina dd a5 10
+rlsourcea sw a7 10
+rlgatea gh a9 30
+rgatea a9 a20 3.141
+rsourcea a8 a7 0.0005008
+rlina a20 a6 0.1
+cplca a10 a5 0.6n
+rpa a10 a6 0.1
+cab b12 b8 2.571e-09
+cinb b6 b8 3.52e-09
+cbodyb b7b b5 7.146e-10
+rbodyb b7 b7b 2.5m
+ldrainb sw b5 7.438e-10
+lsourceb 0 b7 4.062e-10
+rldrainb sw b5 10
+rlsourceb 0 b7 10
+rlgateb gl b9 30
+rgateb b9 b20 3.141
+rsourceb b8 b7 0.0005008
+rlinb b20 b6 0.1
+cplcb b10 b5 0.6n
+rpb b10 b6 0.1
+vl gli 0 0
+rl gli gl 16.49
+rh gh sw 5
+l1 sw out 10u ic=-1.09
+c1 out 0 20u ic=24.66
+.options reltol=1e-3
+.tran 2n 15n uic
+.end

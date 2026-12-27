@@ -1,0 +1,17 @@
+sensitivities over frequency, and poles close to each other
+v1 in 0 ac 1 30
+i1 0 out dc 1m ac 2m
+r1 in a 1k ac=1.1k
+c1 a 0 1n m=3
+e1 b 0 a 0 2
+r2 b c 1k
+c2 c 0 3n
+f1 0 out v1 0.3
+r3 c out 2k
+l1 out d 1m
+l2 d 0 2m
+k1 l1 l2 0.5
+.sens v(out) ac dec 3 1k 1meg
+.sens i(v1)
+.pz in 0 out 0 vol pz
+.end

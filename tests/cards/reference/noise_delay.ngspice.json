@@ -1,0 +1,38 @@
+{
+ "netlist": "noise_delay.cir",
+ "program": "ngspice",
+ "version": "ngspice-47",
+ "command": "ngspice -b -r noise_delay.raw noise_delay.cir, with 'set ngbehavior=psa' in .spiceinit",
+ "numbers": {
+  "until 25 us": [
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0,
+   4.0
+  ],
+  "after it": [
+   3.937007031440372,
+   3.937007031440372
+  ]
+ }
+}

@@ -36,6 +36,10 @@ pub(crate) enum Meaning {
     Table { extend: bool },
     /// Time derivative.
     Ddt,
+    /// Integral over time: `idt(x)` or `idt(x, start)`.
+    Idt,
+    /// The same without a start, as Xyce has it.
+    Sdt,
     /// Exists elsewhere, but not here.
     Unsupported,
 }
@@ -95,8 +99,8 @@ pub(crate) const FUNCTIONS: &[(&str, Meaning)] = {
         ("ddt", Ddt),
         ("vec", Unsupported),
         ("var", Unsupported),
-        ("idt", Unsupported),
-        ("sdt", Unsupported),
+        ("idt", Idt),
+        ("sdt", Sdt),
         ("idtmod", Unsupported),
         ("laplace", Unsupported),
         ("delay", Unsupported),

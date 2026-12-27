@@ -207,6 +207,16 @@ pub unsafe extern "C" fn sumac_result_data(
     })
 }
 
+/// What each row is, one `SUMAC_ROW_` for each. No copy either.
+#[no_mangle]
+pub unsafe extern "C" fn sumac_result_marks(result: *mut SumacResult, plot: usize, marks: *mut *const u8) -> c_int {
+    call(result, |r| {
+        // `transient.rs` checks that a mark is the byte that the header promises.
+        *out(marks, "marks")? = r.plot(plot)?.0.marks.as_ptr().cast();
+        Ok(())
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn sumac_result_stats_json(result: *mut SumacResult, json: *mut *const c_char) -> c_int {
     call(result, |r| {

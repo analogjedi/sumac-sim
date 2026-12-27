@@ -82,6 +82,9 @@ const RISES: usize = 8;
 const NEAR: f64 = 0.1;
 /// A mode satisfies its equations to this part of their terms.
 const RESIDUAL: f64 = 1e-8;
+/// What moves by less than this part of the largest may be nothing but rounding, seen from there: some
+/// units of the last place are [`RESIDUAL`] of it.
+const FLOOR: f64 = 1e-7;
 /// Nothing is left to gain below this, nor if the frequency moves by less than that part.
 const EXACT: f64 = 1e-11;
 const STILL: f64 = 1e-13;
@@ -99,6 +102,11 @@ const BESIDE: f64 = 1e-3;
 const FEW: usize = 12;
 const ROUGH: f64 = 1e-6;
 const MOVED: f64 = 0.2;
+/// The search for a mode whose place is known to many digits starts from this part of it beside.
+const NEXT: f64 = 1e-6;
+/// Each solution of that search is improved so often. What small terms lack beside large ones comes
+/// with the second and the third.
+const IMPROVED: usize = 3;
 /// Modes closer to each other than this part of their size are one.
 const SAME: f64 = 1e-6;
 /// What has a smaller imaginary part than this does not oscillate.
@@ -146,6 +154,22 @@ impl Linear<'_> {
                 }
             }
         }
+    }
+    /// By which part of the sizes of its terms an equation of `(G + s C) v = 0` is wrong, the worst of
+    /// them. Where nothing moves, what rounding leaves of `v` must not count, so there is a floor for
+    /// the sizes.
+    fn wrong(&self, s: C64, v: &[C64]) -> f64 {
+        let (mut sum, mut size) = (vec![C64::ZERO; v.len()], vec![0.0; v.len()]);
+        let floor = FLOOR * v.iter().map(|v| v.abs()).fold(0.0, math::max);
+        for (col, &v) in v.iter().enumerate() {
+            for k in self.pattern.col(col) {
+                let row = self.pattern.row_idx()[k] as usize;
+                let (g, c) = (v * self.g[k], s * v * self.c[k]);
+                sum[row] += g + c;
+                size[row] += g.abs() + c.abs() + floor * (self.g[k].abs() + s.abs() * self.c[k].abs());
+            }
+        }
+        sum.iter().zip(&size).filter(|t| *t.1 > 0.0).map(|(sum, size)| sum.abs() / size).fold(0.0, math::max)
     }
     /// How far rounding of the entries may move the mode `s`, times `|w C v|`.
     fn rounding(&self, s: C64, v: &[C64], w: &[C64]) -> f64 {
@@ -612,6 +636,9 @@ fn dot(x: &[C64], y: &[C64]) -> C64 {
     x.iter().zip(y).fold(C64::ZERO, |s, (a, b)| s + *a * *b)
 }
 
+/// Where the dice begin: any number but zero will do.
+const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
+
 /// Always the same numbers, between -0.5 and 0.5 (Marsaglia's xorshift).
 struct Dice(u64);
 
@@ -647,7 +674,7 @@ fn nearest(of: Linear, f: &mut Factors, search: &Search) -> Option<Mode> {
     if !f.factor(of, search.from) {
         return None;
     }
-    let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
+    let mut dice = Dice(SEED);
     // Without vectors to begin with, any currents are as good as others. Any voltages are not: 1000 F
     // that were charged to one of them outweigh what swings by 1e13, and the search settles for a mode
     // that hardly moves.
@@ -727,6 +754,106 @@ pub(crate) fn again(of: Linear, f: &mut Factors, m: &Mode) -> Option<Mode> {
     let from = m.s + C64::from(BESIDE * m.s.im);
     let search = Search { from, moves: false, iterations: FEW, start: Some((&m.v, &m.w)), but: &[], residual: ROUGH };
     nearest(of, f, &search).filter(|now| now.oscillates() && now.is_from(m))
+}
+
+/// Confirms natural frequencies of one pair of matrices whose places are known to many digits.
+pub(crate) struct Around<'a> {
+    of: Linear<'a>,
+    f: Factors,
+}
+
+impl<'a> Around<'a> {
+    pub fn new(pattern: &'a Pattern, g: &'a [f64], c: &'a [f64]) -> Around<'a> {
+        Around { of: Linear { pattern, g, c, largest: 0.0 }, f: Factors::default() }
+    }
+
+    /// The logarithm of the size of the determinant at `s`.
+    pub fn size(&mut self, s: C64) -> Option<f64> {
+        self.f.lu = None;
+        if !self.f.factor(self.of, s) {
+            return None;
+        }
+        Some(self.f.lu.as_ref()?.inverse_pivots().map(|p| -real::ln(p.abs())).sum())
+    }
+
+    /// The natural frequency at `s`, with the digits that `s` lacks. None farther away than `reach` is
+    /// taken. With a reach of zero there are others too close to `s` to tell them apart, and it stays.
+    /// Nothing if the equations have no solution there without something that drives them, to the part
+    /// `limit` of their terms.
+    ///
+    /// This is inverse iteration as in [`nearest`], but every equation has to hold in units of its own
+    /// terms. Where a coil links two nodes with nothing but a few femtofarads, a wrong frequency would
+    /// not be seen beside the volts in the equation of the coil.
+    pub fn confirm(&mut self, s: C64, reach: f64, limit: f64) -> Option<C64> {
+        let alone = reach > 0.0;
+        // At the place itself hardly anything could be solved if it is exact.
+        let beside = |s: C64| if alone { s + C64::from(NEXT * s.abs()) } else { s };
+        let mut from = beside(s);
+        // The pivots for another frequency could be bad ones here.
+        self.f.lu = None;
+        if !self.f.factor(self.of, from) {
+            return Some(s);
+        }
+        let n = self.of.pattern.n();
+        let mut dice = Dice(SEED);
+        let (mut v, mut w) = (dice.vector(n), dice.vector(n));
+        let (mut t, mut rest) = (vec![C64::ZERO; n], vec![C64::ZERO; n]);
+        let mut best = (f64::INFINITY, s);
+        for k in 0..FEW {
+            for (x, transposed) in [(&mut v, false), (&mut w, true)] {
+                if k == 0 {
+                    t.copy_from_slice(x);
+                } else {
+                    self.of.apply(C64::ZERO, C64::ONE, transposed, x, &mut t);
+                }
+                x.copy_from_slice(&t);
+                self.f.solve(transposed, x);
+                for _ in 0..IMPROVED {
+                    self.of.apply(C64::ONE, from, transposed, x, &mut rest);
+                    rest.iter_mut().zip(&t).for_each(|(r, t)| *r = *t - *r);
+                    self.f.solve(transposed, &mut rest);
+                    x.iter_mut().zip(&rest).for_each(|(x, d)| *x += *d);
+                }
+                let size = norm(x);
+                if !(size > 0.0 && size.is_finite()) {
+                    return None;
+                }
+                x.iter_mut().for_each(|x| *x = *x * (1.0 / size));
+            }
+            let before = best;
+            let mut look = |s: C64| {
+                let wrong = self.of.wrong(s, &v);
+                if wrong < best.0 {
+                    best = (wrong, s);
+                }
+            };
+            look(s);
+            if alone {
+                self.of.apply(C64::ONE, C64::ZERO, false, &v, &mut t);
+                let above = dot(&w, &t);
+                self.of.apply(C64::ZERO, C64::ONE, false, &v, &mut t);
+                let mut new = -(above / dot(&w, &t));
+                if s.im == 0.0 {
+                    new.im = 0.0;
+                }
+                // What oscillates must go on doing so.
+                if (new - s).abs() < reach && (new.im > 0.0) == (s.im > 0.0) {
+                    look(new);
+                }
+            }
+            if k > 1 && best.0 < limit && best.0 > 0.5 * before.0 {
+                break;
+            }
+            // Where the first place was a bad one, each round comes closer from the last.
+            if (best.1 - before.1).abs() > NEXT * s.abs() {
+                from = beside(best.1);
+                if !self.f.factor(self.of, from) {
+                    return Some(best.1);
+                }
+            }
+        }
+        (best.0 < limit).then_some(best.1)
+    }
 }
 
 /// Which modes grow at a state.

@@ -1,0 +1,7 @@
+* time, volts: numbers as in a netlist, and a jump
+0, 0
+0.4u; 1.2
+0.9u	1.2
+0.9u	-300m
+; back
+2.1e-6 0.25, 3u 0

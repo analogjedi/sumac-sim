@@ -1,0 +1,14 @@
+Amplifier with an excess phase in its transistor, driven by a current: gain and phase of what a shorted output takes
+.include cards.inc
+vcc vcc 0 5
+rc vcc c 1.5k
+rb vcc b 400k
+iin 0 b dc 0 ac 1
+q1 c b 0 0 late
+cs c x 0.1u
+vm x 0 0
+.options reltol=1e-6 abstol=1e-15 vntol=1e-9 gmin=1e-15
+.save v(c) v(b) i(vm)
+.op
+.ac dec 20 100k 10g
+.end

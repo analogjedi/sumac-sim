@@ -57,6 +57,67 @@ fn derivatives_conservation_and_determinism() {
     assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
 }
 
+/// Where the drain passes the voltage of the source, the two change places, and BSIM4 counts
+/// its voltages from the other one. The charges meet there, but their slopes do not: this is
+/// the step in the supply current of an inverter whose output comes back through the rail.
+/// Each side has to come with its own slope right up to 0 V. A difference across 0 V would
+/// hide the kink, and `derivatives_conservation_and_determinism` stays 1 mV away from it.
+#[test]
+fn charges_have_a_slope_on_either_side_of_zero_drain_voltage() {
+    // Volts. Far below what bends the charges, and far enough above the rounding of 1.8 V.
+    const STEP: f64 = 1e-6;
+    // Of the largest capacitance of the transistor. Rounding and the third derivative leave 3e-8.
+    const TOLERANCE: f64 = 1e-6;
+    let (mut checked, mut kinks, mut problems) = (0, 0, Vec::new());
+    for mut t in read("sky130").into_iter().chain(read("options")).filter(|t| t.kind == "dc") {
+        t.rows.truncate(1);
+        let r = Rebuilt::new(&t);
+        let (b, of_terminal) = (r.batch(), terminals(&r));
+        let index = &b.topology().index;
+        let last = |n: usize| index[of_terminal.iter().rposition(|&k| k == n).unwrap()] as usize;
+        let (drain, source) = (last(0), last(2));
+        let sign = if t.card.kind == sumac_circuit::ModelKind::Nmos { 1.0 } else { -1.0 };
+        for gate in [0.4, 1.8] {
+            // The body is 0.1 V away, because a junction without a perimeter has a kink at 0 V.
+            let measure = |offset: f64| {
+                let mut x = vec![0.0; r.system.len()];
+                for (&u, &n) in index.iter().zip(&of_terminal) {
+                    x[u as usize] = sign * [1.8, 1.8 + gate, 1.8, 1.7][n];
+                }
+                x[drain] += offset;
+                let e = evaluate(b, &x);
+                let mut q = vec![0.0; x.len()];
+                for (k, &u) in index.iter().enumerate() {
+                    q[u as usize] += e.q[b.topology().residual_layout().at(0, k)];
+                }
+                let c = matrices(b, &e, x.len()).1;
+                (q, c.iter().map(|row| row[drain]).collect::<Vec<f64>>(), c)
+            };
+            let (at_zero, _, all) = measure(0.0);
+            let scale = all.iter().flatten().fold(0.0, |m: f64, c| m.max(c.abs()));
+            let [below, above] = [-STEP, STEP].map(|h| {
+                let (near, far) = (measure(h).0, measure(2.0 * h).0);
+                // So close to 0 V that the slope has no room to change on the way.
+                let slope = measure(1e-3 * h).1;
+                for (u, &slope) in slope.iter().enumerate() {
+                    let limit = (4.0 * (near[u] - at_zero[u]) - (far[u] - at_zero[u])) / (2.0 * h);
+                    if (limit - slope).abs() > TOLERANCE * scale {
+                        let (title, node) = (t.title(), r.system.name(u as u32));
+                        problems.push(format!("{title}, gate {gate}, {node} from {h:e} V: {limit:e} F, not {slope:e} F"));
+                    }
+                }
+                slope
+            });
+            checked += 1;
+            kinks += usize::from((above[source] - below[source]).abs() > 1e-3 * scale);
+        }
+    }
+    println!("{kinks} kinks in {checked}");
+    assert!(problems.is_empty(), "{} problems:\n{}", problems.len(), problems.join("\n"));
+    // Without a single kink this test would look at the wrong place.
+    assert!(checked > 100 && 2 * kinks > checked, "{kinks} kinks in {checked} cases");
+}
+
 /// Newton's method trusts what the transistors say about how fast they bend.
 #[test]
 fn bend_no_faster_than_they_declare() {

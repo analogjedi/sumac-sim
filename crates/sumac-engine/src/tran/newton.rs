@@ -6,7 +6,7 @@
 
 use super::point::{settled, Basis, Descent, BEND, REACHED, SAME};
 use super::{Attempt, Stepper, REJECT};
-use crate::equations::{Equations, Mode};
+use crate::equations::{Equations, Mode, Way};
 use crate::reduced::Reduced;
 use crate::solver::{explain, finite, Reference, Solver};
 use crate::{Core, Error};
@@ -338,7 +338,7 @@ impl Stepper {
     /// another point, because a device limited its voltages or was switched.
     pub(super) fn evaluate(&mut self, core: &mut Core, t: f64, alpha: f64, full: bool, limiting: Limiting) -> bool {
         let Core { eq, opt, pool, stats, .. } = core;
-        let mode = Mode { time: t, charges: true, derivatives: full, sums: false, limiting, hold: self.hold, gmin: opt.gmin };
+        let mode = Mode { time: t, charges: true, way: Way::On, derivatives: full, sums: false, limiting, hold: self.hold, gmin: opt.gmin };
         if full && !std::mem::replace(&mut self.written, true) {
             std::mem::swap(&mut self.values.slopes, &mut self.slopes_kept);
             std::mem::swap(&mut self.slopes_id, &mut self.kept_id);
@@ -460,6 +460,12 @@ impl Stepper {
                 }
                 if last <= settled && (self.aimed || core.eq.straight(&step, BEND)) {
                     // As close as rounding lets it. Look once more with new derivatives.
+                    have = false;
+                    break;
+                }
+                if ok && length == 1.0 && core.eq.straight(&step, BEND) && self.only_rounding(core, alpha) {
+                    // Rounding is all that is left over, and the next correction is no smaller. A look with
+                    // new derivatives tells whether rounding makes that one, too.
                     have = false;
                     break;
                 }

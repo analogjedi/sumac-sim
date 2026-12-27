@@ -220,7 +220,16 @@ impl Env<'_> {
         }
         let parameter = || self.scope.parameter(name).map(Value::number);
         let found = if quoted { parameter().or_else(|| self.stored(name)) } else { self.stored(name).or_else(parameter) };
-        found.or_else(|| self.constant(name)).filter(|v| v.len() > 0).ok_or_else(|| {
+        if let Some(value) = found.or_else(|| self.constant(name)).filter(|v| v.len() > 0) {
+            return Ok(value);
+        }
+        // Somebody may have defined a function `pole(n)`.
+        if let Some((function, k)) = name.strip_suffix(')').and_then(|n| n.split_once('(')) {
+            if let (Ok(k), Some(_)) = (k.parse(), self.scope.function(function, 1)) {
+                return self.call(function, &[Node::Number(k, name.to_string())]);
+            }
+        }
+        Err({
             Problem::new(match name {
                 "all" | "allv" | "alli" => format!("'{name}' stands for several signals and cannot be part of an expression"),
                 "hertz" => "'hertz' has a value only in an AC or noise analysis".to_string(),

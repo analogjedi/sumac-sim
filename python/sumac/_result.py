@@ -14,6 +14,9 @@ try:
 except ImportError:
     numpy = None
 
+#: What a row is: see ``Plot.marks``.
+POINT, AFTER, WITHIN = 0, 1, 2
+
 _KINDS = {
     "Operating Point": "op",
     "DC transfer characteristic": "dc",
@@ -21,6 +24,9 @@ _KINDS = {
     "Transient Analysis": "tran",
     "Noise Spectral Density Curves": "noise",
     "Integrated Noise": "noise_total",
+    "Transfer Function": "tf",
+    "Sensitivity Analysis": "sens",
+    "Pole-Zero Analysis": "pz",
 }
 
 
@@ -50,7 +56,7 @@ class Plot:
         text = ctypes.c_char_p()
         handle.call(lib.sumac_result_plot_name, index, text)
         self.name = text.value.decode()
-        #: "op", "dc", "ac", "tran", "noise" or "noise_total"
+        #: "op", "dc", "ac", "tran", "noise", "noise_total", "tf", "sens" or "pz"
         self.kind = _KINDS.get(self.name, self.name)
         handle.call(lib.sumac_result_plot_error, index, text)
         #: Why the data is incomplete, or None.
@@ -108,9 +114,20 @@ class Plot:
         return ComplexView(view) if self.complex else view
 
     @property
+    def marks(self):
+        """What each row is, as ``bytes``: ``POINT`` where the circuit was solved,
+        ``AFTER`` for what is there just after a corner of a source, ``WITHIN`` for a
+        row between two points that holds a charge and no value. Only a transient
+        analysis has rows of the last two. Charges and averages take all rows, a
+        peak or a level only the points."""
+        data = ctypes.POINTER(ctypes.c_uint8)()
+        self._handle.call(lib.sumac_result_marks, self._index, data)
+        return ctypes.string_at(data, self.points) if self.points else b""
+
+    @property
     def scale(self):
         """The independent variable: time, frequency or the swept value."""
-        if self.kind in ("op", "noise_total"):
+        if self.kind in ("op", "noise_total", "tf", "pz") or self.kind == "sens" and not self.complex:
             raise ValueError(f"a '{self.kind}' plot has no independent variable")
         values = self[0]
         if self.complex:

@@ -87,6 +87,12 @@ impl Pool {
         self.workers.len() + 1
     }
 
+    /// Hands out `0..n` to the threads of this pool, for one call of [`Pool::run`].
+    #[inline(always)]
+    pub fn counter(&self, n: usize) -> Counter {
+        Counter { next: AtomicUsize::new(0), n, alone: self.workers.is_empty() }
+    }
+
     /// Run `f` on this thread and on all others that come before it is done here, and
     /// return when all of them have finished. The threads must divide the work among
     /// themselves.
@@ -199,14 +205,20 @@ fn work(s: &Shared) {
 pub(crate) struct Counter {
     next: AtomicUsize,
     n: usize,
+    /// One thread needs no atomic addition. In a circuit of ten devices, where a piece is a single
+    /// device, those took more time than some of the pieces.
+    alone: bool,
 }
 impl Counter {
-    pub fn new(n: usize) -> Counter {
-        Counter { next: AtomicUsize::new(0), n }
-    }
     #[inline(always)]
     pub fn take(&self) -> Option<usize> {
-        let k = self.next.fetch_add(1, Relaxed);
+        let k = if self.alone {
+            let k = self.next.load(Relaxed);
+            self.next.store(k + 1, Relaxed);
+            k
+        } else {
+            self.next.fetch_add(1, Relaxed)
+        };
         (k < self.n).then_some(k)
     }
 }
@@ -221,7 +233,7 @@ mod tests {
         for pause in [0, 0, 300] {
             for round in 0..500 {
                 let (calls, sum) = (AtomicUsize::new(0), AtomicUsize::new(0));
-                let work = Counter::new(100);
+                let work = pool.counter(100);
                 pool.run(&|| {
                     calls.fetch_add(1, Relaxed);
                     while let Some(k) = work.take() {

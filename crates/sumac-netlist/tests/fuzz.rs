@@ -58,6 +58,9 @@ f1 e 0 v1 2
 h1 i 0 v1 1k
 b1 b 0 i=1m*v(b)+ddt(1p*v(b))+i(l1)*temper
 b2 j 0 v=sin(time*1e6)+abs(v(a))^0.5-limit(v(b),-1,1)
+b3 k 0 v=idt(v(a),0.5)*ddt(v(b))+sdt(i(v1))
+e7 h4 0 laplace {v(a)-v(b)} = {(1+s*1u)/(1+s*1u+(s*2u)^2)}
+g2 h4 0 a 0 laplace=1/s
 d1 e 0 dm 2 off
 .model dm d is=1e-14
 q1 e f 0 qn area=2
@@ -133,7 +136,7 @@ q1 in out 0 qn
 const PIECES: &[&str] = &[
     "(", ")", "{", "}", "'", "\"", "=", ",", "+", "-", "*", "/", "**", "^", "\\", "\\\\", "?", ":", "$", ";", "//", "\n", "\n+ ", " ", "\t", "\r\n",
     ".", ".subckt ", ".ends", "\n.ends\n", ".model ", ".param ", "\n.if (1)\n", "\n.else\n", "\n.endif\n", ".lib ", ".include ", ".end", "\n.control\n",
-    "\n.step ", " list ", " dec ", "param ", "temp ", "1 2 1", "v(", "i(", "ddt(", "poly(", "table", "agauss(", "temper", "time", "1e", "1e308", "-1e308", "0", "-0", "1e-320", "meg", "99999999999999999999",
+    "\n.step ", " list ", " dec ", "param ", "temp ", "1 2 1", "v(", "i(", "ddt(", "idt(", "laplace ", "s", "s^2", "poly(", "table", "agauss(", "temper", "time", "1e", "1e308", "-1e308", "0", "-0", "1e-320", "meg", "99999999999999999999",
     "m=", "m=0", "nf=0", "l=", "w=1e30", "x1", "r1 a a 1", "0x", "é", "µ", "\u{0}", "\u{b}", "&&", "||", "==", "!", "%", "<", ">=", "#", "@", "[", "]",
 ];
 

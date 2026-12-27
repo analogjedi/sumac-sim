@@ -51,6 +51,7 @@ const TEXTS: &[(&str, &str, usize, usize, &str)] = {
         ("crates/sumac-bsim4/NOTICE", BSD.0, 0, BSD.1, BSD.2),
         ("crates/sumac-models/NOTICE", BSD.0, 0, BSD.1, BSD.2),
         ("crates/sumac-circuit/NOTICE", BSD.0, 0, BSD.1, BSD.2),
+        ("crates/sumac-models/LICENSE-VBIC", BSD.0, 0, BSD.1, BSD.2),
         // bsim4v5, then bsim4v6: they differ in the last two lines.
         (
             "crates/sumac-bsim4/LICENSE-BSIM4",

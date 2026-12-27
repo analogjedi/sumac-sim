@@ -125,7 +125,7 @@ fn both_places_and_both_values_are_named() {
             &format!("{r}\n.if (1)\n.option gmin=1p\n.endif"),
             "test.cir:4: options in a branch of '.if' only count if the branch does; ngspice always takes them",
         ),
-        (&format!("{r}\n.option defw=1u"), "test.cir:3: option 'defw' has no effect: only MOSFET levels that are not supported use it"),
+        (&format!("{r}\n.option defw=1u"), "test.cir:3: option 'defw' counts for MOSFETs of SPICE's levels 1 to 3 only, as in ngspice"),
     ]);
     check_errors(&[(
         &format!("{r}\n.option rseries=1"),

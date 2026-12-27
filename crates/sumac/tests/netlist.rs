@@ -55,9 +55,9 @@ fn an_error_comes_with_what_was_noticed_before_it() {
         // Nothing to run, because the analysis stands in a control block.
         ("t\nv1 a 0 1\nr1 a 0 1k\n.control\ntran 1n 1u\n.endc\n.end\n", "no analysis", "the '.control' block is not carried out by this call"),
         // Found while the equations are made, and while the names to save are looked up.
-        ("t\nv1 a 0 1\nm1 a a 0 0 n\n.model n nmos level=1\n.tf v(a) v1\n.op\n.end\n", "m1", "'.tf'"),
-        ("t\nv1 a 0 1\nr1 a 0 1k\n.tf v(a) v1\n.save @r1[x]\n.op\n.end\n", "cannot save", "'.tf'"),
-        ("t\nv1 a 0 1\nd1 a 0 d\n.model d d\n.tf v(a) v1\n.save @d1[id]\n.tran 1n 1u\n.end\n", "cannot save", "'.tf'"),
+        ("t\nv1 a 0 1\nm1 a a 0 0 n\n.model n nmos level=6\n.disto dec 10 1 1g\n.op\n.end\n", "m1", "'.disto'"),
+        ("t\nv1 a 0 1\nr1 a 0 1k\n.disto dec 10 1 1g\n.save @r1[x]\n.op\n.end\n", "cannot save", "'.disto'"),
+        ("t\nv1 a 0 1\nd1 a 0 d\n.model d d\n.disto dec 10 1 1g\n.save @d1[id]\n.tran 1n 1u\n.end\n", "cannot save", "'.disto'"),
     ];
     for (deck, message, warning) in cases {
         let e = failure(deck);
@@ -72,7 +72,7 @@ fn an_error_comes_with_what_was_noticed_before_it() {
     }
     // The same when a simulation is to be stepped by hand.
     let e = parse(cases[1].0).simulation().err().unwrap();
-    assert!(e.warnings.len() == 1 && e.warnings[0].contains("'.tf'"), "{e:?}");
+    assert!(e.warnings.len() == 1 && e.warnings[0].contains("'.disto'"), "{e:?}");
 }
 
 // ---- SKY130, against ngspice reading the same deck

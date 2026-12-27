@@ -5,7 +5,7 @@
 //! The options `rshunt` and `cshunt`: a resistance and a capacitance from every
 //! node to ground, there to keep nodes from floating.
 
-use crate::batch::{DeviceBatch, EvalCx, EvalFlags, EvalOut, Jumps, NoiseSource, Topology, Unnoticed};
+use crate::batch::{AtEnd, DeviceBatch, EvalCx, EvalFlags, EvalOut, Jumps, NoiseSource, Topology, Unnoticed};
 use crate::paths::Paths;
 use crate::system::{System, Unknown, UnknownKind};
 use sumac_circuit::Circuit;
@@ -71,6 +71,12 @@ impl DeviceBatch for Open {
     fn bend(&self, instance: usize) -> f64 {
         self.batch.bend(instance)
     }
+    fn bend_at(&self, instance: usize, local: usize) -> f64 {
+        self.batch.bend_at(instance, local)
+    }
+    fn held(&self, instance: usize, x: &[f64], limit: &[f64]) -> Option<AtEnd> {
+        self.batch.held(instance, x, limit)
+    }
     fn wiring(&self) -> usize {
         self.batch.wiring()
     }
@@ -87,6 +93,9 @@ impl DeviceBatch for Open {
     ) -> Option<f64> {
         self.batch.first_jump(at, from, to, memory, size)
     }
+    fn fault(&self, x: &[f64], time: f64) -> Option<(usize, &'static str)> {
+        self.batch.fault(x, time)
+    }
     fn ties(&self, tie: &mut dyn FnMut(Unknown, Unknown, f64)) {
         self.batch.ties(tie)
     }
@@ -101,6 +110,9 @@ impl DeviceBatch for Open {
     }
     fn moves_charge_by_itself(&self) -> bool {
         self.batch.moves_charge_by_itself()
+    }
+    fn counts_along(&self) -> bool {
+        self.batch.counts_along()
     }
     fn noise(&self, cx: &EvalCx<'_>, instance: usize, out: &mut Vec<NoiseSource>) {
         self.batch.noise(cx, instance, out)

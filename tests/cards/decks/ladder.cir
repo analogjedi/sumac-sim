@@ -1,0 +1,34 @@
+a ladder of 200 equal sections behind a voltage source
+v1 in 0 1
+xa in a hundred
+xb a out hundred
+.subckt hundred a k
+x1 a b ten
+x2 b c ten
+x3 c d ten
+x4 d e ten
+x5 e f ten
+x6 f g ten
+x7 g h ten
+x8 h i ten
+x9 i j ten
+x10 j k ten
+.ends
+.subckt ten a k
+x1 a b one
+x2 b c one
+x3 c d one
+x4 d e one
+x5 e f one
+x6 f g one
+x7 g h one
+x8 h i one
+x9 i j one
+x10 j k one
+.ends
+.subckt one a k
+r1 a k 1k
+c1 k 0 1p
+.ends
+.pz in 0 out 0 vol pol
+.end

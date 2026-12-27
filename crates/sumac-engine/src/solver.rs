@@ -129,7 +129,7 @@ impl Solver {
             self.read_signs(true);
         }
         match accuracy {
-            Accuracy::Good if finite(b) => Ok(()),
+            Accuracy::Good => Ok(()),
             Accuracy::Poor { row, error } if !error.is_nan() => Err(LuError::Singular { col: row }),
             _ => {
                 let k = b.iter().position(|v| !v.is_finite()).unwrap_or(0) as u32;

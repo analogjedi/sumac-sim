@@ -69,7 +69,6 @@ impl<T: Scalar> Lu<T> {
     fn bare_solve(&mut self, b: &mut [T], transpose: bool) {
         self.assert_ready(b);
         self.take_in(b, transpose);
-        self.x.copy_from_slice(&self.rhs);
         self.substitute(transpose);
         self.give_out(b, transpose);
     }
@@ -79,7 +78,6 @@ impl<T: Scalar> Lu<T> {
         let mut refined = false;
         let accuracy = loop {
             self.take_in(b, transpose);
-            self.x.copy_from_slice(&self.rhs);
             self.substitute(transpose);
             if self.is_good(transpose) {
                 break Accuracy::Good;
@@ -132,12 +130,16 @@ impl<T: Scalar> Lu<T> {
         accuracy
     }
 
-    /// Scale a right-hand side and put it in the order of elimination.
+    /// Scale a right-hand side and put it in the order of elimination, where the solution starts from it.
     fn take_in(&mut self, b: &[T], transpose: bool) {
         let Order { row, col, .. } = self.plan.order();
         let (at, scale) = if transpose { (col, &self.scaling.col) } else { (row, &self.scaling.row) };
-        for (y, &i) in self.rhs.iter_mut().zip(at) {
-            *y = b[i as usize].times(scale[i as usize]);
+        let n = b.len();
+        assert!(at.len() == n && scale.len() == n && self.rhs.len() == n && self.x.len() == n);
+        for ((y, x), &i) in self.rhs.iter_mut().zip(&mut self.x).zip(at) {
+            // SAFETY: `Plan::check` has made sure that all rows and columns are below `n`.
+            *y = unsafe { b.get_unchecked(i as usize).times(*scale.get_unchecked(i as usize)) };
+            *x = *y;
         }
     }
 
@@ -145,11 +147,16 @@ impl<T: Scalar> Lu<T> {
     fn give_out(&self, b: &mut [T], transpose: bool) -> bool {
         let Order { row, col, .. } = self.plan.order();
         let (at, scale) = if transpose { (row, &self.scaling.row) } else { (col, &self.scaling.col) };
+        let n = b.len();
+        assert!(at.len() == n && scale.len() == n && self.x.len() == n);
         let mut finite = true;
         for (&x, &i) in self.x.iter().zip(at) {
-            let unknown = x.times(scale[i as usize]);
-            finite &= unknown.magnitude() < f64::INFINITY;
-            b[i as usize] = unknown;
+            // SAFETY: as in `take_in`.
+            unsafe {
+                let unknown = x.times(*scale.get_unchecked(i as usize));
+                finite &= unknown.magnitude() < f64::INFINITY;
+                *b.get_unchecked_mut(i as usize) = unknown;
+            }
         }
         finite
     }

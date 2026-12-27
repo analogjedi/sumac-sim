@@ -1,0 +1,213 @@
+* Cards for the comparison of SPICE's MOSFET levels with ngspice: classic.py has what is built with them.
+* Round numbers of nobody's process, each card for one part of the model.  `n` and `p` differ in the signs of their
+* thresholds and in the mobility.  Where `is` is 1e-20 A, the junctions stay silent up to 125 C.
+
+* the square law alone
+.model n1_plain nmos level=1 vto=0.8 kp=50u lambda=0.02 gamma=0.5 phi=0.65 is=1e-20
+.model p1_plain pmos level=1 vto=-0.9 kp=20u lambda=0.04 gamma=0.4 phi=0.7 is=1e-20
+
+* nothing given: SPICE's own values, and a card without a level
+.model n1_bare nmos
+.model p1_bare pmos
+
+* everything computed from the process: gates of the other type, of the type of the substrate, and of metal
+.model n1_other nmos level=1 tox=20n nsub=1e16 nss=1e10 tpg=1 u0=600 is=1e-20
+.model p1_other pmos level=1 tox=20n nsub=2e16 nss=1e10 tpg=1 u0=250 is=1e-20
+.model n1_same nmos level=1 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=700 is=1e-20
+.model p1_same pmos level=1 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=200 is=1e-20
+.model n1_metal nmos level=1 tox=50n nsub=3e15 tpg=0 is=1e-20
+.model p1_metal pmos level=1 tox=50n nsub=3e15 tpg=0 is=1e-20
+
+* the same, measured at 50 C
+.model n1_tnom nmos level=1 tox=20n nsub=1e16 u0=600 tnom=50 cj=1e-4 pb=0.8 is=1e-20
+.model p1_tnom pmos level=1 vto=-0.9 kp=20u gamma=0.4 phi=0.7 tnom=50 cj=1e-4 pb=0.8 is=1e-20
+
+* resistances at drain and source, as such and by squares
+.model n1_series nmos level=1 vto=0.8 kp=50u gamma=0.5 phi=0.65 rd=40 rs=60 tox=20n is=1e-20
+.model p1_series pmos level=1 vto=-0.9 kp=20u gamma=0.4 phi=0.7 rd=80 rs=100 tox=20n is=1e-20
+.model n1_sheet nmos level=1 vto=0.8 kp=50u gamma=0.5 phi=0.65 rsh=30 tox=20n is=1e-20
+.model p1_sheet pmos level=1 vto=-0.9 kp=20u gamma=0.4 phi=0.7 rsh=70 tox=20n is=1e-20
+
+* junctions, as such and by areas and perimeters
+.model n1_junctions nmos level=1 vto=0.8 kp=50u cbd=20f cbs=30f pb=0.75 mj=0.45 fc=0.4 is=2e-15
+.model p1_junctions pmos level=1 vto=-0.9 kp=20u cbd=30f cbs=20f pb=0.85 mj=0.4 fc=0.6 is=1e-15
+.model n1_areas nmos level=1 vto=0.8 kp=50u gamma=0.5 cj=2e-4 mj=0.45 cjsw=0.3n mjsw=0.33 pb=0.8 js=1e-5
+.model p1_areas pmos level=1 vto=-0.9 kp=20u gamma=0.4 cj=3e-4 mj=0.5 cjsw=0.4n mjsw=0.25 pb=0.9 js=2e-5
+
+* the gate: oxide and overlaps
+.model n1_gate nmos level=1 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u cgso=0.3n cgdo=0.2n cgbo=0.4n is=1e-20
+.model p1_gate pmos level=1 vto=-0.9 kp=20u gamma=0.4 phi=0.7 tox=20n ld=0.08u cgso=0.2n cgdo=0.3n cgbo=0.4n is=1e-20
+
+* noise, by all four formulas
+.model n1_noise0 nmos level=1 vto=0.8 kp=50u tox=20n ld=0.05u kf=1e-26 af=1.2 nlev=0 is=1e-20
+.model p1_noise0 pmos level=1 vto=-0.9 kp=20u kf=1e-27 nlev=0 is=1e-20
+.model n1_noise1 nmos level=1 vto=0.8 kp=50u tox=20n ld=0.05u kf=1e-26 af=1.1 nlev=1 is=1e-20
+.model p1_noise1 pmos level=1 vto=-0.9 kp=20u tox=20n kf=1e-27 nlev=1 is=1e-20
+.model n1_noise2 nmos level=1 vto=0.8 kp=50u tox=20n ld=0.05u kf=1e-24 af=0.9 is=1e-20
+.model p1_noise2 pmos level=1 vto=-0.9 kp=20u tox=20n kf=1e-25 nlev=2 is=1e-20
+.model n1_noise3 nmos level=1 vto=0.8 kp=50u tox=20n ld=0.05u kf=1e-24 af=1.1 nlev=3 gdsnoi=1.5 is=1e-20
+.model p1_noise3 pmos level=1 vto=-0.9 kp=20u tox=20n kf=1e-25 nlev=3 is=1e-20
+
+* Level 2: nothing given, then what it has in common with level 1, without and with `lambda`
+.model n2_bare nmos level=2
+.model p2_bare pmos level=2
+.model n2_long nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n is=1e-20
+.model p2_long pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n is=1e-20
+.model n2_lambda nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n lambda=0.03 is=1e-20
+.model p2_lambda pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n lambda=0.05 is=1e-20
+
+* everything computed from the process, for the three kinds of gate and at 50 C; with a doping a channel becomes shorter
+.model n2_other nmos level=2 tox=20n nsub=1e16 nss=1e10 tpg=1 u0=600 is=1e-20
+.model p2_other pmos level=2 tox=20n nsub=2e16 nss=1e10 tpg=1 u0=250 is=1e-20
+.model n2_same nmos level=2 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=700 is=1e-20
+.model p2_same pmos level=2 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=200 is=1e-20
+.model n2_metal nmos level=2 tox=50n nsub=3e15 tpg=0 is=1e-20
+.model p2_metal pmos level=2 tox=50n nsub=3e15 tpg=0 is=1e-20
+.model n2_tnom nmos level=2 tox=20n nsub=1e16 u0=600 vmax=6e4 nfs=1e9 tnom=50 cj=1e-4 is=1e-20
+.model p2_tnom pmos level=2 tox=20n nsub=2e16 u0=250 uexp=0.1 tnom=50 cj=1e-4 is=1e-20
+
+* what diffuses under the gate, and overlaps
+.model n2_size nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u cgso=0.3n cgdo=0.2n cgbo=0.4n is=1e-20
+.model p2_size pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n ld=0.04u cgso=0.2n cgdo=0.3n cgbo=0.4n is=1e-20
+
+* one effect each: the short channel by its junctions, the narrow one, and the gate that slows the carriers down
+.model n2_junction nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=1e16 xj=0.3u ld=0.05u lambda=0.02 is=1e-20
+.model p2_junction pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=2e16 xj=0.25u lambda=0.03 is=1e-20
+.model n2_narrow nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n delta=1.2 is=1e-20
+.model p2_narrow pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n delta=0.8 is=1e-20
+.model n2_field nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n u0=600 ucrit=2e4 uexp=0.15 is=1e-20
+.model p2_field pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n u0=250 ucrit=4e4 uexp=0.25 is=1e-20
+
+* fast carriers, without and with a channel that becomes shorter; what `nfs` they have keeps ngspice right below the threshold
+.model n2_fast nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n u0=600 vmax=5e4 nfs=1e6 is=1e-20
+.model p2_fast pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n u0=250 vmax=3e4 nfs=1e6 is=1e-20
+.model n2_fastshort nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n u0=600 vmax=6e4 neff=3 nsub=1e16 nfs=1e6 is=1e-20
+.model p2_fastshort pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n u0=250 vmax=4e4 neff=1.5 nsub=2e16 nfs=1e6 is=1e-20
+
+* a channel that becomes shorter with the drain, up to where the layers of drain and source meet
+.model n2_shorter nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=2e16 is=1e-20
+.model p2_shorter pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=3e16 is=1e-20
+.model n2_through nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=2e15 is=1e-20
+.model p2_through pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=1.5e15 is=1e-20
+
+* weak inversion
+.model n2_weak nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nfs=2e11 is=1e-20
+.model p2_weak pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nfs=5e11 is=1e-20
+
+* resistances, junctions and noise
+.model n2_series nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n rd=30 rs=50 is=1e-20
+.model p2_series pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n rsh=30 is=1e-20
+.model n2_areas nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n cj=2e-4 mj=0.45 cjsw=0.3n pb=0.8 js=1e-5
+.model p2_areas pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n cj=3e-4 mj=0.5 cjsw=0.4n mjsw=0.25 pb=0.9 js=2e-5
+.model n2_noise0 nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u uexp=0.1 kf=1e-26 af=1.2 nlev=0 is=1e-20
+.model p2_noise0 pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n ld=0.05u kf=1e-27 nlev=1 is=1e-20
+.model n2_noise2 nmos level=2 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u kf=1e-24 af=0.9 is=1e-20
+.model p2_noise2 pmos level=2 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n kf=1e-25 nlev=2 is=1e-20
+
+* all of it, for a channel of 0.5 um
+.model n2_all nmos level=2 vto=0.7 gamma=0.55 phi=0.7 tox=12n nsub=6e16 u0=480 xj=0.2u ld=0.03u delta=0.6 ucrit=8e4 uexp=0.12
++ vmax=6e4 neff=2.5 nfs=4e11 cgso=0.3n cgdo=0.3n cgbo=0.4n cj=5e-4 mj=0.45 cjsw=0.3n pb=0.9 rd=40 rs=50 is=1e-20 kf=1e-25
+.model p2_all pmos level=2 vto=-0.95 gamma=0.45 phi=0.7 tox=12n nsub=4e16 u0=140 xj=0.2u ld=0.02u delta=0.4 ucrit=5e4 uexp=0.2
++ vmax=5e4 neff=1.2 nfs=3e11 cgso=0.3n cgdo=0.3n cgbo=0.4n cj=6e-4 mj=0.48 cjsw=0.4n pb=0.9 rs=60 is=1e-20 kf=1e-26
+
+* Level 3: nothing given, then what it has in common with level 1, by itself
+.model n3_bare nmos level=3
+.model p3_bare pmos level=3
+.model n3_long nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n is=1e-20
+.model p3_long pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n is=1e-20
+
+* everything computed from the process, for the three kinds of gate and at 50 C; with a doping a channel becomes shorter
+.model n3_other nmos level=3 tox=20n nsub=1e16 nss=1e10 tpg=1 u0=600 is=1e-20
+.model p3_other pmos level=3 tox=20n nsub=2e16 nss=1e10 tpg=1 u0=250 is=1e-20
+.model n3_same nmos level=3 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=700 is=1e-20
+.model p3_same pmos level=3 tox=25n nsub=5e15 nss=2e10 tpg=-1 u0=200 is=1e-20
+.model n3_metal nmos level=3 tox=50n nsub=3e15 tpg=0 is=1e-20
+.model p3_metal pmos level=3 tox=50n nsub=3e15 tpg=0 is=1e-20
+.model n3_tnom nmos level=3 tox=20n nsub=1e16 u0=600 vmax=1.5e5 tnom=50 cj=1e-4 is=1e-20
+.model p3_tnom pmos level=3 tox=20n nsub=2e16 u0=250 delvto=0.1 tnom=50 cj=1e-4 is=1e-20
+
+* sizes: what diffuses under the gate and what the masks add, and a shifted threshold
+.model n3_size nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u wd=0.1u xl=0.03u xw=-0.06u delvto=0.15 cgso=0.3n cgdo=0.2n cgbo=0.4n is=1e-20
+.model p3_size pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n ld=0.04u wd=0.08u xl=-0.02u xw=0.05u delvto=-0.1 cgso=0.2n cgdo=0.3n cgbo=0.4n is=1e-20
+
+* one effect each: the short channel by its junctions, the narrow one, the drain's hold on the threshold
+.model n3_junction nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=1e16 xj=0.3u ld=0.05u kappa=0 is=1e-20
+.model p3_junction pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=2e16 xj=0.25u kappa=0 is=1e-20
+.model n3_narrow nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n delta=1.2 is=1e-20
+.model p3_narrow pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n delta=0.8 is=1e-20
+.model n3_feedback nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n eta=0.1 is=1e-20
+.model p3_feedback pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n eta=0.06 is=1e-20
+
+* mobility by the gate, and fast carriers, without and with a channel that becomes shorter
+.model n3_theta nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n theta=0.08 is=1e-20
+.model p3_theta pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n theta=0.12 is=1e-20
+.model n3_fast nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n u0=600 vmax=1.2e5 is=1e-20
+.model p3_fast pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n u0=250 vmax=1.8e5 is=1e-20
+.model n3_fastshort nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n u0=600 vmax=1.2e5 nsub=1e16 kappa=0.5 is=1e-20
+.model p3_fastshort pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n u0=250 vmax=1.8e5 nsub=2e16 kappa=0.3 is=1e-20
+
+* a channel that becomes shorter with the drain, up to where the layers of drain and source meet
+.model n3_shorter nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=2e16 kappa=0.4 is=1e-20
+.model p3_shorter pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=3e16 is=1e-20
+.model n3_through nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nsub=2e15 kappa=1.5 is=1e-20
+.model p3_through pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nsub=1.5e15 kappa=0.8 is=1e-20
+
+* weak inversion
+.model n3_weak nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n nfs=2e11 is=1e-20
+.model p3_weak pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n nfs=5e11 is=1e-20
+
+* resistances, junctions and noise
+.model n3_series nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n theta=0.05 rd=40 rs=60 is=1e-20
+.model p3_series pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n theta=0.05 rsh=30 is=1e-20
+.model n3_areas nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n cj=2e-4 mj=0.45 cjsw=0.3n pb=0.8 js=1e-5
+.model p3_areas pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n cj=3e-4 mj=0.5 cjsw=0.4n mjsw=0.25 pb=0.9 js=2e-5
+.model n3_noise0 nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n theta=0.05 ld=0.05u wd=0.05u xl=0.02u xw=0.03u kf=1e-26 af=1.2 nlev=0 is=1e-20
+.model p3_noise0 pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n ld=0.05u kf=1e-27 nlev=1 is=1e-20
+.model n3_noise2 nmos level=3 vto=0.8 kp=50u gamma=0.5 phi=0.65 tox=20n ld=0.05u wd=0.05u xl=0.02u xw=0.03u kf=1e-24 af=0.9 is=1e-20
+.model p3_noise2 pmos level=3 vto=-0.95 kp=20u gamma=0.4 phi=0.7 tox=20n kf=1e-25 nlev=2 is=1e-20
+
+* all of it, for a channel of 0.5 um
+.model n3_all nmos level=3 vto=0.7 gamma=0.55 phi=0.7 tox=12n nsub=6e16 u0=480 xj=0.2u ld=0.03u wd=0.05u xl=0.02u delta=0.6
++ eta=0.03 theta=0.1 kappa=0.25 vmax=1.7e5 nfs=4e11 cgso=0.3n cgdo=0.3n cgbo=0.4n cj=5e-4 mj=0.45 cjsw=0.3n pb=0.9 rd=40 rs=50 is=1e-20 kf=1e-25
+.model p3_all pmos level=3 vto=-0.95 gamma=0.45 phi=0.7 tox=12n nsub=4e16 u0=140 xj=0.2u ld=0.02u delta=0.4 delvto=0.05
++ eta=0.05 theta=0.14 kappa=3 vmax=2e5 nfs=3e11 cgso=0.3n cgdo=0.3n cgbo=0.4n cj=6e-4 mj=0.48 cjsw=0.4n pb=0.9 is=1e-20 kf=1e-26
+
+* Power transistors, `nv` and `pv`: nothing given, then the channel, with its weak inversion and with lambda
+.model nv_bare vdmos
+.model pv_bare vdmos pchan
+.model nv_channel vdmos vto=3.2 kp=12 theta=0.08 mtriode=1.4 subshift=0.15 ksubthres=0.12 tksubthres1=1m tksubthres2=2u
+.model pv_channel vdmos pchan vto=-2.8 kp=6 theta=0.05 mtriode=0.8 subshift=-0.1 ksubthres=0.2 tksubthres1=2m
+.model nv_lambda vdmos vto=3 kp=15 lambda=0.03
+.model pv_lambda vdmos pchan vto=-3 kp=8 lambda=0.02
+
+* resistances at every terminal, with polynomials of the temperature, and with an exponent for the drain
+.model nv_ohmic vdmos vto=3 kp=20 rd=20m rs=10m rg=3 rb=15m rds=5meg trd1=5m trd2=10u trs1=4m trs2=5u trg1=2m trg2=3u trb1=3m trb2=4u
+.model pv_ohmic vdmos pchan vto=-3 kp=10 rd=60m rs=20m rg=5 rb=30m rds=2meg trd1=6m trs1=3m trg1=1m trb1=2m
+.model nv_warm vdmos vto=3 kp=20 rd=20m texp0=1.8 tcvth=-6m mu=-1.8 tnom=50
+.model pv_warm vdmos pchan vto=-3 kp=10 rd=50m texp0=1.2 tcvth=5m mu=-1.2 tnom=50
+
+* quasi-saturation
+.model nv_quasi vdmos vto=3 kp=20 rd=50m rs=10m rq=0.3 vq=20 texp1=0.4
+.model pv_quasi vdmos pchan vto=-3 kp=10 rd=80m rq=0.5 vq=-15
+
+* the capacitances of the gate
+.model nv_gate vdmos vto=3 kp=20 cgs=0.9n cgdmin=15p cgdmax=1.2n a=0.4
+.model pv_gate vdmos pchan vto=-3 kp=10 cgs=1.3n cgdmin=60p cgdmax=0.8n a=2.5
+
+* the body diode, and its breakdown at 60 V
+.model nv_diode vdmos vto=3 kp=20 is=3p n=1.1 cjo=1.1n vj=0.7 m=0.42 fc=0.4 tt=50n eg=1.05 xti=2.5
+.model pv_diode vdmos pchan vto=-3 kp=10 is=40p n=1.3 cjo=0.7n vj=0.9 m=0.35 fc=0.6 tt=80n
+.model nv_break vdmos vto=3 kp=20 bv=60 ibv=250u nbv=4
+.model pv_break vdmos pchan vto=-3 kp=10 bv=60 ibv=100u nbv=6
+
+* flicker noise
+.model nv_noise vdmos vto=3 kp=20 rd=20m rs=10m kf=1e-22 af=1.2
+.model pv_noise vdmos pchan vto=-3 kp=10 rd=50m kf=1e-21
+
+* all of it, for 100 V, both types, and for 600 V
+.model nv_100v vdmos vto=3.5 kp=35 theta=0.03 mtriode=1.2 rd=12m rs=5m rg=2 rb=6m rds=50meg bv=100 ibv=250u nbv=3
++ is=5p n=1.05 tt=60n cjo=1n vj=0.8 m=0.45 cgs=1.6n cgdmin=25p cgdmax=1.5n a=0.5 tcvth=-7m trd1=6m trs1=3m
+.model pv_100v vdmos pchan vto=-3.6 kp=12 theta=0.02 rd=60m rs=20m rg=4 rb=20m rds=20meg bv=100 ibv=250u nbv=3
++ is=20p n=1.2 tt=120n cjo=1.2n vj=0.8 m=0.4 cgs=1.3n cgdmin=60p cgdmax=1.1n a=0.4 tcvth=5m trd1=7m
+.model nv_600v vdmos vto=4 kp=10 rd=0.25 rs=15m rg=6 rb=30m rq=0.4 vq=60 bv=600 ibv=250u nbv=5 is=1p n=1.02
++ tt=300n cjo=1.5n vj=0.7 m=0.48 cgs=1.5n cgdmin=8p cgdmax=2.2n a=0.3 tcvth=-8m texp0=2.2 mu=-1.6

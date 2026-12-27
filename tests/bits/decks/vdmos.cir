@@ -1,0 +1,38 @@
+Power transistors, with every parameter of their cards and lines
+.options tnom=26
+* everything given, an n-channel with quasi-saturation and a p-channel without
+.model n1 vdmos nchan vto=3.2 kp=15 lambda=0.01 theta=0.05 mtriode=1.3 subshift=0.05 ksubthres=0.12 rd=30m rs=10m rg=2 rb=20m rds=1meg
++ rq=0.2 vq=20 bv=60 ibv=250u nbv=3 is=1p n=1.1 tt=40n eg=1.1 xti=2.8 cjo=0.8n vj=0.7 m=0.4 fc=0.45 cgdmin=20p cgdmax=1.1n a=0.6 cgs=1.2n
++ tcvth=-6m mu=-1.4 texp0=1.6 texp1=0.4 trs1=3m trs2=5u trg1=1m trg2=2u trb1=2m trb2=3u tksubthres1=1m tksubthres2=2u
++ kf=1e-20 af=1.2 tnom=30
+.model p1 vdmos pchan vth0=-2.8 kp=8 theta=0.04 rd=60m trd1=5m trd2=8u rs=20m rg=4 rb=30m is=10p n=1.2 tt=60n cjo=1n
++ cgs=0.9n cgdmin=30p cgdmax=0.8n a=0.4 vtotc=4m bex=-1.3 kf=1e-21
+* ngspice's own values
+.model n0 vdmosn
+.model p0 vdmosp
+VDD vdd 0 20
+VIN in 0 dc 8 ac 1 pulse(0 20 10n 10n 15n 300n 800n)
+* an inverter whose load is a coil, so both body diodes conduct in turn
+RIN in g 5
+M1 out g 0 n1
+M2 out g vdd p1 dtemp=20
+L1 out x 2u
+RX x mid 4
+VMID mid 0 10
+* a switch onto a capacitor, whose source and drain change their roles, and two in parallel at a temperature of their own
+M3 out g y n0 m=2 temp=60
+CY y 0 2n
+RY y 0 1k
+* breakdown, by a coil that is switched off, and a p-channel that is off where the search begins
+LB vdd b 1u
+M4 b g 0 n1 ic=20,8
+M5 z vdd vdd p0 off
+RZ z 0 10k
+.save all @m1[id] @m1[vgs] @m1[vds] @m1[von] @m1[vth] @m1[gm] @m1[gds] @m1[cgs] @m1[cgd] @m1[cds] @m1[idio] @m1[qdio] @m1[rd] @m1[rs]
++ @m2[id] @m2[von] @m2[rd] @m3[id] @m4[idio]
+.op
+.dc VIN 0 20 1 VDD 10 20 10
+.ac dec 5 1k 1g
+.noise v(out) VIN dec 3 10 1g
+.tran 5n 4u
+.end

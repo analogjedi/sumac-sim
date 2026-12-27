@@ -42,6 +42,8 @@ pub const SUMAC_MODEL_NMOS: c_int = 5;
 pub const SUMAC_MODEL_PMOS: c_int = 6;
 pub const SUMAC_MODEL_SW: c_int = 7;
 pub const SUMAC_MODEL_CSW: c_int = 8;
+pub const SUMAC_MODEL_VDMOSN: c_int = 9;
+pub const SUMAC_MODEL_VDMOSP: c_int = 10;
 
 pub const SUMAC_SWEEP_LINEAR: c_int = 0;
 pub const SUMAC_SWEEP_DECADE: c_int = 1;
@@ -68,7 +70,7 @@ fn sweep_scale(s: c_int) -> Result<SweepScale, Error> {
 
 fn model_kind(k: c_int) -> Result<ModelKind, Error> {
     use ModelKind::*;
-    let all = [R, C, D, Npn, Pnp, Nmos, Pmos, Sw, Csw];
+    let all = [R, C, D, Npn, Pnp, Nmos, Pmos, Sw, Csw, VdmosN, VdmosP];
     usize::try_from(k).ok().and_then(|k| all.get(k).copied()).ok_or_else(|| argument(format!("unknown model kind {k}")))
 }
 
@@ -315,8 +317,9 @@ pub unsafe extern "C" fn sumac_circuit_add_device(
         let wanted: &[usize] = match kind {
             Kind::Mutual => &[0],
             Kind::Vcvs | Kind::Vccs => &[4],
-            Kind::Bjt => &[3, 4],
-            Kind::Mosfet => &[4],
+            // The fifth is the thermal one of a VBIC transistor. The usual number stands last.
+            Kind::Bjt => &[3, 5, 4],
+            Kind::Mosfet => &[3, 4],
             Kind::Switch => &[2, 4],
             _ => &[2],
         };

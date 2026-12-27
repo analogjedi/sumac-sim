@@ -38,7 +38,9 @@ pub struct Paths {
 }
 
 impl Paths {
-    /// The group of those that may have a connection to ground, or to anything.
+    /// The group of those that may have a connection to ground, or to anything. Beside others
+    /// that are in groups, such an unknown is a level of its own, as the temperature of a
+    /// transistor: where only differences count, it does not rise together with the voltages.
     pub const ANYWHERE: u8 = 0;
     /// Belongs to an unknown whose equation is not a balance of currents.
     pub const OWN: u8 = u8::MAX;
@@ -56,6 +58,13 @@ impl Paths {
         charge: impl IntoIterator<Item = (usize, usize)>,
     ) -> Paths {
         Paths { rule, current: groups(n_local, current), charge: groups(n_local, charge) }
+    }
+
+    /// What flows in at this local unknown leaves to ground, and so does its charge.
+    pub fn with_ground(mut self, local: usize) -> Paths {
+        self.current[local] = Paths::ANYWHERE;
+        self.charge[local] = Paths::ANYWHERE;
+        self
     }
 
     /// The equation of this local unknown is one of the device's own.
@@ -84,7 +93,8 @@ pub fn check_paths(b: &dyn DeviceBatch, x: &[f64]) -> Result<(), String> {
     let (mut f, mut q, mut j, mut jc) = (zeros(rl), zeros(rl), zeros(jl), zeros(jl));
     let (mut limit, memory) = (zeros(t.limit_layout()), zeros(t.memory_layout()));
     let mut new_memory = memory.clone();
-    let cx = EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
+    let place = vec![0.0; x.len()];
+    let cx = EvalCx { x, from: &place, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 };
     let out = EvalOut {
         f: &mut f,
         q: &mut q,
@@ -126,7 +136,7 @@ pub fn check_paths(b: &dyn DeviceBatch, x: &[f64]) -> Result<(), String> {
                         return wrong(format!("into {members:?} changes with {col}: {column:?}"));
                     }
                 }
-                let voltages = (0..t.n_local).filter(|&k| group[k] != Paths::OWN);
+                let voltages = (0..t.n_local).filter(|&k| ![Paths::OWN, Paths::ANYWHERE].contains(&group[k]));
                 let row: Vec<f64> = voltages.map(|col| slope(local, col)).collect();
                 if paths.rule == Rule::Contact && what == "current" && !nothing(&row) {
                     return wrong(format!("into {local} changes if all voltages rise together: {row:?}"));

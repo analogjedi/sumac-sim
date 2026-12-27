@@ -1,0 +1,17 @@
+Double pulse test 400 V, 20 A with two power transistors: the body diode of the upper one recovers
+vbus bus 0 400
+lp bus p 15n
+rpd bus p 10
+ll p sw 200u
+vgh ghx sw 0
+rgh ghx gh 2
+m1 p gh sw fet
+vg gx 0 pwl(0 0 1u 0 1.02u 12 11u 12 11.02u 0 15u 0 15.02u 12 18u 12 18.02u 0)
+rg gx g 15
+m2 sw g s fet
+ls s 0 3n
+rsd s 0 1
+.model fet vdmos vto=4 kp=20 rd=60m rs=5m rg=2 rb=15m rds=100meg bv=650 ibv=250u nbv=5
++ is=5p n=1.1 tt=80n cjo=3n vj=0.7 m=0.48 cgs=2n cgdmin=8p cgdmax=2.5n a=0.3
+.tran 10n 22u
+.end

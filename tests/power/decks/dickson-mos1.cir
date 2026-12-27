@@ -1,0 +1,18 @@
+Dickson pump of four stages: transistors of SPICE's level 1 connected as diodes, their bodies at ground, 5 V, 10 MHz
+vdd vin 0 5
+v1 p1 0 pulse(0 5 0 1n 1n 49n 100n)
+v2 p2 0 pulse(5 0 0 1n 1n 49n 100n)
+m1 vin vin n1 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u
+m2 n1 n1 n2 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u
+m3 n2 n2 n3 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u
+m4 n3 n3 n4 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u
+m5 n4 n4 out 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u
+c1 p1 n1 10p
+c2 p2 n2 10p
+c3 p1 n3 10p
+c4 p2 n4 10p
+co out 0 20p
+rl out 0 1meg
+.model n nmos level=1 vto=0.7 kp=100u gamma=0.45 phi=0.65 lambda=0.02 tox=20n cgso=0.2n cgdo=0.2n cj=1e-4 mj=0.5 cjsw=0.2n mjsw=0.33 pb=0.8
+.tran 1n 10u
+.end

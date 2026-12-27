@@ -1,0 +1,28 @@
+Flyback 48 V to 12 V at 100 kHz: the leakage inductance rings with the transistor, and a clamp takes the crest
+* Transistor and rectifier have a snubber each. Without the second one, nothing damps 20 MHz behind the transformer.
+vin in 0 48
+lp in a 100u
+rp a d 50m
+ls 0 s 8u
+k1 lp ls 0.985
+vg gx 0 pulse(0 10 0 20n 20n 3.9u 10u)
+rg gx g 8
+m1 d g cs fet
+rcs cs 0 30m
+.model fet vdmos vto=3.8 kp=20 rd=80m rs=15m rg=3 rb=20m rds=50meg bv=250 ibv=250u nbv=4
++ is=2p n=1.05 tt=100n cjo=0.9n vj=0.8 m=0.45 cgs=1.1n cgdmin=15p cgdmax=1.2n a=0.4
+dc d cl fast
+.model fast d(is=1e-10 n=1.4 rs=50m cjo=60p vj=0.7 m=0.4 tt=10n)
+rcl cl in 4.7k
+ccl cl in 10n ic=60
+rsn d sn 47
+csn sn 0 470p
+d2 s out sch
+.model sch d(is=2e-7 n=1.1 rs=15m cjo=400p vj=0.5 m=0.45)
+rsr s sr 15
+csr sr out 1n
+cout out esr 220u ic=12
+resr esr 0 10m
+rload out 0 7
+.tran 50n 1m uic
+.end

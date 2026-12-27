@@ -59,9 +59,12 @@ tools/check
 ```
 
 The first gives `target/release/sumac` and `target/release/libsumac_capi.*`, the second runs the tests of one crate, the
-third all tests of the workspace, the last everything this machine can run. `--kit` adds every device of the SkyWater 130
-and GF180MCU kits. Read the table that `tools/check` prints, not only its exit status: what was skipped or did not run
-has not passed.
+third all tests of the workspace, the last everything this machine can run. Two of its parts hold the bipolar model
+VBIC 1.2 against ngspice: "VBIC model" one transistor, for which it needs ngspice, and "VBIC circuits" eleven circuits
+with stored results. `--kit` adds every device of the SkyWater 130 and GF180MCU kits, SPICE's MOSFET levels 1 to 3 and
+the VDMOS on cards of our own, six VBIC cards of our own and the bipolar transistors of IHP's SG13G2 kit, whose three
+files lie where `SUMAC_IHP_HBT` says. Read the table that `tools/check` prints, not only its exit status: what was
+skipped or did not run has not passed.
 
 ## The contract
 
@@ -73,6 +76,13 @@ some of them right. It must not add one.
 
 - `docs/architecture.md`: how the engine works, and the rules for contributors. Read it before you touch the engine.
 - `docs/manual.md`: what Sumac reads, every interface, every option, the known defects.
+- MOSFET models: `crates/sumac-bsim4`, and in `crates/sumac-models/src` `bsim3.rs`, `mos1.rs`, `mos2.rs` and `mos3.rs`, whose
+  transistor around the channel is in `mosfet.rs`, their old gate capacitances in `meyer.rs` and their card, sizes, junctions and noise in
+  `mos_parts.rs`, and `vdmos.rs`, the power MOSFET. A capacitance that is the
+  derivative of no charge counts along the way ("Transient analysis" in the architecture). Never use the memory of a
+  device for it.
+- `tests/kit/classic.lib` has a card for each part of levels 1 to 3 and of the VDMOS. Whoever changes the model adds a card there and writes
+  `classic.points` and `classic.md` anew. The head of `classic.md` says how, and names what differs from ngspice.
 - `CONTRIBUTING.md`: what a pull request needs, and what a sign-off means.
 - `THIRD-PARTY.md`: what comes from elsewhere, and on which terms.
 

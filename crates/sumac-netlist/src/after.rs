@@ -6,7 +6,7 @@
 //! measured here. The reader keeps the cards for whoever runs the circuit, records the signals
 //! they look at, and works out the parameters they name.
 
-use crate::analysis::{items, wanted, Wanted};
+use crate::analysis::{is_analysis, items, wanted, Wanted};
 use crate::card::Card;
 use crate::elaborate::Elaborator;
 use crate::expr::Res;
@@ -16,6 +16,9 @@ use sumac_post::{calls, lacks_analysis, names, parse, parse_fourier, parse_list,
 /// What a plot has by itself, in the brackets of `v()` or `i()`.
 const OWN: &[&str] =
     &["onoise", "inoise", "onoise_spectrum", "inoise_spectrum", "onoise_total", "inoise_total", "v-sweep", "i-sweep"];
+
+/// What a plot calls its own vectors before a bracket.
+const BRACKETED: &[&str] = &["output_impedance_at_v", "pole", "zero"];
 
 /// What a card looks at.
 #[derive(Default)]
@@ -161,7 +164,8 @@ impl<'d> Elaborator<'d> {
     fn look_at(&mut self, name: &str, at: &'d str) -> Res<'d, Result<(), String>> {
         let mut found = Vec::new();
         let mut result = wanted(&self.circuit, name, &mut |w| found.push(w));
-        let own = name.strip_suffix(')').and_then(|n| n.split_once('(')).is_some_and(|(_, inner)| OWN.contains(&inner));
+        let own = name.strip_suffix(')').and_then(|n| n.split_once('(')).is_some_and(|(name, inner)| OWN.contains(&inner) || BRACKETED.contains(&name))
+            || ["#input_impedance", "#output_impedance"].iter().any(|end| name.ends_with(end));
         if own || !name.contains(['(', '@', '#']) {
             result = Ok(());
         }
@@ -191,5 +195,5 @@ impl<'d> Elaborator<'d> {
 fn after_analysis(text: &str) -> &str {
     let text = text.trim_start();
     let (word, rest) = text.split_at(text.find(char::is_whitespace).unwrap_or(text.len()));
-    if matches!(word, "tran" | "ac" | "dc" | "op" | "noise" | "disto") { rest } else { text }
+    if is_analysis(word) { rest } else { text }
 }

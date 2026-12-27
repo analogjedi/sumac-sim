@@ -1,0 +1,15 @@
+Load switch: a p-channel transistor charges 100 uF through a gate that goes down slowly
+* While the output rises, the gate stands on its plateau and the current is what R1 pulls out of cgd.
+vin in 0 12
+rs in s 20m
+m1 out g s fet
+.model fet vdmos pchan vto=-1.8 kp=25 rd=15m rs=4m rg=5 rb=8m rds=50meg bv=30 ibv=250u nbv=2
++ is=10p n=1.05 cjo=0.6n vj=0.7 m=0.45 tt=30n cgs=1.4n cgdmin=60p cgdmax=0.9n a=0.4
+cgx g out 10n
+rgs g s 100k
+r1 g dr 47k
+vdr dr 0 pwl(0 12 100u 12 100.1u 0 4m 0)
+cout out 0 100u
+rload out 0 24
+.tran 1u 4m
+.end

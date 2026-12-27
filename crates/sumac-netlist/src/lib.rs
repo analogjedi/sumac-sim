@@ -22,7 +22,8 @@
 //! is understood in a deck as well.
 //!
 //! Some elements need helpers. Those have a `#` in their name, such as `b1#q`
-//! for the charge in `i=...+ddt(...)`. The current through a device that is not
+//! for the charge in `i=...+ddt(...)`, and `b1#idt1`, `b1#ddt1` and `e1#s1` for the
+//! nodes of an integral, a derivative and the first state of a transfer function. The current through a device that is not
 //! a source is measured by a source of 0 V in series, `x1.v_r1` for `x1.r1`.
 //!
 //! # Where the result differs from ngspice
@@ -61,6 +62,14 @@
 //!   the values of the lines, and runs both with a warning.
 //! - `sa`, `sb`, `sd` and `sc` are scaled like all other lengths, whatever the
 //!   version of the BSIM4 model.
+//! - Models of type `vswitch` and `iswitch`, `&`, `|`, `~`, `temp`, `vt` and `gmin`
+//!   in expressions, and `t_abs` on the card of a resistor, all of PSpice, are
+//!   understood without a mode. ngspice has them with `ngbehavior=psa`.
+//! - `idt`, `sdt` and `laplace` exist without XSPICE, and `ddt` is a derivative in every
+//!   analysis and at every place. In ngspice it is the slope of the step before.
+//! - `pwl` takes its points from a file: ngspice has no such thing.
+//! - `trnoise` and `trrandom` draw the same numbers in every run of a deck, and an
+//!   amplitude without a time step is an error. ngspice leaves the noise out.
 //! - A call with a parameter that the subcircuit does not have is an error,
 //!   except for sizes, which give a warning. ngspice ignores it in silence, or
 //!   stops if the subcircuit has no parameters at all.
@@ -89,7 +98,9 @@ mod deck;
 mod elaborate;
 mod elements;
 mod expr;
+mod flicker;
 mod functions;
+mod laplace;
 mod models;
 mod number;
 mod options;
@@ -138,6 +149,8 @@ pub struct Variant {
     pub params: Vec<(String, f64)>,
     /// Seed for the random functions, instead of the deck's.
     pub seed: Option<u64>,
+    /// The option `gmin`, instead of the deck's: expressions may contain it.
+    pub gmin: Option<f64>,
     /// Values of devices and model cards, instead of the deck's. Of two for the same thing the
     /// last counts.
     pub changes: Vec<Change>,

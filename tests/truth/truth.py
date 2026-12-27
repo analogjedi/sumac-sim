@@ -17,11 +17,12 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "referee"))
+sys.path[:0] = [str(HERE), str(HERE.parent / "referee")]
+import mosfet
 import rawfile
 
 
-def run(exe, deck_text, work, tag, env):
+def run(exe, deck_text, work, tag, env, words=160):
     work.mkdir(parents=True, exist_ok=True)
     deck, raw = work / f"{tag}.cir", work / f"{tag}.raw"
     deck.write_text(deck_text)
@@ -29,7 +30,7 @@ def run(exe, deck_text, work, tag, env):
     p = subprocess.run([exe, "run", str(deck), "--raw", str(raw), "--quiet"], stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT, text=True, env=dict(os.environ, **env))
     if p.returncode != 0 or not raw.exists():
-        return None, " ".join(p.stdout.split())[-160:]
+        return None, " ".join(p.stdout.split())[-words:]
     return rawfile.read(raw)[-1], ""
 
 
@@ -95,6 +96,11 @@ def main():
         peak, q = max(plot.data["out"]), plot.data["q"][-1] * 1e9
         ok = abs(peak - 0.3566) < 0.02 * 0.3566 and abs(q - 531.66) < 0.02 * 531.66
         say("PASS" if ok else "FAIL", f"narrow pulse: peak v(out) = {peak:.4f} V (true 0.3566), v(q) = {q:.2f} nV (true 531.66)")
+
+    # 4. Transistors of SPICE's level 1 and power transistors: mosfet.py has the circuits and where their answers come from.
+    for name, check in mosfet.CHECKS:
+        good, said = check(lambda deck, tag: run(exe, deck, work, tag, env, 1000))
+        say("HONEST" if good is None else "PASS" if good else "FAIL", f"{name}: {f'refused ({said})' if good is None else said}")
 
     print(f"{verdicts.count('PASS')} of {len(verdicts)} checks pass")
     return 0 if all(v == "PASS" for v in verdicts) else 1

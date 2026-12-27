@@ -1,0 +1,32 @@
+Integrated buck 5 V to 1.8 V, 0.5 A at 2 MHz, with switches and drivers of SPICE's level 3
+* Two switches 20 mm wide, each behind three inverters. The gates of the first ones leave 8 ns of dead time, in which the
+* junction of the lower switch from the substrate to its drain carries the coil's current.
+vdd vdd 0 5
+lp vdd vp 0.2n
+rp vdd vp 1
+vhi ha 0 pulse(0 5 10n 1n 1n 184n 500n)
+vlo la 0 pulse(0 5 204n 1n 1n 296n 500n)
+xh1 ha hb vp driver x=1
+xh2 hb hc vp driver x=6
+xh3 hc gp vp driver x=36
+xl1 la lb vp driver x=1
+xl2 lb lc vp driver x=6
+xl3 lc ld vp driver x=12
+xl4 ld gn vp driver x=36
+mp sw gp vp vp pch w=20m l=0.5u ad=14n as=14n pd=22m ps=22m
+mn sw gn 0 0 nch w=20m l=0.5u ad=14n as=14n pd=22m ps=22m
+l1 sw a 2.2u ic=0.4
+rdcr a out 40m
+cout out esr 4.7u ic=1.8
+resr esr 0 5m
+rload out 0 3.6
+.subckt driver in out vdd x=1
+mp out in vdd vdd pch w={25u*x} l=0.5u ad={18p*x} as={18p*x} pd={30u*x} ps={30u*x}
+mn out in 0 0 nch w={10u*x} l=0.5u ad={7p*x} as={7p*x} pd={12u*x} ps={12u*x}
+.ends
+.model nch nmos level=3 vto=0.7 gamma=0.55 phi=0.75 tox=12n nsub=6e16 u0=480 xj=0.2u ld=0.03u delta=0.6 eta=0.03 theta=0.1 kappa=0.25
++ vmax=1.7e5 nfs=4e11 cgso=0.25n cgdo=0.25n cgbo=0.4n cj=5e-4 mj=0.45 cjsw=0.3n pb=0.9 js=1e-4
+.model pch pmos level=3 vto=-0.85 gamma=0.45 phi=0.75 tox=12n nsub=4e16 u0=140 xj=0.2u ld=0.03u delta=0.4 eta=0.05 theta=0.14 kappa=3
++ vmax=2e5 nfs=3e11 cgso=0.25n cgdo=0.25n cgbo=0.4n cj=6e-4 mj=0.48 cjsw=0.4n pb=0.9 js=1e-4
+.tran 5n 100u uic
+.end

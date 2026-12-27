@@ -13,7 +13,8 @@ and in bash on Debian. They need Rust, a C compiler and Python 3. Where one need
 
 - Start: [Build](#build), [The first five minutes](#the-first-five-minutes)
 - Use: [Command line](#command-line), [Netlist dialect](#netlist-dialect), [Measurements, tables and
-  spectra](#measurements-tables-and-spectra), [Devices](#devices), [Many values in one
+  spectra](#measurements-tables-and-spectra), [Transfer functions, sensitivities, poles and
+  zeros](#transfer-functions-sensitivities-poles-and-zeros), [Devices](#devices), [Many values in one
   netlist](#many-values-in-one-netlist), [Commands in the netlist](#commands-in-the-netlist), [GF180MCU](#gf180mcu),
   [Time steps and tolerances](#time-steps-and-tolerances), [Known limits and defects](#known-limits-and-defects)
 - Program: [C interface](#c-interface), [Python](#python), [Swift and Apple packaging](#swift-and-apple-packaging),
@@ -130,7 +131,7 @@ Numbers may carry SPICE suffixes (`10u`, `2meg`).
 |---|---|
 | `--raw FILE` | writes the results as a binary raw file, which ngspice reads with `load` |
 | `--points-only` | leaves out the rows of a transient analysis at which the circuit was not solved; see [Rows of a transient analysis](#rows-of-a-transient-analysis) |
-| `--stats FILE` | writes sizes, times and work done, as JSON |
+| `--stats FILE` | writes sizes, times and work done, as JSON, and [what kept the steps short](#what-keeps-the-steps-short) |
 | `--reltol X` | overrides the netlist's relative tolerance (default 1e-3) |
 | `--temp C` | overrides the circuit temperature |
 | `--param NAME=VALUE` | overrides a top-level `.param`; may be repeated |
@@ -205,23 +206,29 @@ made by running a deck for each entry.
 | `.param`, `.func`, `.subckt`/`.ends`, `.model`, `.global`, `.if`/`.elseif`/`.else`/`.endif` | supported. An `.ends` with another name than its `.subckt` ends it all the same, with a warning. If it is the name of a subcircuit further out, an `.ends` is missing, and that is an error |
 | `.include`, `.lib file section` | supported, relative to the including file; `~` and `$NAME` are expanded, and a variable that is not set is an error |
 | `.ic`, `.nodeset`, `ic=` on C and L | supported. `.ic` holds nodes in the operating point that starts a `.tran`, or sets them with `uic`. `.op`, `.dc` and `.ac` do not look at `.ic`. `ic=` counts only with `uic`; without it, it is ignored in silence. All of this is as in ngspice |
-| `ic=` on M, D, Q | on M it is read. On D and Q it is refused; use `.ic` |
+| `ic=` on M, D, Q | on M it is read: the voltages where the search for an operating point begins, and no more. On D and Q it is refused; use `.ic` |
 | `.temp` | one value is the temperature. Several are a run for each of them, as in LTspice; ngspice takes none of them and stays at 27 C. Of two cards the last counts, with a warning. Inside a subcircuit the card is refused: ngspice applies it to the whole circuit |
-| `.options` | `temp tnom reltol vntol abstol chgtol gmin trtol itl1 itl2 itl4 threads seed scale wnflag`, `method` (`trap`, `gear`, `trbdf2`), `maxord` (order 2 only), `rshunt`, `cshunt`, `stability` ([0, 1 or 2](#a-state-that-does-not-last)). Given twice, the value that ngspice counts is used and a warning names both places: the first card for `scale`, `seed`, `cshunt` and `wnflag`, the last for the others (details in [ngspice-numerics.md](spec/ngspice-numerics.md), section 1.5). `rseries` is refused. Any other option: **ignored with a warning** |
+| `.options` | `temp tnom reltol vntol abstol chgtol gmin trtol itl1 itl2 itl4 threads seed scale wnflag`, `method` (`trap`, `gear`, `trbdf2`), `maxord` (order 2 only), `rshunt`, `cshunt`, `stability` ([0, 1 or 2](#a-state-that-does-not-last)). Given twice, the value that ngspice counts is used and a warning names both places: the first card for `scale`, `seed`, `cshunt` and `wnflag`, the last for the others (details in [ngspice-numerics.md](spec/ngspice-numerics.md), section 1.5). `rseries` is refused. `defl`, `defw`, `defad`, `defas` and `defm` are for MOSFETs of levels 1 to 3 that do not say theirs, and `scale` does not count for them. Any other option: **ignored with a warning** |
 | `.save`, `.probe` | choose what is recorded; without them it is every node voltage and the current of every V, L, E and H. A name that does not exist is skipped with a warning. `@dev[quantity]` records a value inside a device; a quantity the device does not have is refused |
 | `.meas`, `.measure`, `.print`, `.four`, `.fourier` | [measurements, tables and spectra](#measurements-tables-and-spectra) of signals and expressions, which are recorded for them as well |
 | `.plot` | records its signals. Nothing is drawn, and a warning says so |
 | `.control` ... `.endc` | carried out: [Commands in the netlist](#commands-in-the-netlist) |
 | `.csparam` | hands a number of the netlist to the `.control` block |
-| `.tf`, `.sens`, `.pz`, `.disto`, `.pss`, `.hb`, `.width` | **ignored with a warning** |
+| `.tf`, `.sens`, `.pz` | run: [Transfer functions, sensitivities, poles and zeros](#transfer-functions-sensitivities-poles-and-zeros). A `.sens` card with `objfunc=`, `acobjfunc=`, `objvars=` or `param=` is written for Xyce, where it means something else: **ignored with a warning** |
+| `.disto`, `.sp`, `.pss`, `.hb`, `.width` | **ignored with a warning** |
 | `.alter`, `.data`, `.connect`, `.hdl`, unknown cards | refused |
 
-**Random numbers.** `agauss`, `gauss`, `aunif`, `unif` and `limit` draw from `.options seed=` (1 unless you say
-otherwise). The same seed draws the same numbers on every machine, and adding a device does not change those of the
-others. A `.param` is drawn once and keeps its value. One run is one sample, so a Monte Carlo series is a [sweep over
-the seed](#many-values-in-one-netlist). The numbers are not those of ngspice, their distribution is. In the SkyWater kit
-the sections `tt_mm` and its kin give every transistor its mismatch. The section `mc` has no card for some sizes, and
-there Sumac stops with a message, as ngspice does.
+**Random numbers.** `agauss`, `gauss`, `aunif`, `unif` and `limit`, and the sources [`trnoise` and
+`trrandom`](#noise-over-time), draw from `.options seed=` (1 unless you say otherwise). The same seed draws the same
+numbers on every machine, and adding a device does not change those of the others. A `.param` is drawn once and keeps
+its value. One run is one sample, so a Monte Carlo series is a [sweep over the seed](#many-values-in-one-netlist). The
+numbers are not those of ngspice, their distribution is. In the SkyWater kit the sections `tt_mm` and its kin give every
+transistor its mismatch. The section `mc` has no card for some sizes, and there Sumac stops with a message, as ngspice
+does.
+
+**Expressions** have the operators of ngspice, and those of PSpice beside them: `&`, `|` and `~` are `&&`, `||` and `!`.
+`temp` (or `temper`) is the temperature of the circuit in degrees Celsius, `vt` is `k T / q` in volts and `gmin` the
+option of that name. A parameter of yours with one of these names comes first. `^` is the power.
 
 If you build an application on Sumac, show its warnings to your users: several of these rows change what they think was
 run.
@@ -281,18 +288,62 @@ those lines. If a number has to be better than they are, shorten the longest ste
 to get at the numbers from C and Python. `integ i(vdd)` gives the charge that a supply delivers, as well as [the
 rows](#rows-of-a-transient-analysis) hold it; [a meter](#measure-charge-in-the-netlist) is better still.
 
+## Transfer functions, sensitivities, poles and zeros
+
+Three analyses that look at the circuit around its operating point. Each is a card and, without the dot, a
+[command](#commands-in-the-netlist). The names of the results are those of ngspice.
+
+| Card | What comes out |
+|---|---|
+| `.tf v(out) v1`, `.tf v(a,b) v1`, `.tf i(vm) i1` | `transfer_function`, how the output follows the DC value of the source; `v1#input_impedance`; `output_impedance_at_v(out)`, or `vm#output_impedance` for a current |
+| `.sens v(out)` | how the output follows the value of each resistor and each independent source: `r1` for each ohm, `v1` for each volt |
+| `.sens v(out) ac dec 10 1 1meg` | the same over frequency, as complex numbers, for R, C, L and the `ac` magnitude of the sources (`v1_acmag`) |
+| `.pz in 0 out 0 vol pz` | `pole(1)`, `pole(2)` ..., `zero(1)` ... in rad/s, of the way from the voltage between the first two nodes to the voltage between the other two. With `cur` a current into the first node is the input, `pol` and `zer` ask for one of the two only |
+
+**`.tf`** gives the slope that a DC sweep has at this point; `ac=` of a resistor does not count. A resistance is `inf`
+where no direct current flows, as into an ideal gate. An output on a level that no direct current sets, behind a
+capacitor, has no transfer function, and an error says so.
+
+**`.sens`** gives exact derivatives, from one more solution of the equations; no value is moved by a small amount. Three
+numbers belong to a resistor: `r1` in volts for each ohm, `r1_scale`, which is that times the value, and `r1_m`, by the
+number of copies `m=`. `r1_scale` divided by 100 is what one percent more does. With `ac=` on a resistor its value does
+nothing over frequency, and `r1_ac` stands for that number. Two limits:
+
+- There are no sensitivities for the parameters of transistors, diodes and their models, nor for controlled sources and
+  couplings. A note tells how many are left out.
+- The form with `ac` works in circuits of R, C, L, K, linear controlled sources and independent sources only. With a
+  transistor each resistor would move the operating point as well, and that part is not built. It is refused with the
+  names of the devices.
+
+**`.pz`** lists every natural frequency of the circuit with the input in place, the slowest first and of a pair the one
+with the positive imaginary part first. What the output does not see is listed too, among the poles and among the
+zeros in the same place. `pole(1)` and `zero(2)` can be used in expressions. The operating point and the capacitances
+of the devices are those of `.ac`. Its limits:
+
+- 1,500 unknowns, which are nodes, those inside devices included, and the currents of sources and coils. The time
+  grows with the third power: poles and zeros of an RC network with two bipolars and 1,459 unknowns took 38 s on an
+  Apple M3 Max, those of one with 415 unknowns 1.7 s.
+- Several poles in one place are only as sharp as their number allows: of a pair 1e-8 of their size may be off, of
+  three 1e-5.
+- Every number is confirmed in the equations of the circuit, and the whole list against their determinant. Where
+  rounding is in the way, there is an error and no list. That happens in long chains of equal stages with gain, 20 for
+  instance, for the zeros behind some thirty sections of a network of resistors and capacitors, and with values that
+  no real circuit has beside each other.
+- What is faster than 1e20 rad/s may be missing. A VBIC transistor has charges that fall exponentially with its
+  voltages, down to 1e-87 F, and frequencies as high that mean nothing.
+
 ## Devices
 
 | Element | Notes |
 |---|---|
-| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`; on R also `tc=a b` and `noise=0`, on the line or in the model, and `ac=`, another value for `.ac` and `.noise` (refused next to an expression with a voltage or a current in it). Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. A resistor makes noise however its value is given. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
-| V, I | DC, AC, `pulse`, `sin`, `exp`, `pwl`, `sffm`, `am`, `external` (driven by the program). `dc` without a value is 0, with a warning. Two values of a `pwl` at one time are an edge of a thousandth of the time to the next point, with a warning. Refused: `pwl file=`, `trnoise`, `trrandom` |
-| E, F, G, H | linear, `poly` (several coefficients without the word are read as `poly(1)`, with a warning), `table` (also between two nodes), `value=`. On G these take `m=`; on E they do not, because any number of copies give the same voltage. Refused by name: `laplace`, the gates and any other form |
-| B | behavioral `v=` and `i=`; `time` works, and so does `ddt` in a current. Refused: `idt`, `ddt` in a voltage, `laplace` |
-| S, W | switches with a threshold and a hysteresis |
+| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`; on R also `tc=a b` and `noise=0`, on the line or in the model, `t_abs=` in the model, the temperature of all resistors that have it in degrees Celsius (-273.15 makes one without noise; `temp=` on the line comes first), and `ac=`, another value for `.ac` and `.noise` (refused next to an expression with a voltage or a current in it). Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. A resistor makes noise however its value is given. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
+| V, I | DC, AC, `pulse`, `sin`, `exp`, `pwl`, `sffm`, `am`, [`trnoise`, `trrandom`](#noise-over-time), `external` (driven by the program). `dc` without a value is 0, with a warning. Two values of a `pwl` at one time are an edge of a thousandth of the time to the next point, with a warning. The points may come [from a file](#points-from-a-file). Refused by name: `pat`, `lfsr`, `portnum`, `z0`, `pwr` |
+| E, F, G, H | linear, `poly` (several coefficients without the word are read as `poly(1)`, with a warning), `table` (also between two nodes), `value=`, and on E and G [`laplace`](#transfer-functions). On G these take `m=`; on E they do not, because any number of copies give the same voltage. Refused by name: `laplace` with lists of coefficients, the gates and any other form |
+| B | behavioral `v=` and `i=`; `time` works, and so do [`ddt`, `idt` and `sdt`](#integrals-and-derivatives) anywhere. Refused: `idtmod`, `delay`, `laplace` |
+| S, W | with a model of type `sw` or `csw`: a threshold and a hysteresis. With one of type `vswitch` or `iswitch`: the smooth switch of PSpice, whose resistance goes from `roff` at `voff` (`ioff`) to `ron` at `von` (`ion`) along a curve without a corner. It has no state, so `on` and `off` do nothing, with a warning. A `vswitch` with `vt` or `vh`, or an `iswitch` with `it` or `ih`, is read as `sw` or `csw`. Refused: `control=`, `.model ... switch`, and the parameters `vhon`, `vhoff`, `ihon`, `ihoff` and `td` |
 | D | levels 1 and 3 |
-| Q | Gummel-Poon (level 1). VBIC and the others are refused |
-| M | BSIM4 and BSIM3, see below. Levels 1, 2, 3, VDMOS and all others are refused, and so is a model without a level |
+| Q | Gummel-Poon (level 1) and [VBIC 1.2](#vbic) (level 4 or 9, as ngspice numbers it), with three, four or five nodes; the fifth, for VBIC only, is the rise of the temperature. Refused are VBIC 1.3 (Xyce's levels 11 and 12), MEXTRAM and HICUM |
+| M | BSIM4 and BSIM3, see below, [SPICE's level 1](#mosfet-level-1), which is also what a card without a level means, [level 2](#mosfet-level-2), [level 3](#mosfet-level-3), and ngspice's power MOSFET, [`.model NAME vdmos`](#power-mosfets-vdmos), with three nodes. Every other level is refused by name, and so is the self-heating of a VDMOS |
 | J, Z, T, O, P, U, Y, A, N | refused: JFET, MESFET, transmission lines, XSPICE code models, compiled Verilog-A |
 
 **BSIM4** is level 14 or 54 with a `version` of 4.5 or 4.6 in the card (any 4.6.x stands for 4.6.5, as in ngspice). The
@@ -317,14 +368,17 @@ subcircuit has parameters. What the symbols of a kit hand to every device only g
 parameters at all: the sizes `w l nf ad as pd ps nrd nrs sa sb sd`, and `mf` or `mult` equal to 1 or to `m`. A net that
 no device is on is left out, as in ngspice.
 
+**VBIC** has [a section of its own](#vbic).
+
 **What makes noise in `.noise`**, each at the temperature of its device and for all of its `m` copies:
 
 | Device | Noise |
 |---|---|
 | R | `4kT/R` with the resistance at the operating point, a number or an equation, or with that of `ac=`. No thermal noise if it is 0 or below, and a warning says so. Flicker noise with `kf` and `af` in its model |
-| S, W | `4kT` times the conductance of the state that the switch is in |
-| D, Q | shot noise of each junction and, in Q, of the current through the base; flicker noise with `kf` and `af`; the series resistances |
-| M | thermal and flicker noise of the channel by the equations of its model; the resistances that the model puts at drain, source, gate and body; shot noise of the two junctions |
+| S, W | `4kT` times the conductance that the switch has |
+| D, Q of level 1 | shot noise of each junction and, in Q, of the current through the base; flicker noise with `kf` and `af`; the series resistances |
+| Q of level 4 and 9 | thermal noise of the seven resistances; shot noise of each of the five junctions and of what crosses the base of the transistor and of its parasitic one; flicker noise of the three base-emitter currents (`ibe`, `ibex`, `ibep`) with `kfn`, `afn` and `bfn`. The avalanche current has no noise of its own |
+| M | thermal and flicker noise of the channel by the equations of its model; the resistances that the model puts at drain, source, gate and body; shot noise of the two junctions. In levels 1 to 3 the thermal noise of the channel is `4kT (2/3) (gm + gds (1+2a)/(1+a))` with `a = 1 - vds/vdsat`, 0 in saturation. At 0 V that is `4kT gds`. `nlev` chooses the flicker formula, and `gdsnoi` counts with `nlev=3`. A VDMOS has the same thermal noise, flicker noise by `kf` and `af`, that of all its resistances and the shot noise of its diode |
 
 Sources, controlled ones included, `gmin` and `rshunt` make none. But `rshunt` is a resistor for `.ac`, so with
 `rshunt=1e6` a node of 1 megohm has half of its noise power. BSIM4 transistors have more thermal noise than in ngspice,
@@ -341,6 +395,384 @@ points, Sumac looks at more frequencies there. A smooth spectrum with 20 points 
 of `more resonances than could be followed`. Give the sweep more points then.
 
 Where the noise is off, and by how much, stands among the [known limits](#where-noise-is-off).
+
+### MOSFET level 1
+
+The first model of SPICE, by H. Shichman and D. A. Hodges: the square law, with the body effect and `lambda`. A card of
+type `nmos` or `pmos` with `level=1` or without a level is one. It computes what ngspice 47 computes, but for [what this
+table names](#before-comparing-with-ngspice).
+
+On the line: `l` and `w`, 100 um each if nobody gives them; `ad`, `as`, `pd`, `ps`, 0; `nrd` and `nrs`, 1; `m`, `temp`,
+`dtemp`, `off` and `ic=vds,vgs,vbs`. On the card:
+
+| Parameters | Default | |
+|---|---|---|
+| `vto` (or `vt0`), `kp`, `gamma`, `phi`, `lambda` | 0 V, 2e-5 A/V^2, 0, 0.6 V, 0 | threshold, transconductance, body effect, twice the Fermi potential, slope in saturation |
+| `tox`, `nsub`, `nss`, `tpg`, `u0` (or `uo`) | none, none, 0, 1, 600 cm^2/Vs | oxide in m, doping per cm^3, charge of the surface per cm^2, kind of gate, mobility. With `tox`, `kp` follows from `u0`, and with `nsub` besides, `gamma`, `phi` and `vto` do, unless they are given |
+| `ld`, `cgso`, `cgdo`, `cgbo` | 0 | how far drain and source each reach under the gate, m; overlaps in F/m of the width and, for `cgbo`, of the length |
+| `rd`, `rs`, `rsh` | 0 | resistances of drain and source in ohm, or by the square with `nrd` and `nrs`. A given `rd` or `rs` counts, also if it is 0 |
+| `is`, `js`, `cbd`, `cbs`, `cj`, `cjsw`, `mj`, `mjsw`, `pb`, `fc` | 1e-14 A, 0, 0, 0, 0, 0, 0.5, 0.5, 0.8 V, 0.5 | the two junctions. `js` counts only if the line gives both `ad` and `as`. `mj` and `mjsw` go up to 2, but not within 0.001 of 1, where the formula of the charge divides by zero |
+| `kf`, `af`, `nlev`, `gdsnoi` | 0, 1, 2, 1 | noise |
+| `rg`, `rb`, `rds` | 0, 0, none | PSpice's: resistances in series with gate and body, and from drain to source behind `rd` and `rs`, ohm. With `rds=0` there is none |
+| `n`, `tt`, `jssw`, `pbsw` | 1, 0 s, 0 A/m, `pb` | PSpice's: slope and transit time of the junctions, saturation current by their perimeters, which counts as `js` does, and potential of their side walls |
+| `tnom` | that of `.options` | temperature of the parameters, Celsius |
+| `l`, `w` | none | size of the transistors that give none, as in Xyce. ngspice ignores them there, and a warning says so |
+
+Without `tox` the gate has its overlaps and nothing else. Names that only levels 2 and 3 have, as `theta` and `vmax`,
+are read and not used, with a warning, as in ngspice. A name that none of the three has stops the run.
+
+`lmin`, `lmax`, `wmin` and `wmax`, in metres, say for which sizes a card is made, at levels 1 to 3 as on every MOSFET card. Of
+cards named `nch.1`, `nch.2` and so on that give all four, a transistor of `nch` gets the one that fits its `l` and `w`, and
+an error if none does. A card that is named directly is taken in any case. If the `l` or `w` on the line is outside
+those limits that the card gives, a warning says so: `model 'nch' is made for l = 1 to 5 um, not for l = 20 um`. A size that comes from the
+card or from `.options defl` and `defw` is not compared. ngspice 47 ignores the four at these levels, and stops at such numbered cards.
+
+What is PSpice's in the table is on many vendors' cards for power transistors, of all three levels. It counts here. ngspice
+passes over it, and `model 'irf': as in PSpice, and not as in ngspice, these count: rg, n` says so. Without `rg` a power transistor
+switches as fast as its driver, so two results that differ in the edges may differ for that. `capop` and `acm` of
+HSPICE are taken where they are 0, which is what is computed here, and refused by name with any other value.
+
+`.save @m1[...]` knows `id ibd ibs vgs vds vbs vbd von vth vdsat gm gds gmbs gmb gbd gbs cgs cgd cgb cbd cbs`, with the
+signs of ngspice. The charges of the gate are left out, because they [depend on the
+way](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). So are the currents of the terminals and the power,
+because a part of them charges the device: a source of 0 V in series has them.
+
+### MOSFET level 2
+
+SPICE's model from the charge below the channel, integrated along it: the body counts at every place of the channel, so the channel is
+saturated sooner than by the square law. With it come a mobility that falls with the gate's voltage, carriers that become as fast
+as they can, a threshold that depends on length and width, weak inversion, and a channel that gets shorter in
+saturation. It computes what ngspice 47 computes, but for [what this table names](#before-comparing-with-ngspice).
+
+```spice
+m1 out in 0 0 n2 w=10u l=0.8u ad=20p as=20p pd=14u ps=14u
+.model n2 nmos level=2 vto=0.7 tox=15n nsub=4e16 u0=600 ucrit=4e4 uexp=0.12 vmax=6e4 neff=2.5 xj=0.2u ld=0.05u nfs=3e11
+```
+
+The line, the junctions, the resistances, the noise and what `.save` knows are those of [level 1](#mosfet-level-1), and so
+is the gate, which [moves charge](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). These differ or are new:
+
+| Parameters | Default | |
+|---|---|---|
+| `tox`, `mjsw` | 1e-7 m, 0.33 | oxide, so that `kp` follows from `u0` always, unless it is given; grading of the side walls |
+| `ucrit`, `uexp` | 1e4 V/cm, 0 | loss of mobility by the gate: from which field in the silicon on, and by which power of it. With `uexp=0` there is none |
+| `vmax` | 0 m/s | the greatest speed of the carriers. With 0 there is none. `u0` counts with it, at every temperature the one on the card |
+| `lambda` | 0 1/V | how much the channel gets shorter with `vds`. Without it, or with 0, that follows from `nsub`, if the card has it |
+| `neff` | 1 | with `vmax`, how much more charge than `nsub` there is where the channel gets shorter |
+| `xj` | 0 m | depth of the junctions, which lowers the threshold of a short channel. It needs `nsub` |
+| `delta` | 0 | what a narrow channel adds to the threshold |
+| `nfs` | 0 per cm^2 | fast surface states. With them the channel conducts below the threshold, without them it does not |
+
+The names of level 3 that level 2 does not have (`eta`, `theta`, `kappa`, `wd`, `xl`, `xw`, `delvto` and a few more) are read and not used,
+with a warning, as in ngspice. So is `utra`, which some old cards of all three levels give: no level uses it, in ngspice either.
+
+### MOSFET level 3
+
+SPICE's semi-empirical model for channels of some micrometres: the square law with a mobility that falls with the gate's
+voltage, carriers that become as fast as they can, a threshold that depends on length, width and drain voltage, weak inversion, and a channel that gets
+shorter in saturation. It computes what ngspice 47 computes, but for [what this table
+names](#before-comparing-with-ngspice).
+
+```spice
+m1 out in 0 0 n3 w=10u l=0.8u ad=20p as=20p pd=14u ps=14u
+.model n3 nmos level=3 vto=0.7 tox=15n nsub=4e16 u0=600 xj=0.2u ld=0.05u vmax=1.6e5 theta=0.08 eta=0.03 kappa=0.4 nfs=3e11
+```
+
+The line, the junctions, the resistances, the noise and what `.save` knows are those of [level 1](#mosfet-level-1), and so
+is the gate, which [moves charge](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). Of the names on the card
+`lambda` is read and not used, with a warning, as in ngspice. These differ or are new:
+
+| Parameters | Default | |
+|---|---|---|
+| `tox`, `mjsw` | 1e-7 m, 0.33 | oxide, so that `kp` follows from `u0` always, unless it is given; grading of the side walls |
+| `theta`, `vmax` | 0 1/V, 0 m/s | loss of mobility by the gate; the greatest speed of the carriers. With 0 there is none |
+| `eta` | 0 | static feedback: how much the drain's voltage lowers the threshold |
+| `kappa` | 0.2 | how much the channel gets shorter in saturation. It needs `nsub` |
+| `xj` | 0 m | depth of the junctions, which lowers the threshold of a short channel. It needs `nsub` |
+| `delta` | 0 | what a narrow channel adds to the threshold |
+| `nfs` | 0 per cm^2 | fast surface states. With them the channel conducts below the threshold, without them it does not |
+| `wd`, `xl`, `xw`, `delvto` (or `delvt0`) | 0 m, 0 m, 0 m, 0 V | how far the field oxide reaches in on each side; what masks add to length and width; what is added to the threshold |
+
+`alpha` and `xd` stop the run, as they do in ngspice. The older form behind ngspice's `.options badmos3`, whose current jumps
+at saturation, is not there, and a warning says so. The current of this one is continuous there and at the threshold, but its
+slope is not everywhere, and neither is that of ngspice.
+
+### Power MOSFETs: VDMOS
+
+ngspice's `.model NAME vdmos`, for which many vendors publish cards. The square law, with a weak inversion below the
+threshold, a gate whose capacitance to the drain follows the voltage between them, resistances at every terminal, and the
+diode from source to drain that such a transistor has by its construction. It computes what ngspice 47 computes, but for
+[what this table names](#before-comparing-with-ngspice).
+
+```spice
+m1 out g 0 irx dtemp=20
+.model irx vdmos vto=3.5 kp=35 rd=12m rs=5m rg=2 cgs=1.6n cgdmin=25p cgdmax=1.5n a=0.5 rb=6m bv=100 cjo=1n tt=60n
+```
+
+The word `pchan` makes it a p-channel, and `vdmosn` and `vdmosp` are read as types too. On the line: `m`, `temp`,
+`dtemp`, `off` and `ic=vds,vgs`. There is no width and no length. A fourth node is taken for a body and connected to
+nothing, as in ngspice, and a warning says so unless it is the source. On the card:
+
+| Parameters | Default | |
+|---|---|---|
+| `vto` (or `vth0`), `kp`, `lambda`, `theta`, `mtriode` | 3 V, 20 A/V^2, 0, 0, 1 | threshold, transconductance, slope in saturation, loss of mobility, and what `vds` counts below saturation. A p-channel has -3 V and 10 A/V^2 |
+| `ksubthres`, `subshift` | 0.1 V, 0 V | weak inversion: how far the gate moves for a factor of e^2 in the current, and by how much the threshold is shifted for it |
+| `rd`, `rs`, `rg`, `rb`, `rds` | 0, 0, 0, 0, 1e15 ohm | in series with drain, source, gate and body diode; from drain to source |
+| `rq`, `vq` | none | quasi-saturation: `rd` grows by `rq vds/(vds + vq)`. It needs both, and an `rd` |
+| `cgs`, `cgdmin`, `cgdmax`, `a` | 1.4 nF, 20 pF, 2 nF, 1 | the capacitances of the gate. That to the drain goes from `cgdmin` far below 0 V to `cgdmax` far above, `a` says how fast |
+| `is`, `n`, `tt`, `cjo`, `vj`, `m`, `fc`, `bv`, `ibv`, `nbv`, `eg`, `xti` | 1e-14 A, 1, 0, 0.5 nF, 0.8 V, 0.5, 0.5, none, 1e-10 A, 1, 1.11 eV, 3 | the body diode, with the names of a diode |
+| `tcvth` (or `vtotc`), `mu` (or `bex`), `texp0`, `texp1`, `tksubthres1`, `tksubthres2`, `trd1`, `trd2`, and the same with `rs`, `rg`, `rb` | 0, -1.5, none, 0.3, 0 | temperature: threshold in V/K, exponents of `kp`, `rd` and `rq`, and polynomials. `rd` follows `texp0` if that is given, else its polynomial |
+| `kf`, `af`, `tnom` | 0, 1, that of `.options` | flicker noise, temperature of the parameters |
+
+`mfg`, `vds`, `ron` and `qg` are notes for people and dropped, as in ngspice. The limits (`vds_max`, `id_max` and so on)
+and what only self-heating has (`rthjc`, `rthca`, `cthj`) are read and not used, with a warning. So are `subthres` and
+`subslope`, which are LTspice's: weak inversion follows `ksubthres` and `subshift`, as in ngspice, and the current
+below the threshold is not the one that LTspice gives. Refused by name:
+self-heating (the flag `thermal`, or five nodes) and the soft recovery `vp`.
+
+Both capacitances of the gate depend on their own voltage alone, so they are charges, and Sumac takes them as such: a
+hundred cycles of 36 nC left 1e-13 of one behind at the default tolerance. What [level 1
+does](#the-gate-of-level-1-moves-charge-that-no-transistor-moves) cannot happen here.
+
+`.save @m1[...]` knows `id vgs vds von vth gm gds cgs cgd cds idio qdio rd rs`, `rd` with the part of the
+quasi-saturation. The currents of the terminals, the power and the charges of the gate are left out.
+
+### VBIC
+
+A bipolar transistor `q1 c b e [s [dt]] name [area] [m=] [temp=] [dtemp=] [off]` whose model has level 4 or 9 is VBIC 1.2,
+npn or pnp, by the equations of ngspice 47: with the parasitic transistor of the substrate, quasi-saturation, avalanche
+at the collector, breakdown of the base-emitter junction, and excess phase (`td`). Without a substrate node the
+substrate is grounded. All currents and charges, and `gmin` across its junctions, scale with `area` times `m`.
+
+```spice
+.model fast npn level=4 is=1e-17 ibei=1e-19 iben=1e-16 rcx=10 rci=60 vo=2 gamm=2e-11 re=2 rbi=50
++ cje=3e-14 cjc=2e-14 tf=6p ikf=5m vef=60 ver=5
+q1 out in 0 0 fast area=2
+```
+
+The card knows the names that ngspice knows, 109 with these defaults. They are ngspice's, not those of the model's
+definition: **a card that leaves out `rci`, `rbi`, `rbp` or `hrcf` means 0.1, 0.1 and 0.1 ohm and 1 here and in ngspice,
+and 0 in simulators that follow the definition.** A resistance that is given counts as 0.01 ohm at least.
+
+| Group | Names and defaults |
+|---|---|
+| Resistances | `rcx=0 rci=0.1 vo=0 gamm=0 hrcf=1 rbx=0 rbi=0.1 re=0 rs=0 rbp=0.1` |
+| Transport current | `is=1e-16 nf=1 nr=1 isrr=1 vef=0 ver=0 ikf=0 ikr=0 nkf=0.5 qbm=0` |
+| Base current | `ibei=1e-18 wbe=1 nei=1 iben=0 nen=2 ibci=1e-16 nci=1 ibcn=0 ncn=2` |
+| Avalanche, breakdown | `avc1=0 avc2=0 vbbe=0 nbbe=1 ibbe=1e-6` |
+| Parasitic transistor | `isp=0 wsp=1 nfp=1 ikp=0 ibeip=0 ibenp=0 ibcip=0 ncip=1 ibcnp=0 ncnp=2` |
+| Charges | `fc=0.9 cbeo=0 cje=0 pe=0.75 me=0.33 aje=-0.5 cbco=0 cjc=0 qco=0 cjep=0 pc=0.75 mc=0.33 ajc=-0.5 vrt=0 art=0.1 cjcp=0 ps=0.75 ms=0.33 ajs=-0.5 ccso=0` |
+| Transit times | `tf=0 qtf=0 xtf=0 vtf=0 itf=0 tr=0 td=0` |
+| Temperature | `tnom=27 dtemp=0 ea=1.12 eaie=1.12 eaic=1.12 eais=1.12 eane=1.12 eanc=1.12 eans=1.12 eap=1.12 dear=0 xis=3 xii=3 xin=3 xisr=0 xikf=0 xvo=0 xre=0 xrbi=0 xrci=0 xrs=0 xrcx=0 xrbx=0 xrbp=0 tnf=0 tavc=0 tvbbe1=0 tvbbe2=0 tnbbe=0` |
+| Self-heating | `rth=0 cth=0 selft`, which without a value counts as 1 |
+| Flicker noise, `kfn I^afn / f^bfn` in each unit of `area` times `m` | `kfn=0 afn=1 bfn=1` |
+| Read, without effect, as in ngspice | `vers=1.2 vref=0 ebbe=0` |
+
+These twelve mean the same as another: `bvbc` is `vbc_max`, `bvbe` `vbe_max`, `bvce` `vce_max`, `bvsub` `vsub_max`,
+`cbc0` `cbco`, `cbe0` `cbeo`, `qc0` `qco`, `tref` `tnom`, `v0` `vo`, `xrb` `xrbx`, `xrc` `xrcx` and `xv0` `xvo`. Seven
+limits of ngspice's warnings about the safe operating area are read and have no effect: `vbe_max`, `vbc_max`, `vce_max`,
+`vsub_max`, `vbefwd`, `vbcfwd` and `vsubfwd`. There are no such warnings here.
+A card without `tnom` means 27 C, as in ngspice: `.options tnom` counts for the other models and not for this one.
+
+**A transistor heats itself** when its model has `rth` above 0, `selft` is absent or 1, and it has a fifth node. The node
+is the rise of its temperature in kelvins, above that of the circuit, `temp` or `dtemp`: a "volt" on it is a kelvin, an
+"ampere" a watt, an ohm 1 K/W and a farad 1 J/K. Nothing else need hang on it. The power of every current in the
+transistor flows in, `rth` leads it away and `cth` stores it, both for each unit of `area` times `m`; a `cth` under 1e-12
+counts as that, as in ngspice. Resistors and capacitors between such nodes make a thermal network, and a source sets
+the rise.
+
+```spice
+.model warm npn level=4 is=1e-17 ibei=1e-19 rth=300 cth=1e-11
+q1 c1 b1 0 0 t1 warm
+q2 c2 b2 0 0 t2 warm
+rcouple t1 t2 500
+.save v(t1) v(t2)
+```
+
+**Without the node it does not heat itself, as in ngspice 47**, and Sumac says so once for each model. Other simulators
+heat it in that case. If nothing heats a transistor that has the node, `rth=0` or `selft=0`, the node is held at 0 with
+1 W/K, also as in ngspice, and the transistor does not see it. A source on such a node would set a temperature that
+nothing follows, so a warning names the source and the transistor and says what to set. ngspice says nothing there.
+
+The model is made for -100 C to 500 C, or less where a law of the card ends sooner (`tnf` can take `nf` through 0, and
+`tavc` `avc2`). A run in which a transistor would leave that range stops and names it. What stands in the result until
+then is right: at every point the heat that flows in is the power of the transistor. A transistor with a high `rth` may
+have two temperatures at one bias, or none; which of two is found is said as little as for any circuit with several
+operating points.
+
+`@q1[...]` gives `ic ib ie is vbe vbc p gm go gpi gmu gx cbe cbex cbc cbcx cbep cbcp qbe qbc`. As in
+ngspice's VBIC, `ic`, `ib` and `ie` flow into their terminals and `is` flows out of the substrate terminal.
+
+| Message | What it means |
+|---|---|
+| `model 'n' has level=11, which is not supported: that is VBIC 1.3 as Xyce numbers it; VBIC 1.2 is level 4 or 9` | another model, with other parameters. The same for 10 and 12 |
+| `parameter 'abk' of model 'n': VBIC 1.3 is not supported` | a name that only version 1.3 has, or `vers` above 1.2 |
+| `parameter 'selft' of model 'n': a value other than 0 and 1 is not supported` | |
+| `model 'n' has an unknown parameter 'bf': it belongs to the Gummel-Poon model, level 1, and this card has level=4` | and the other way round `it belongs to the VBIC model, which needs level=4` |
+| `a fifth node, for temperature, needs a VBIC model, level 4 or 9; model 'n' is not one` | Gummel-Poon has no self-heating |
+| `source 'vt' has no effect on q1, whose thermal node 't1' it is on: the transistor does not heat itself, because its model 'n' has selft = 0. With selft = 1 there its temperature follows the node; ...` | a warning; the run goes on with `q1` at the temperature of the circuit. One line for each node; `and 3 more` stands for further transistors on it. A resistor there draws no warning |
+| `q1 is held at 500 °C, the end of the range of its model (-100 °C to 500 °C): the transistor runs away thermally, or its thermal resistance or the source on its thermal node asks for more` | stands behind the message of an analysis that failed, for `q1` or whichever it is. With more heat than the resistance leads away there is no solution |
+| `the temperature is 510 Celsius, and a transistor that heats itself has a model for -100 to 500 Celsius` | the circuit itself is outside the range |
+| `parameter 're' of model 'n': a negative resistance is not supported` | |
+| `parameter 'avc2' of model 'n': the value -2 is not supported, it must be 0 or more` | a value for which the equations are not made. A negative `avc2` lets the avalanche grow without bounds in saturation |
+| `initial voltages are not supported here; set them on the nodes with .ic` | `ic`, `icvbe`, `icvce` on the line |
+
+**Speed.** A flip-flop of emitter-coupled logic with 18 of these transistors, some 40,000 time points at `reltol=1e-3`,
+takes 58 % of the time of ngspice 47, and 87 % when every transistor heats itself, with one thread and at the same
+length of steps ([speed.py](../tests/vbic/speed.py)).
+
+**What was compared.** Eleven circuits, among them a bandgap core, a mirror, a differential pair, a stage that heats
+itself and a follower near breakdown, agree with stored results of ngspice 47 within 1e-4 at DC and in AC and 1e-3 of
+the swing in a transient ([circuits.py](../tests/vbic/circuits.py)); where ngspice finds no operating point they are
+held against their own symmetry. Six cards, each in all regions of operation at -40, 27 and 125 C, agree within 1e-6 at
+DC and in AC ([vbic.md](../tests/kit/vbic.md)).
+
+The VBIC cards of the three bipolar transistors of IHP's open SG13G2 kit are read and agree with ngspice 47 as
+[the table](../tests/kit/ihp_hbt.md) says. The kit's MOSFETs need a model that Sumac does not have: the kit is not
+supported.
+
+### Points from a file
+
+`v1 in 0 pwl file=ramp.csv` takes the times and values of a `pwl` from a file. `pwl file ramp.csv` and brackets
+around it mean the same, quotes are needed only for a name with blanks, and `td=` and `r=` may follow. The file is
+looked for as `.include` looks for its own, first beside the netlist that names it, and the case of its name counts. It
+holds a time and a value in turn, written as in a netlist (`1n`, `-2.5m`, `3e-9`) and separated by blanks, tabs,
+commas, semicolons or ends of lines. Lines that begin with `*`, `#` or `;` are comments. The result is the same, bit for
+bit, as with the points in the netlist, two values at one time included.
+
+Refused, with the name of the file and the line where there is one: a file that is not there or is no text, one without
+points or with an odd count of numbers, a line with three numbers or another odd count above one, as in a table of three
+columns or with `1,5` for 1.5, times that go back, and a word that is no number, such as a heading. If all lines have
+four numbers, or six, they are read as two or three points each, and a warning says so. So is a time with a plus sign:
+LTspice counts it from the time before, others from 0. `repeat`, `time_scale_factor` and `value_scale_factor` of LTspice
+are refused as well.
+
+### Noise over time
+
+Two waveforms of V and I are made of random numbers. Both are added to the DC value of the source, and both are nothing
+but that value in `.op`, `.dc`, `.ac` and `.noise`. The numbers are left out from the end: what is not there is 0, unless
+the table says something else.
+
+| Waveform | What it is |
+|---|---|
+| `trnoise(rms step exponent rms2 height capture emission)` | white noise, 1/f noise and random steps, added up. Samples lie at the multiples of `step`, the one at time 0 is 0, and between them the value goes in a straight line |
+| `trrandom(type step delay a b)` | another random value after each `step`; the first one comes at `delay` (0), and until then it is `b` (0). `a` is 1 if left out. The type is 1 for even odds between `b-a` and `b+a`, 2 for a normal distribution with the standard deviation `a` and the mean `b`, 3 for an exponential one with the mean `a`, plus `b`, and 4 for a Poisson distribution with the mean `a`, up to 500, plus `b` |
+
+- **White noise:** each sample is normally distributed with the standard deviation `rms`. To stand for a density of `S`
+  V^2/Hz up to `1/(2 step)`, take `rms = sqrt(S / (2 step))`: 1 kohm at 27 degrees and steps of 1 ns need 91 uV. Well
+  below that frequency the density is `2 rms^2 step`.
+- **1/f noise:** its density is `2 rms2^2 step / (2 sin(pi f step))^exponent`, or `2 rms2^2 step / (2 pi f
+  step)^exponent` at low frequencies. The exponent lies between 0 and 2, both excluded.
+- **Steps:** the value is higher by `height` from each capture to the next emission. `capture` and `emission` are the
+  mean times that it stays low and high; the times themselves are distributed exponentially.
+- **Edges:** a new level or value is reached in a thousandth of the time that it stays, with `trrandom` in the step of
+  `.tran` if that is shorter.
+- **Every sample costs a time step** at least, and so does every random value. Choose `step` for the bandwidth of the
+  circuit, not for the looks of the waveform: behind an RC low-pass filter, white noise with a step of a tenth of RC has
+  2.3 % less rms than noise of that density without a limit, and with half of RC 10 % less.
+- **An amplitude without a step is refused.** ngspice then runs without the noise and does not say so.
+
+The numbers belong to the seed, the full name of the source and their place in it, as with
+[the other random numbers](#netlist-dialect). Another source, another order of the cards or a longer run changes none of
+them, and two instances of a subcircuit get different ones. `.options seed=2` gives another sample, and
+[a sweep over the seed](#many-values-in-one-netlist) as many as you like.
+
+### Integrals and derivatives
+
+| Function | What it is |
+|---|---|
+| `idt(x)` | the integral of `x` over time. In a loop it starts where the loop rests, else at 0 |
+| `idt(x, ic)` | the integral of `x` from the start of the transient analysis, plus `ic`, a number or an expression of parameters |
+| `sdt(x)` | `idt(x, 0)`: the integral of PSpice and Xyce, which is 0 at every operating point |
+| `ddt(x)` | the derivative of `x` |
+
+They work in `v=` and `i=` of B, in `value=` and `table` of E and G, and in `r=`, `c=` and `q=`, at any place in an
+expression and within each other: `b1 osc 0 v=sin(idt(2*pi*(10meg+1meg*v(ctl)), 0))` is an oscillator of 1 MHz/V whose
+phase starts at 0. In `.op` and `.dc` a derivative is 0, and an integral is `ic`, or 0 without one, unless it is [part
+of a loop](#integrals-in-a-loop). `.ac` has `1/(2 pi f)` at -90 degrees and `2 pi f` at +90. A sweep that contains 0 Hz
+stops there if nothing in the circuit holds the integral.
+
+Each integral or derivative is the voltage of a node of its own, which can be saved: the first `idt` or `sdt` of `b1` is
+`v(b1#idt1)`, without its `ic`, and the first `ddt` is `v(b1#ddt1)`. A `ddt` that is a term of a current, alone or with a
+constant factor, needs no such node: it is a charge.
+
+- **How exact:** an integral follows `reltol`, and is at least as close as if `x` were off by 1 uV (`vntol`) all along.
+  So give small quantities a scale: `1e-9*idt(1e9*x)`. What stays below `abstol`, 1e-12 for each second, is not followed
+  at all.
+- **The first row** of a transient analysis has the derivative of the operating point, 0. The second has the true one.
+- **After a corner** of `x`, `ddt(x)` with the trapezoidal rule can ring from step to step as the current of a capacitor
+  does; `method=trbdf2` or `gear` damps that. Where `x` itself jumps, its derivative is as high as the step is short,
+  and a warning names the jump. `ddt(ddt(x))` jumps so where `ddt(x)` has a step, also at the start.
+- `.print` and `.meas` do not know these functions. Save the node, or use `integ` and `deriv` of `.meas`.
+
+### Integrals in a loop
+
+A regulator with an ideal integrator, `idt(x)` or a transfer function with a pole at 0 Hz as in `1/s`, rests where
+nothing is integrated any more. `.op` and `.dc` find that place, `.ac`, `.noise`, `.tf`, `.sens` and `.pz` are taken
+there, and a transient analysis without `uic` starts there: its first row is the operating point, as in every SPICE.
+`b1 g 0 v=idt(1meg*(v(ref)-v(fb)))` drives the base of a pass transistor until `v(fb)` is `v(ref)`. A note gives the
+value of the integral.
+
+- **To start elsewhere, say so.** `idt(x, 0)` and `sdt(x)` have a start of their own: the integral is held there in
+  every analysis, a loop through it is open, and a transient analysis starts from it. `.ic v(b1#idt1)=5.9` starts the
+  transient analysis there and leaves `.op` alone. `uic` starts every integral at its `ic`, at what `.ic` says or at
+  0. So a loop that is locked and then disturbed needs nothing, and one that pulls in from 0 needs one of the three.
+- **A held integral is exactly its start**: `idt(x, 0) > 0` is false in `.op`. `.tf` and `.sens` note that a loop is
+  open, and the small signals come with a warning if the circuit does not rest there.
+- **If there are several such places,** it is as a rule the one nearest to the start of the integral, and that may be
+  one where the circuit does not stay: `idt(1meg*(v(a)*(1-v(a))+1u))` rests at 1 V and at -1 uV, and is found at
+  -1 uV. A note says that the operating point is not stable, and a transient analysis that starts there says so at
+  t = 0 and stays there until something disturbs it. Give the integral a start to see it move.
+- **Where no such place is found**, the integral is held at 0. `.op` and `.dc` name it in a warning, small signals do
+  if some device is not linear, and a transient analysis notes that it starts there. A converter that switches is
+  such a circuit: its compensator starts at 0, or where `.ic` says. Of a loop that does not rest as a whole each
+  integral is tried alone, until ten of them have not rested either. `1/(s+1m)` in place of `1/s` has an operating
+  point in every case.
+- **Switches and models.** A loop that closes through the control of a switch is a loop, with a hard switch (`sw`,
+  `csw`) as with a smooth one. Through a hard one the search seldom arrives, because what is integrated has two
+  values and neither is 0; the warning names the integral. A loop that closes through a Verilog or Python model is
+  not seen: its integral is held at its start, and nothing says so.
+- **Behind a charge pump**, where the loop also goes through a node that only current sources and capacitors reach,
+  the pump decides: the integral is where the pump gives no current, and that is the locked state of a phase-locked
+  loop modelled by its phases. A start of its own must agree with the pump. `sdt(x)` for both phases does, or
+  `.ic v(b1#idt1)=20` where the loop locks at 20 V: the pumped node is then where the phase stays with the reference, so
+  the run starts in lock. Any other start leaves that node undecided, and the run stops with
+  `cannot hold v(b1#idt1), an integral over time, at 0 V: nothing decides about v(vc) then`. Name the node too, as in
+  `.ic v(b1#idt1)=0 v(vc)=0`, or start with `uic`.
+- **`.ic` for another node of a loop** has the say. A loop that would have to move that node, such as the output of a
+  regulator or the pumped node, does not rest, unless it does so at just that voltage: the integral starts at 0, and a
+  note says so. Any other loop rests with the node where `.ic` holds it. With 0.1 V at the capacitor behind the resistor
+  of a loop filter, the phase is where the pump gives the current of that resistor.
+- **An integral in no loop**, such as the phase of an oscillator that runs freely, never rests. It is held at its start.
+- **An oscillator in a phase-locked loop** that is written in time, `sin(idt(...))`, has a phase that grows for ever,
+  and its loop rests only where the oscillator stands still. Give that phase a start, `idt(x, 0)` or `sdt(x)`: then
+  the loop is open at the operating point and the run starts with the oscillator at its free frequency. Without one
+  the search may find the oscillator standing still, in `.op` and at the start of `.tran`; the note with the value
+  of the integral is the sign of it. A loop modelled by its phases rests in lock if the phase of the reference rests, as
+  that of a voltage source does. If that is a running `idt(2*pi*1meg)`, the loop without a start rests with its
+  oscillator at 0 Hz, and pulls in from there: write `sdt` for both phases.
+
+### Transfer functions
+
+```text
+e1 out 0 laplace {v(in)} = {1/(1+s*1u)}
+g1 0 out laplace {v(ref)-v(fb)} = {gm*(1+s/wz)/(s*(1+s/wp))}
+e2 out 0 in 0 laplace=1/(1+s/w0+(s/w0)^2)
+```
+
+The first form, of PSpice, takes any expression that a B source takes, with or without the `=`. The second, of LTspice,
+takes the voltage between two nodes. Both give the same bits. The function may have numbers, parameters, your own
+functions, `s`, `+ - * /`, brackets and whole powers. It must be a ratio of polynomials, of a degree up to 10 below and
+not higher above. Everything else is refused by name: `exp(-s*td)` and other delays, `sqrt(s)`, a numerator of higher
+degree. In a transfer function `s` is always this variable, also if a parameter has the name.
+
+It becomes as many integrators as the denominator has powers. So it works in every analysis, and each power costs an
+unknown: a node `v(e1#s1)`, `v(e1#s2)` and so on. In `.op` and `.dc` the output is `H(0)` times the input. With a pole
+at 0 Hz, as in `1/s`, the output is an integral, and what is said of [integrals in a loop](#integrals-in-a-loop) holds
+for it: the operating point of a closed loop is where it rests. A transient analysis starts there too. A transfer
+function has no start of its own: `uic` starts it at 0, and `.ic v(e1#s1)=...` where you say, in the scale of that node,
+which the note of `.op` shows. In `.ac` a transfer function is right to 12 digits, up to degree 10 with poles spread over
+nine decades. The sources and their integrators make no noise and load no node.
 
 ## Many values in one netlist
 
@@ -572,7 +1004,9 @@ You do not have to know any of this to run a transient. You will want to when yo
   at the last 1 GB instead. If you ask for ten million steps or more, with TSTEP or TMAX, you get them.
 - **`--reltol`**, or `.options reltol=`, is the relative tolerance, 1e-3 unless you say otherwise. It bounds the error
   of a step, not that of the result. 1e-4 to 1e-6 are of use when you want to know whether an answer holds. 1e-2 is no
-  "fast mode": the charge of the doubler [below](#measure-charge-in-the-netlist) is 16 % too high with it.
+  "fast mode": on nine benchmarks it saved 2 to 33 % of the time and had up to ten times the error
+  ([What it costs](#what-it-costs)). Nor does a looser one buy time: no value may be further than 5 % of its size from
+  where the last points said it would be, and a ring oscillator takes the same 4,150 to 4,200 steps at 1e-2 and at 1e-1.
 - **`.options method=`**: `trap`, the trapezoidal rule, is the default. `gear` stands for backward differences of second
   order, `trbdf2` for a two-stage method. Neither rings. But the lines between their rows do not hold the charge that
   has flowed, and most of our [known wrong results](#known-limits-and-defects) are theirs.
@@ -602,20 +1036,27 @@ What that means for whoever reads the file:
   period of a sine at 1e-3. For a current that is small against what the same source delivered shortly before, put a
   source of 0 V into its branch and read that.
 * **Two kinds of averages are less right than that.** A current that conduction turns round within a step: the current
-  that a sine gives to a bridge of diodes with a constant load was up to 2.5 % too small in the mean at 1e-3 and 1.0 %
-  at 1e-4. A largest step of a thousandth of the period helps, and so does a [meter](#measure-charge-in-the-netlist),
-  which was within 0.4 % at 1e-3. And a power or an rms value of waves, which comes from a product and misses what both
+  that a sine gives to a bridge of diodes with a constant load was up to 4.1 % too small in the mean at 1e-3 and 1.8 %
+  at 1e-4, and by 1.7 % and 0.4 % in the middle one of 540 bridges. How much it is depends on where the steps happen to
+  end. A largest step of a thousandth of the period brings it to 0.2 %, and a [meter](#measure-charge-in-the-netlist)
+  helps, which was within 0.7 % at 1e-3. And a power or an rms value of waves, which comes from a product and misses what both
   signals bend between the rows: with a print step as long as the period a sine gives a resistor 2.3 % too little power
   at 1e-3, 0.19 % at 1e-4 and 0.02 % at 1e-5, and with one of a fiftieth 0.26 % at 1e-3. The power of a constant supply
   is as right as its current.
+* **A current says the same whatever else you record.** Another current adds rows, but it moves neither the lines nor the
+  charge of the first one. Up to version 0.0.5 that was not so: in three separate branches that settle at nearly the same time,
+  recording the first one moved the charge of the second one behind its edge by 1.9 % at 1e-2. That holds for the currents
+  of sources. A voltage or the current of a coil has on the rows that a current asks for the value of the curve, so it is
+  a little nearer to the curve there with that current recorded than without: the rms value of a sine with a
+  print step as long as its period comes out 1.17 % too small alone at 1e-3, and 0.92 % with the current of its source.
 * **A row within a step is no measurement of that moment.** The current there is as high as the charge needs. In a
   first step after a corner that may be a third of the peak away from what flows.
 * **For the value of a signal at a moment use `--points-only`**: a peak current, a delay, two files compared row by row.
   The steps are the same, and every row is one at which the circuit was solved. Averages from such a file are worse, up
   to 5 % off in the same circuits, at 1e-3 and at 1e-4.
 
-The C and Python interfaces hand on all rows and do not say yet which of them are points. In Rust, `Plot::marks` says
-it, and `Plot::only_points` leaves the others out.
+Which rows are points is said by `Plot::marks` in Rust, `Plot.marks` in Python and `sumac_result_marks` in C.
+`Plot::only_points` in Rust leaves the others out.
 
 A program that steps by hand, with `sumac_sim_propose` and `sumac_sim_commit` or `Simulation` in Python and Rust, sees
 the points and no other rows. An average that it forms from them is as far off as one from a file with `--points-only`.
@@ -639,6 +1080,94 @@ The default, `reltol=1e-3`, is meant for most circuits. It is not enough for two
   off. Give a largest step that is shorter than the pulse.
 
 If a number matters, run once more with a tolerance ten times tighter and see whether it stays.
+
+### What keeps the steps short
+
+The time of a transient analysis is its number of steps times what one step costs. So where a run takes too long, ask
+first what sets the length of its steps. `--stats FILE` counts it, for each transient analysis:
+
+```text
+"accepted":430, ...
+"set_by":{"end":5,"longest":389, ... ,"refused":2,"half":5,"look_ahead":0,"error":24,"growth":2,"device":0,"restart":3},
+"error_term":{"miss":161,"guard":56,"currents_moved":5,"volts_over":0,"currents_over":5,"break":203,"not_drawn":0}
+```
+
+That is an operational amplifier that settles, at the default tolerance. 389 of its 430 steps are as long as they may be.
+`set_by` counts every accepted step once, so its numbers add up to `accepted`. Where several things limit a step, the
+one that made it shortest counts.
+
+| `set_by` | The step was as long as it was because of | What helps |
+|---|---|---|
+| `longest` | the longest step allowed: TMAX, or TSTEP, or a fiftieth of the run | a larger TSTEP or TMAX, if [nothing short](#where-to-be-careful) can hide in a longer step. A looser tolerance changes nothing |
+| `error` | the error of the step before | see `error_term` below |
+| `growth` | the same error, but a step may be 2.5 times as long as the one before it, no more | nothing: the steps are getting longer |
+| `refused` | a longer one from the same point that failed | many of them mean that something abrupt happens that no source announces |
+| `end`, `half`, `restart` | a corner of a source or the end of the run: a step ends there, the one before it covers half of what was left, and the one after it begins anew | fewer corners. An edge has two, and so has a ramp that a program drives |
+| `wave` | a source, such as a sine, that moves on a curve which a longer step would cut | nothing |
+| `look_ahead` | the same in an expression that contains `time` | a source with a waveform in its place, whose corners are known |
+| `event`, `device`, `jump`, `settling` | a switch or a comparator: the search for the moment at which it changes, the way to its threshold, the jump, and the one step after it | fewer of these changes. A switch that chatters wants hysteresis |
+| `held`, `growing` | an oscillation that grows, though no tolerance shows it yet: see [below](#a-state-that-does-not-last) | `.options stability=0`, if you are sure that it is of no interest |
+
+`error_term` says which part of the estimated error was the largest in each of the same steps, whatever set their length:
+
+* `miss`: how far the solution is from where the last points said it would be. At a loose tolerance this is a fixed
+  limit: no value may be further than 5 % of its size from there, whatever `reltol` is. So a tolerance looser than 1e-2
+  buys no time. A ring oscillator of 31 stages takes 4,147 steps at 1e-2, 4,168 at 3e-2 and 4,195 at 1e-1.
+* `guard` and `currents_moved`: how far the last correction of a step moved a voltage, or the current of a source.
+* `break`: the current of a source has a bend within the step. An error of that kind falls only as fast as the step
+  does, so these steps shrink the most when the tolerance is tightened.
+* `volts_over` and `currents_over`: what the method itself leaves out, in the voltages and in the currents of sources.
+* `not_drawn`: a step that has no such estimate. That is every step with `method=gear` and `trbdf2`, a jump and the step
+  after it, and a first step after a corner if the estimate of its two stages was the larger one.
+
+With mostly `error` at the default tolerance the steps are what the tolerance costs. `reltol=1e-2` then saves what
+[the table](#what-it-costs) says, and has the larger error for it.
+
+### What it costs
+
+Seconds of the analysis alone, without reading the netlist and the kit, on an Intel Core i7-13700KF with Ubuntu 22.04.
+Both simulators had one thread, pinned to the same fast core, and ran in turn; the numbers are medians of 5 or 20 runs.
+All nine circuits have SkyWater transistors. The error is the largest distance from a converged reference, as a part of
+the signal's scale. The last two columns are Sumac's time over ngspice's at two other tolerances:
+
+| Circuit | ngspice 47 | Sumac | ratio at 1e-3 | error, ngspice | error, Sumac | ratio at 1e-2 | at 1e-4 |
+|---|---|---|---|---|---|---|---|
+| ring oscillator, 31 stages | 307 ms | 420 ms | 1.37 | 1.0 % | 0.067 % | 1.19 | 3.82 |
+| clocked comparator | 41 ms | 29 ms | 0.71 | 0.48 % | 0.038 % | 0.61 | 1.15 |
+| charge pump, 4 stages | 99 ms | 79 ms | 0.80 | 0.48 % | 0.12 % | 0.77 | 0.78 |
+| buck converter | 2394 ms | 1871 ms | 0.78 | 0.52 % | 0.010 % | 0.83 | 0.91 |
+| switched-capacitor integrator | 195 ms | 123 ms | 0.63 | 0.40 % | 0.13 % | 0.59 | 0.90 |
+| charge pump of a PLL | 34 ms | 32 ms | 0.93 | 1.1 % | 0.014 % | 0.76 | 1.42 |
+| operational amplifier, a step | 8.0 ms | 6.7 ms | 0.84 | 0.44 % | 0.015 % | 0.81 | 0.87 |
+| bandgap reference, start | 8.5 ms | 12.5 ms | 1.48 | 1.9 % | 0.048 % | 1.49 | 1.38 |
+| adders, 1,000 transistors | 2252 ms | 3287 ms | 1.46 | 0.41 % | 0.031 % | 1.05 | 3.69 |
+
+The times of the adders are those of a race of two builds before; each build took as long as the next to 3 % when the two
+ran in turn. In both later races both simulators were slower on this circuit alone, for a reason we do not know: 4.1 s for
+ngspice and 4.1 s for Sumac, so 1.00, with 0.70 at 1e-2 and 2.52 at 1e-4. The table has the race that is worse for us.
+
+* **A tolerance is a matter of error first and of time second.** `reltol=1e-2` saves 2 to 33 % of the time of the
+  default here and has 1.2 to 10 times the error. `reltol=1e-4` takes 1.1 to 3.2 times as long and is right to 0.02 %
+  on all nine. On the ring and on the adder ngspice's error stays at 1.0 and 0.4 % from 1e-2 to 1e-4, because its
+  longest step decides there. That is why it hardly takes longer at a tighter tolerance, and Sumac does.
+* **At the same small error Sumac is faster.** `tools/wp.py` tried both simulators at 1e-2, 1e-3 and 1e-4, each with
+  the longest step of its own rule and with a quarter of the print step. Where the error must be below 0.1 %, the fastest
+  setting of Sumac takes 0.19 to 0.79 times as long as the fastest of ngspice on eight of the nine, and ngspice does not
+  get there on the charge pump of the PLL. Where 1 % will do, it takes 0.56 to 0.81 times as long on six, 0.98 times on
+  the ring, 1.18 times on the bandgap reference, and on the adders 0.70 or 1.05 times, depending on the race. Where 3 %
+  will do, the ring takes 1.19 and the bandgap reference 1.50 times as long.
+* **Small power circuits are where ngspice is faster.** Of the first forty in `tests/power`, all but those with VDMOS
+  and MOSFETs of levels 1 to 3, both are right on 26 at the default tolerance. On 21 of these Sumac takes 1.2 to 4.6
+  times as long: 11 to 268 ms for 4 to 121 ms on 19 of them. The other two have transformers that ring, and Sumac takes
+  1.9 and 2.6 times the steps: 1.6 s for 0.55 s, and 3.2 s for 1.5 s. Elsewhere the numbers of steps are mostly close.
+  But for each step Sumac solves its equations about seven times, to draw the line between the rows and to know its
+  error, and in a circuit with a handful of parts that is most of the work: 2.6 to 10 us a step on these, for ngspice's
+  1.4 to 7. On the other five it takes 0.02 to 0.79 times as long. These are medians of three runs on that core:
+  `tests/power/power.py` prints both, for one program at a time. Two things help. `reltol=1e-2` takes 0.80 of the time
+  in the mean over the forty, from 0.32 to 1.03, and 37 of them are right with it instead of 38. And a small run uses
+  one core, so many of them are done soonest next to each other.
+* **With the default number of threads** the adder takes 1.9 s for ngspice's 2.2 s. The other eight are given one thread.
+  Rings of 100, 200, 400 and 800 transistors take 0.93, 0.83, 0.68 and 0.57 of the time of one thread.
 
 ### A state that does not last
 
@@ -761,6 +1290,8 @@ So the longest step is the better cure of the two, and it pays to know which kin
 | **An oscillation that has to grow** | nothing disturbs the circuit; or its gain comes up slowly and it has no sharp resonance; or a [warning](#a-state-that-does-not-last) says that it was not decided whether something grows | it stays at rest. In the first case a note says so, in the second one does if the circuit is still like that at the end | a kick when it is awake, or a longest step of a thirtieth of the period |
 | **The ringing of a tank that nothing drives**, after hundreds of periods | an LC tank, a crystal after a kick | the period is right to 0.002 %, but at 1e-3 the amplitude is 1 % low after 100 periods, 22 % after 2,000, and nothing is left after 3,900 | `--reltol 1e-4`, or a longest step of a fiftieth of the period |
 | **Which of two comparators acts first** | both watch one node without any capacitance, which jumps past both thresholds in no time, and the first one would take their input away from the second | the second one acts as well: always with thresholds 10 % apart or less, in 8 of 12 cases with 30 % | [10 pF at that node](#give-a-bare-node-its-capacitance). No tolerance helps |
+| **Charge balance with MOSFETs of levels 1 to 3** | switched capacitors, sample and hold | the gate [pumps charge](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). A node that such a gate alone holds by its charge has a level that is a convention, and a warning says so | BSIM3 or BSIM4. No tolerance helps, because the model is like that |
+| **The droop of a held voltage beside milliohms** | milliohms join the very capacitors that hold it, and the leak is less than five times one last digit of the voltage, 2.2e-16 of it, across that resistance. No warning | of 38 random chains with 0.17 to 9.5 milliohm the 12 with more leak are right within 0.4 %; of the 26 others 5 are 4 to 15 % off and 6 do not droop at all, all eleven with more than a milliohm. 260 pF at 30 V with 1.5 milliohm lost 1.7e-11 A and drooped by 4.10 V in place of 3.74 V, and at 1500 V with 2.4 milliohm 3.6e-12 A moved nothing. ngspice 47 has the first 6 % and the second 80 % too large | leave the resistance out: then all eleven are right within 1e-4. With 1 ohm in its place two were still 6 and 16 % off. No tolerance and no shorter step helps |
 | **What lies between two events** that are closer than 5e-12 of the time since 0 s | two edges or switches 1 fs apart after 1 ms | they come out 4.9 fs apart | a tenth of the longest step |
 
 A switch or a comparator acts within a picosecond after its control has passed the threshold: 0.7 to 1.0 ps late with
@@ -769,6 +1300,23 @@ without a clock wrote 2,300 to 35,000 rows for each microsecond. Ctrl-C ends tha
 to 100 times fewer. An RC of 100 ns behind the comparator made them ten times fewer in one of two loops, one of 10 ns
 did not help, and with one of 1 ns the run did not end in 100 seconds.
 
+**A step in a supply current where an output passes the rail** belongs to the model, not to the solver. The output of a
+fast inverter overshoots the supply, or undershoots ground, through the gate capacitance and comes back. As it passes
+the rail, drain and source of the transistor there change places. BSIM4 counts its voltages from the one that acts as
+the source, and what depends on them, above all the threshold and the charge of the body, is not symmetric. The charges
+meet at 0 V and their slopes do not, so the current jumps. In an inverter of `pfet_01v8` 2/0.15 and `nfet_01v8` 1/0.15
+with 10 fF and edges of 40 ps, `i(vdd)` goes from 26.6 to 38.1 uA in no time at all, where its peak is 433 uA. Half of
+the step is gone after 25 fs, when the resistors that the SkyWater card has in the body have carried the charge over.
+Without them (`rbodymod=0`) 0.7 uA is all that shows. ngspice 47 has the same step within 0.5 %, if it is made to take
+steps of 1 fs with `method=gear`. A real transistor is the same from both ends and has no such step. For you it means:
+
+* You see it with `--reltol 1e-4` or tighter, or with short steps. At the default the lines between the rows pass it by.
+* Two runs that put it 1e-21 s apart differ there by its whole height, 2.7 % of the peak in this circuit, and
+  **no shorter step makes that less**. Compare such runs by peak, charge and delay: with longest steps from 4 ps to
+  0.125 ps at `reltol=1e-6` the peak stayed within 0.0001 % and the charge within 0.00001 %.
+* At `reltol=1e-6` and with long steps the warning `v(in) jumps` can appear at that moment, although `v(in)` hangs on a
+  source. It is the current that jumps, and the results were right.
+
 **Resistors with less than 0 ohms.** The equation of a kit for a resistor is made for some volts. That of `res_xhigh_po`
 in the SkyWater kit turns negative at several hundred, so the equations of a circuit can have a second solution, exact and
 nonsense, such as -699 V in a bias generator with a 3.3 V supply. Sumac puts such a solution aside and searches again. If
@@ -776,24 +1324,44 @@ it finds no other, a warning names the resistors: do not use the result then. It
 resistor with an equation has less than 0 ohms at 0 V already, as a negative resistance that is meant. There
 the first solution counts, without a word.
 
+### The gate of level 1 moves charge that no transistor moves
+
+This model gives the gate three capacitances (J. E. Meyer's) that are not the derivatives of a charge. Sumac integrates
+them as they are defined, along the path of the simulation. A cycle of voltages can then leave charge moved between
+terminals. A 10 um / 1 um switch with 20 nm oxide that samples 1 V and 2 V in turn on 1 pF moves 19.2 fC per two clock
+periods from the body into the clock source: 9.6 nA at 1 MHz through an insulator.
+
+| `reltol` | Sumac | ngspice 47 |
+|---|---|---|
+| 1e-3, the default | 19.23 fC | 22.9 fC |
+| 1e-4 | 19.23 fC | not measured |
+| 1e-5 | 19.23 fC | 19.24 fC |
+
+With a constant input nothing is moved (below 0.001 fC). The same holds where source and body stay where they are: a
+gate that went up and down a hundred times kept all but 6e-6 of the charge of a cycle at the default tolerance. For
+switched-capacitor circuits use BSIM3 or BSIM4, whose gates have charges.
+
 ### Power converters
 
-`tests/power` has forty converters, rectifiers and charge pumps as designers draw them. What is judged are means over
+`tests/power` has 50 converters, rectifiers and charge pumps as designers draw them. What is judged are means over
 the last whole periods: the output, the current of the supply, a crest where that is what counts. They must be within 10
 times `reltol` of a reference with short steps.
 
 | `reltol` | Right | Wrong | Stops |
 |---|---|---|---|
-| 1e-3, the default | 38 | 1 | 1 |
-| 1e-4 | 39 | 0 | 1 |
-| 1e-5 | 35 | 3 | 2 |
+| 1e-3, the default | 48 | 1 | 1 |
+| 1e-4 | 49 | 0 | 1 |
+| 1e-5 | 46 | 3 | 1 |
 
 - The one that is wrong at 1e-3 is a charge pump of six SkyWater transistors, `doubler-cross-sky5v`. Its supply gives
   1.7 % less than at 1e-4 and its output is 0.2 % low: every period adds its error to the last.
 - The three at 1e-5 have the current of their supply 0.014 to 0.028 % off, and all voltages right: `flyback-mains`,
   `phase-shifted-bridge` and `dickson-sky5v`. A tolerance below 1e-4 buys little in such a circuit.
-- `boost-nor-latch` stops at every tolerance, and `half-bridge` at 1e-5, both at 0 s. [The section on
-  stops](#stops-although-there-is-an-answer) says why and what helps.
+- `boost-nor-latch` stops at every tolerance, at 0 s. [The section on stops](#stops-although-there-is-an-answer) says
+  why and what helps.
+
+Seven of them have [power MOSFETs](#power-mosfets-vdmos) for switches: bucks, a boost, a half bridge, a flyback, a load
+switch and a double pulse at 400 V and 20 A, in which a body diode recovers. They are right at all three tolerances.
 
 **Two grounds.** The far side of an isolated converter needs some way to ground: a resistor of up to a megohm, and best
 10 pF beside it, less than most transformers have between their windings. A flyback had 7.545 to 7.547 V at its output
@@ -801,7 +1369,7 @@ whether 1 ohm or 1 gigohm lay between its grounds, at 1e-3, 1e-4 and 1e-6. Other
 pF, as a rule with 10 megohms or more. Tied by something else, it may stop at 0 s. [Both are among the known
 stops](#stops-although-there-is-an-answer).
 
-**Notes about resonances.** A converter is another circuit after every edge of its switches. Of the forty none gets a
+**Notes about resonances.** A converter is another circuit after every edge of its switches. Of the 50 none gets a
 note or a warning about [a state that does not last](#a-state-that-does-not-last), at 1e-3 or at 1e-4.
 
 ### Where noise is off
@@ -820,7 +1388,7 @@ root of that.
 | BSIM3, closed switch | 0.17 to 1.7 when it is fully on, for the five transistors of the kit with such cards: `special_nfet_latch`, `special_nfet_pass`, `special_nfet_pass_flash`, `special_pfet_latch`, `special_pfet_pass`. ngspice has the same numbers |
 | BSIM3, below the threshold | **Up to many thousand times too much.** An open `special_nfet_pass` leaves 9 mV on 1 pF and 165 mV on 5 fF, where `sqrt(kT/C)` is 64 uV and 0.9 mV. The model takes the noise from a charge there that has little to do with its current. ngspice has the same numbers |
 | BSIM3 and BSIM4, currents into the body by impact ionization (`isub`) and by leakage under the gate (`igidl`, `igisl`) | None of their shot noise, as in ngspice. An `nfet_g5v0d10v5` 1/0.5 with 5 V at its drain and 2 V at its gate sends 6.6 uA into its body, with 0.10 pA per root of a hertz where `2qI` is 1.45 pA. At its drain that is 15 % of the power, and 0.1 % with 3.3 V and 1.5 V |
-| Bipolar transistor, saturated, as a closed switch | 0.69 to 1.17 with the cards of the kit, because the emission coefficients `nf` and `nr` are not 1 there. With both at 1 it is right |
+| Bipolar transistor, saturated, as a closed switch | 0.69 to 1.17 with the cards of the kit, because the emission coefficients `nf` and `nr` are not 1 there. VBIC: 0.83 to 1.03 with the cards of our tests, for the same reason and where the collector is flooded (`gamm`). With both at 1 it is right |
 
 Two more limits have nothing to do with the bias:
 
@@ -847,11 +1415,11 @@ cq q 0 1n
 
 `f1` copies the current of `vdd` into a capacitor of 1 nF, and `.ic` empties it at the start. (Without `.ic` [a
 rule](#what-direct-current-leaves-open) decides what is in it, and a warning says so.) A diode doubler (`is=1e-9`) with
-1 nF and 10 nF on a 5 V clock of 100 kHz with edges of 10 ns draws 24.21 nC in `.tran 1u 85u`:
+1 nF and 10 nF on a 5 V clock, `pulse(0 5 5u 10n 10n 4.99u 10u)`, draws 24.21 nC in `.tran 1u 85u`:
 
 | `reltol` | all rows of i(vdd) | with `--points-only` | with `method=gear` | with `method=trbdf2` | the meter |
 |---|---|---|---|---|---|
-| 1e-2 | 24.38 nC | 34.19 nC | 25.88 nC | 27.37 nC | 24.21 nC |
+| 1e-2 | 24.39 nC | 34.23 nC | 25.88 nC | 27.37 nC | 24.21 nC |
 | 1e-3 | 24.23 nC | 24.37 nC | 24.77 nC | 25.68 nC | 24.21 nC |
 | 1e-4 | 24.21 nC | 24.27 nC | 24.15 nC | 24.28 nC | 24.21 nC |
 
@@ -875,6 +1443,29 @@ is large enough to slow it down` points at such nodes. It appears once in a run,
 them all (`jumps`), together with charges that a jump did not hold (`unheld`), changes of state whose moment was not
 found (`events_not_located`) and first steps that may have passed over something (`blind_first_steps`).
 
+With `uic` the row at 0 s is the state just after the given voltages and the sources have met. Every source has its
+value, and nodes that only capacitors join keep their charge together. Where the sources leave no way to keep a charge, as a
+controlled voltage source across capacitors whose given voltages contradict it, the charge moves in no time through
+whatever conducts, and the run says so: `v(4) moves by ... tolerances while the jump at t = 0e0 s lasts: its charge is not
+held there`. The number can be very large, as the node does go that far while the charge passes a resistor. A
+charge that leaks away within 1e-18 s is told in the same words. Up to 0.0.5 such a start could give a row at 0 s
+of 1e12 V, and later rows that were wrong by 40 % of the signal, with exit code 0: at `reltol` 1e-3, 14 of 182 random linear
+networks, most of them with a controlled source, began more than 1 % off. Now none does, and the farthest is off by 7e-7 of its
+largest voltage. Of 265 others with several sources and faster parts 264 began within 6e-4. In the last one a node of 0.15 pF at 4
+milliohm began 39 % off and was right after 2e-15 s: no crossing shorter than 8e-15 s had an end there. The warning named it.
+
+Two things to know about a charge that a source forces:
+
+- **A diode beside it makes the row at 0 s rough.** In circuits that we made for it the row was up to 0.1 V off where the diode
+  carries the charge, and a diode without `bv` can be left at a megavolt for some 1e-16 s, because nothing in its card
+  forbids that. From 1e-12 s on all of 320 runs were within 0.4 % of their largest voltage. The warning is there in each case.
+- **A source that steps later can force charge as well**, for instance `v={(time>10n)?2:0}` in series with a follower across a
+  capacitor. The voltage of the impulse, 2.6e12 V there, is in the rows of that instant. `reltol` is relative to the largest
+  value that a node has had, so it asks next to nothing of that node from then on; the capacitors and coils around it keep
+  theirs. A ring that a pulse set off 1 us later was 3.6 % of its swing off at `reltol` 1e-3, 0.2 % at 1e-4 and 0.04 % at
+  1e-5, where the circuit without the step gives 0.4 %, 0.1 % and 0.02 %. A step of 1 ps, or 1 pF at the node, lowers the peak
+  and does not help. A tighter `reltol` does.
+
 Where the order of events matters, give the node the capacitance that it has in real life. With 10 pF at the input of
 the two comparators in the table above all of these circuits come out right.
 
@@ -888,10 +1479,19 @@ An honest stop is not always a necessary one. These we know:
 - **`devices keep switching back and forth`**, for two ideal comparators that turn each other off at one instant. The
   race has a winner in any real circuit. Here a small capacitor has to pick it. A latch made of two sources that read
   each other stops at 0 s in the same way: put 1 kohm and 10 pF between one source and what the other one reads.
+- **`time step too small at t = 0e0 s`** after a start with `uic`, in a circuit with a controlled voltage source. 5 of 210
+  random linear networks stop so at `reltol` 1e-3, all with a source of gain 2. The one that we looked at has a loop whose
+  gain is above 1 for fast changes, as a capacitor ties the node that controls the source to its output. With a gain of
+  0.9 it runs, and with 1.1 it says `the circuit finds no rest`, which is most likely the right name for the other
+  stop as well. ngspice 47 runs it. 1 pF from nodes to ground did not help.
 - **`time step too small at t = ...`**, for two behavioral voltage sources that read each other's output and nothing
   else, such as a comparator with hysteresis made of them: they stop where they should switch. A resistor between one
   source and the node that the other one reads cures it. Coils that start with `uic` and a coupling of 0.9999999 or more
   may stop like this at 0 s: 10 of 399 random circuits with such coils did at the default tolerance, 23 at 1e-5.
+- **`operating point did not converge`, for a converter with ideal switches whose compensator acts at once**, as type 2 and
+  3 do: with the output at 0 V the switch is on, the output of the operating point is then too high, and with that the
+  switch is off. There is no operating point. ngspice prints a state of a transient analysis in its place and goes on.
+  Write `uic`: a buck of 500 kHz then settles at 5.000 V.
 - **The same at 0 s, for a converter that starts with a current in its coils** and a tolerance of 1e-4 or less. The coil
   has to hand its current to another one through a diode in no time, at voltages of 1e10 V. 3 of 48 flybacks with a
   coupling of exactly 1 still stopped at 1e-4, none at the default; before, 9 and 14 did not get through. Start the coils
@@ -929,8 +1529,23 @@ An honest stop is not always a necessary one. These we know:
   oscillator of 2 GHz that was awake for the first 50 us of a quiet run of 10 ms stopped at 19 us, after 5 of its 13
   million points. Nor can it know that you do want to watch a ring of 1.5 GHz for a millisecond. But count first: at 100
   points for each period that is 150 million points, or 1.2 GB for each signal.
+- **Currents in milliohm branches are known to their rounding, not to `abstol`.** One last digit of 30 V is 1.8e-12 A in
+  2 milliohm, and `abstol` asks for 1e-12 A. Vendors write such resistances, next to package inductances, into the subcircuits
+  of power transistors. A point is taken where every current that is left over is within the rounding of its own equation
+  and the current of a branch is off by no more than the sum at its end rounds by. In our runs that was up to 8.4e-12 A. Up
+  to 0.0.5 these circuits crawled while nothing happened, or stopped at 0 s after a start with `uic`: a gate charge test of
+  such a transistor at `reltol` 1e-4 took 58,101 steps and 6.3 s, now 1,461 and 0.04 s, and a half bridge of two 82,066,
+  now 14,941. The voltages are as near to a run at `reltol` 1e-6 as before: within 6.3e-5 and 1.8e-4 of the largest swing.
+- **A run that still crawls** has a voltage that rounding moves by more than its tolerance. We made one of milliohms that hang
+  on 10 gigohm at 1.5 kV: 6,572 points at `reltol` 1e-5 and 133 at 1e-3. A voltage gets no allowance. `--stats` tells such a run by
+  its `diverged`: 713 there. `.options abstol=1e-10` took it to 245 points; where it does not help, leave out the milliohms
+  or ask for a coarser `reltol`.
 - **`operating point did not converge`** can mean that the circuit has none that would hold. Check the sign of the
   feedback first.
+  But it also comes where there is one, as in a model of an operational amplifier whose output stage is made of `TABLE`
+  sources that rise by an ampere within a millivolt. ngspice's example `OP_MCP6041.cir`, an inverting amplifier, stopped
+  so at 4 of 9 input voltages between -0.2 and 0.2 V, and ngspice at none. It happens with bipolar transistors in the
+  input stage as well as with those of level 1.
 
 Of the 28 stops in the list, 20 are right, as those circuits have no answer: rings of inverters without any capacitance,
 and comparators that contradict themselves. The other 8 are races of two ideal comparators. ngspice stops in all 28.
@@ -999,6 +1614,19 @@ resistance that turns negative on the way delivers power without a word.
 
 ### What is taken without a question
 
+- `^` is the power, as in ngspice, and not the exclusive or that it is in PSpice and Xyce: `(v(a)>1) ^ (v(b)>1)` is
+  then 1 where both hold or the second does not. Write `!=` between two comparisons for an exclusive or. A warning
+  says so where `^` stands between two conditions.
+- A division by 0 inside an expression divides by 1e-12: `v(o)/ddt(v(o))` is 2e12 in `.op` where `v(o)` is 2 V. So
+  does a remainder, `%`. A warning names the first source that does so at a solution, once in each analysis. A branch of
+  a condition that is not taken does not count. Written with numbers alone, a division by 0 is an error.
+- What else has no value gets the nearest one that has, and nothing says so: the root of a negative number is 0, and
+  `ln(0)` is about -708. 0 to a negative power is 0, as in HSPICE. A resistor whose expression gives 0 ohms has 1e-12 ohms,
+  and one of `1/(1-v(en))`, an open switch where `v(en)` is 1 V, has 1e12.
+- `trnoise` and `trrandom` draw the same numbers in every run, also in two `tran` commands of one block, until the seed
+  is another one. ngspice draws others each time. The distributions are the same, the values are not.
+- A time in a `pwl` of the netlist that has a plus sign counts from 0, as in ngspice. LTspice counts it from the time
+  before.
 - Negative inductances and capacitances are taken as they are. (Couplings that no coils can have are refused, also where
   only three or more windings together show it.)
 - An operating point is a solution of the DC equations. Whether [it would last](#a-state-that-does-not-last) is looked
@@ -1006,8 +1634,38 @@ resistance that turns negative on the way delivers power without a word.
 
 ### What is not there
 
+Of the 4,128 netlists in the distributions of ngspice 47 and of Xyce's regression suite 1,583 end with exit code 0 within
+30 seconds: 178 of ngspice's 611 and 1,405 of Xyce's 3,517. Version 0.0.5 ran 1,313. That counts netlists that run, not
+right results. Most of the others want words that only Xyce has, versions and options of BSIM3 and BSIM4 that are not
+here, or models that are not here, such as those for silicon on insulator.
+
+- Of the older MOSFET models only levels 1 to 3 and VDMOS, and a VDMOS does not heat itself. Of 307 netlists from the
+  distributions of ngspice and Xyce that use SPICE's levels 1 to 3 or a VDMOS, 173 run to their end within a minute,
+  which says nothing about whether each result is right, and version 0.0.5 ran none. Of the 100 with nothing but level
+  1, 45 stop: for transmission lines, for cards and spellings that only Xyce has, and two for [the reason
+  above](#stops-although-there-is-an-answer). Of the 75 with nothing but level 2, 42 do, and six need longer than the
+  minute that each had. One of 692 transistors had not ended after nine minutes, where ngspice 47 took eight, and one is
+  an amplifier that oscillates at 40 MHz for 400 ms, which ngspice's steps of 100 us jump over. The other 27 stop: a
+  memory of a thousand transistors because no operating point is found, where ngspice finds one, a multiplier with a
+  node that nothing decides, where ngspice stops too, and the rest for cards and spellings that only Xyce has and for
+  files that ask for no analysis. Of the 60 with nothing but level 3, 13 stop, and none for the model: eight for cards
+  and spellings that only Xyce has, three for a port named twice or an `.ends` too many, one for a BSIM4 card without a
+  version, one for a code model of XSPICE. Of ngspice's 43 with nothing but VDMOS, 14 stop: five for self-heating, three
+  for JFETs, one because it changes a transistor that it does not have, where ngspice says so and goes on. Xyce calls
+  its power MOSFET level 18. That is another model, and refused.
+- No delay in a transfer function, as in `exp(-s*1n)`, no lists of coefficients in one, no `idtmod()` and no third
+  argument of `idt()`. `sin(idt(...))` serves for a phase that grows without end: after 1,000 periods of an oscillator
+  whose frequency is swept slowly it was right to 2e-9 rad at the default tolerance.
 - The cards, devices and source forms that the [two](#netlist-dialect) [tables](#devices) call refused or ignored.
+- VBIC transistors without a fifth node do not heat themselves, the avalanche current has no noise of its own, there are
+  no warnings about the safe operating area, and VBIC 1.3 is refused. No other model heats itself.
+- No sensitivities for the parameters of transistors and diodes, and none over frequency in a circuit that has any.
+  `.pz` stops at 1,500 unknowns, and earlier where rounding is in the way. The
+  [section](#transfer-functions-sensitivities-poles-and-zeros) on both says more.
 - No periodic steady state and no harmonic balance.
+- The 1/f noise of a source is made before the run, up to 2,097,152 samples (stop time divided by step), and as many
+  random steps. What needs more is refused. At that limit it took 200 MB and less than two seconds here. A program that
+  starts an analysis with a later stop time than any `.tran` card has is told so.
 - `@device[quantity]` exists for MOSFETs, diodes, bipolar transistors, behavioral sources and voltage sources only.
 - The matrix is factored on one core. Device models run on several.
 - Verilog co-simulation is driven from Rust, not from a netlist, the command line, C or Python. Its own limits are in
@@ -1031,10 +1689,10 @@ The header is [`crates/sumac-capi/include/sumac.h`](../crates/sumac-capi/include
 The libraries are `libsumac_capi.a` and the shared library beside it in `$T/release`. You create a circuit handle, load
 a netlist or build elements, run, and read the result. All calls return a status (`SUMAC_OK` is 0), and the handle's
 `_error` function gives the message. Units are SI, temperatures Celsius. `sumac_api_version()` tells which interface
-the library has, 0.4 here. It will change before 1.0.
+the library has, 0.5 here. It will change before 1.0.
 
 **Threads.** Different handles may be used from different threads at once; one handle by one thread at a time. A call on
-a handle that is in use (from another thread, a signal handler or a progress callback) gives `SUMAC_ERR_STATE`. The
+a handle that is in use (from another thread, a signal handler or a callback of its run) gives `SUMAC_ERR_STATE`. The
 arrays of a finished result may be read by any number of threads. The library may start worker threads of its own
 (`sumac_circuit_set_option(c, "threads", n)`), and reads netlists on a helper thread with a 32 MiB stack.
 
@@ -1055,13 +1713,40 @@ leaves out a `.control` block with a warning. `sumac_circuit_simulate` does the 
 tells the values without running anything. The status is that of the first step that failed; the outcome is there all
 the same, with what the others found.
 
+**A long transient in little memory.** Two functions do a single `.tran` with the steps and the rows of
+`sumac_circuit_run`, to the last bit. A circuit that asks for another analysis as well is refused.
+
+* `sumac_circuit_tran_stream` keeps no waveform. It hands the rows to a function of yours as they are found, in blocks
+  of a size that you choose: the time, the signals that you name, and for each row a mark that says [what it
+  is](#rows-of-a-transient-analysis). 64 KiB hold 451 rows of 18 columns. Every block but the last is full. If the run
+  fails, is cancelled or comes to a limit, your function has had every row until then, and the status says that it is
+  not all. A number other than 0 from your function ends the run.
+* `sumac_circuit_tran_bounded` gives an ordinary result with no more rows or bytes than you allow. A run that has more
+  ends there with an error. The result holds the rows until then, and its plot is marked as incomplete.
+
+No row is ever thinned out. A row takes 8 bytes for each column and 1 for its mark. The limits count that and nothing
+else: the circuit and the solver need their own room, some megabytes for a converter with a dozen transistors. To have
+the whole waveform in a file, `sumac_circuit_run` with a `raw_path` and no result needs no more memory either, and
+neither does `sumac run --raw` for a netlist without `.meas` and without a `.control` block.
+
+Take the marks seriously. A charge is the area under the lines between **all** rows, and the line from the last row of a
+block to the first of the next belongs to it. A peak or a level is read at the rows marked `SUMAC_ROW_POINT` alone.
+[`examples/stream.c`](../examples/stream.c) does both for each cycle of a pulsed load:
+
+```sh
+cc -std=c11 -Wall -Wextra -I crates/sumac-capi/include examples/stream.c "$T/release/libsumac_capi.a" \
+  -o "$W/stream" -lpthread -lm
+"$W/stream"
+```
+
 **Reading vectors.** A result holds plots, one per analysis and two for noise, in the order of the analysis cards in the
 netlist. Find a plot by its name, not by a fixed index: `Operating Point`, `DC transfer characteristic`, `AC Analysis`,
-`Noise Spectral Density Curves`, `Integrated Noise`, `Transient Analysis`. Two analyses of one kind give two plots of
-the same name; `sumac_result_plot_analysis` (in Python `Plot.analysis`) gives the position of the analysis card a plot
-is from. Signals are named as in ngspice: `v(out)`, `i(v1)`, `time`, `frequency`, `onoise_spectrum`, `inoise_spectrum`,
-`v(onoise_total)`, `v(inoise_total)`. A complex plot (AC) holds alternating real and imaginary parts, `2 * points`
-doubles. Pointers live as long as the result.
+`Noise Spectral Density Curves`, `Integrated Noise`, `Transient Analysis`, `Transfer Function`, `Sensitivity Analysis`,
+`Pole-Zero Analysis`. Two analyses of one kind give two plots of the same name; `sumac_result_plot_analysis` (in Python
+`Plot.analysis`) gives the position of the analysis card a plot is from. Signals are named as in ngspice: `v(out)`,
+`i(v1)`, `time`, `frequency`, `onoise_spectrum`, `inoise_spectrum`, `v(onoise_total)`, `v(inoise_total)`. A complex plot
+(AC, `.pz`, `.sens` with `ac`) holds alternating real and imaginary parts, `2 * points` doubles. Pointers live as long
+as the result.
 
 **Is it stable?** `sumac_sim_stability` says whether the circuit [can stay](#a-state-that-does-not-last) in the state
 that it is in, and `sumac_sim_growing` gives frequency, rate and signals of each deviation that grows. What a run has to
@@ -1071,8 +1756,10 @@ say about that is among its warnings. An application should show them: an oscill
 (`sumac_sim_interpolate`), shorten it, and only then `sumac_sim_commit`. Committed time never goes back.
 `sumac_sim_control` hands an independent source to the program and `sumac_sim_set_source` moves it along a ramp;
 sources marked `external` in the netlist are handed over from the start (`sumac_sim_external` lists them). This is how
-a digital model or a controller written in the host language is coupled in. The C interface does not expose the Verilog
-co-simulation of `cosim/`; [cosim.md](spec/cosim.md) describes that protocol (sections 4 and 9).
+a digital model or a controller written in the host language is coupled in. The first step at either end of a ramp is so
+short that the lines between the steps follow a fast load round the corner. That costs some 7 steps at each end at the
+default tolerance, and fewer where one ramp goes on into the next with nearly the same slope. The C interface does not
+expose the Verilog co-simulation of `cosim/`; [cosim.md](spec/cosim.md) describes that protocol (sections 4 and 9).
 
 A program that does all of this:
 
@@ -1399,6 +2086,12 @@ And if you replace the ngspice shared library in a program:
 moving, and compare then. In `tests/families` the settings that count as tight for ngspice are
 `reltol=1e-6 abstol=1e-13 vntol=1e-7 chgtol=1e-16 trtol=1`.
 
+**Libraries for PSpice.** ngspice reads `vswitch`, `iswitch`, `&`, `|`, `~`, `temp`, `vt`, `gmin` and `t_abs` after
+`set ngbehavior=psa` in its start file only. Sumac always does. `vswitch` gives the same numbers as there. `iswitch`
+does not: between its limits ngspice 47 takes a straight line in the logarithm of the resistance, with a corner at each
+end, and Sumac the curve of PSpice's reference, as Xyce 7.10 does. With `ron=10 roff=1meg` before a resistor of 1 kohm
+the voltages were up to a factor of 2.9 apart.
+
 **Mode.** The SkyWater kit is written for ngspice in `hsa` mode: the start file that it ships says `set ngbehavior=hsa`.
 Sumac reads every deck that way. In its default mode ngspice 47 can take another card of a binned model for a
 transistor whose length or width lies on the edge between two bins. We compared 224 diode-connected SkyWater transistors
@@ -1479,6 +2172,142 @@ is that of `pfet_20v0` in this kit, a transistor without current is far too loud
 it is off or a long closed switch or a capacitor. The reasons are in [ngspice-numerics.md](spec/ngspice-numerics.md),
 section 10.6.
 
+**VDMOS.** On 23 cards of our own at -40, 27 and 125 C, up to 400 V and into breakdown, the currents and capacitances are
+those of ngspice 47 within a millionth ([the table](../tests/kit/classic.md)). What differs:
+
+| What | ngspice 47 | Sumac |
+|---|---|---|
+| the channel conducts from source to drain, with `lambda` | `1 + lambda vds` with a negative `vds`: 5 % less current than the other way, with `lambda=0.05` at 0.5 V | the size of `vds` counts, and both ways carry the same |
+| far above the threshold | overflows at 709 times `ksubthres` | does not |
+| charge of the gate | adds up steps with the mean of two capacitances | the charge of the two capacitances |
+| `.ac` with quasi-saturation | leaves out that the resistance of the drain depends on the voltage: up to 3 % off | has it |
+| `.ac` below the threshold with `theta` | the transconductance counts `theta` where the current does not: up to 1 % off | the slope of the current |
+| `m=3` | `ibv` once, `gmin` once, flicker noise by the current of all three | as for three transistors |
+| noise | that of the transconductance alone: a closed switch is silent. None of `rg`, `rb` and the diode, and `dtemp` does not count | all of them, at the temperature of the device |
+| self-heating (`thermal`), soft recovery (`vp`) | there | refused by name |
+| `cgdmax` below `cgdmin`, `bv=0`, `eg` below 0.1 eV | taken, or replaced with a warning | an error |
+
+Of ngspice's own 18 examples for the VDMOS, 14 run to their end here. Their DC curves are within 0.05 % of ngspice's, but
+for one that has `lambda` in reverse (0.5 %), and the node voltages of the four without a loop that switch are within 0.5 %
+of their swing. `dcdc.sp`, a regulated converter, stopped after 10 of its 30 ms in ngspice 47, and ran through here. Up to
+there the means of its output are within 0.02 % of each other.
+
+**MOSFET level 1.** On 30 cards at -40, 27 and 125 C the currents and capacitances are those of ngspice 47 within a
+millionth ([the table](../tests/kit/classic.md)). What differs:
+
+| What | ngspice 47 | Sumac |
+|---|---|---|
+| a junction with more than 3 kT/q in reverse | carries all of its saturation current from there on, a jump of 5 %: 5e-16 A with the default `is` | the exponential law everywhere |
+| `rd=0` or `rs=0` together with `rsh` | leaves the drain or the source unconnected: 0 A | no resistance there: 834 uA with `rd=0 rsh=10`, `kp=100u`, `vto=0.7`, W/L = 10 and 2 V on gate and drain |
+| `rsh` with `nrd=0` | divides by zero, and the operating point fails | no resistance at that end |
+| `l - 2 ld` of 0 or less | a warning, then a transistor of negative length | an error |
+| charge of the gate | adds up steps with the mean of two capacitances: 19 % off its own converged value in [the switch above](#the-gate-of-level-1-moves-charge-that-no-transistor-moves), at the default tolerance | follows the way between two points |
+| `.ac` with the body in forward bias | the transconductance of the body is not the slope of its own current: 4 to 28 % off at 0.3 V | the slope |
+| `gmin` of a transistor with `m=3` | once | three times, as for three transistors |
+| noise of a closed switch on 1 pF, where `sqrt(kT/C)` is 64.4 uV | 5e-5 uV, because the channel's noise is `(8/3)kT gm`; 64.1 uV with `nlev=3` | 64.1 uV with every `nlev` |
+| noise of the junctions | none | shot noise |
+| a parameter that it does not know | a warning | an error that names it |
+| `rg`, `rb`, `rds`, `n`, `tt`, `jssw`, `pbsw` | passed over with a warning: ideal gate, `n=1`, no stored charge | count, as in PSpice, and a note says so |
+| `lmin`, `lmax`, `wmin`, `wmax`, here and at levels 2 and 3 | ignored with a warning. Numbered cards are not found, and the run stops | choose among numbered cards, and warn where a size is outside |
+
+**MOSFET level 2.** On 42 cards at -40, 27 and 125 C the currents and capacitances are those of ngspice 47 within a millionth
+([the table](../tests/kit/classic.md)). What stands above about `rd=0` with `rsh`, `gmin`, the length, the charge of the
+gate, noise and unknown names holds here, too. What else differs:
+
+| What | ngspice 47 | Sumac |
+|---|---|---|
+| `vmax` without `nfs`, below the threshold | conducts: 16 uA at 0.4 V with a threshold of 0.8 V, `kp=50u`, `vmax=1e5` and W/L = 10 | nothing |
+| the saturation voltage with `vmax` in channels of 5 um and more | that of slow carriers, up to 2 % too large, where its formula for the root of an equation misses it: 5e-4 of the current | the root |
+| the same with the body more than 0.2 V in forward bias | off in shorter channels too, and near 0.7 V up to 3 times the current, with a jump | the root |
+| `lambda` without `nsub`, where less than 0.25 um of the channel is left | the current falls to nothing with a jump | no jump |
+| `.ac`, `.tf` and `.pz` with `vmax` | the conductance of the output is not the slope of its own current. An amplifier of eight such transistors has a gain of 12,622 in the `.dc` of both programs, and of 6,988 in ngspice's `.ac` at 1 Hz | the slope: 12,277 at 1 Hz, where the capacitor begins to count |
+| `lambda`, `gamma`, `vmax`, `uexp`, `xj`, `nfs` or `delta` below 0; `ucrit` or `neff` of 0 | taken | an error |
+
+**MOSFET level 3.** On 42 cards at -40, 27 and 125 C the currents and capacitances are those of ngspice 47 within a millionth
+([the table](../tests/kit/classic.md)). What stands about level 1 with `rd=0` and `rsh`, `gmin`, the length, the charge of the gate, the body
+in forward bias, noise and unknown names holds here, too. What else differs:
+
+| What | ngspice 47 | Sumac |
+|---|---|---|
+| a junction in reverse | `1 + (3 vt / (e v))^3` in place of 1, 4e-4 of the leakage at 0.5 V and 125 C | the exponential law |
+| `.ac`, `.tf` and `.pz` in saturation, where the channel gets shorter or `vmax` is given | the conductance of the output is not the slope of its own current: up to 10 % off, and 30 % where the layers of drain and source meet | the slope |
+| `m=3` with `vmax`, some nanoamperes above the threshold | 0.13 % less current than three transistors | as three transistors |
+| `badmos3` | the older form | a warning, and the newer form |
+| `vmax`, `xj`, `nfs`, `delta`, `theta` or `kappa` below 0 | taken | an error |
+
+**VBIC.** At the node voltages that ngspice 47 finds, the terminal currents agree within 1e-9 of the largest one, from
+-40 to 125 C. Three habits of ngspice 47 are kept, and other simulators have others:
+
+- A card with `rth` whose transistor has no fifth node does not heat it: 4.86 mA at 0.85 V and 3 V, where the same one
+  with the node is 5.1 K warmer and carries 5.69 mA.
+- What `rci`, `rbi`, `rbp` and `hrcf` are on a card that leaves them out is [not what the model's definition says](#vbic).
+  A transistor with `area=10` carries 360 mA at 0.95 V and 0.3 V without them on its card, and 364 mA with all four at 0.
+- A `cth` under 1e-12 J/K counts as 1e-12 J/K, and a fifth node that nothing heats has 1 W/K to ground: a source of 15 K
+  on it gives 15 W.
+
+Four things in ngspice 47 are to be known before whole circuits are compared:
+
+- With `qco` above 0 its transient analysis is wrong while the collector is flooded: a term is missing where the charge
+  under `qco` is stamped, so the result moves with the step. A transistor that was switched off out of saturation in
+  10 ps had 0.899 V at its collector 40 ps later there and 0.692 V here, and with a longest step of 0.1 ps instead of
+  0.02 ps ngspice stopped. Without `qco` both agree within 4e-4 of the swing.
+- A pnp with `td` above 0 has wrong currents, or no operating point: 3.01 mA where the npn with the same card has
+  0.0567 mA. Here the pnp is the mirror of the npn.
+- `dtemp` on the line next to `temp` is added again by every further analysis of one circuit: `temp=60 dtemp=10` gives
+  0.648 mA in the first `op`, as at 70 C, and 1.056 mA in the second, as at 80 C. Here both are at 70 C.
+- With `td`, its `@q1[gm]` and `@q1[go]` leave out the delayed part of the current. Here they are the slopes of `ic` at
+  rest.
+
+The noise of a VBIC transistor is the same in both, within 1e-6 of the density from 1 Hz to 1 GHz, in the forward
+region with an `area` of 1 and a card with `wbe=1` and without `re`, `rs` and the parasitic transistor (`isp`, `ibeip`).
+Everywhere else ngspice 47 leaves something out or has it in the wrong place. The numbers are for the noise power of a
+stage with one transistor at 27 C:
+
+- The noise of `rbp` lies between the two ends of `re` there instead of `bp` and `cx`. **With `re` above 0 and no `rbp` on
+  the card, whose default is 0.1 ohm, that is far too much**: a stage with `re=2` at 0.8 V has 24 % more noise. Without
+  `re` the noise of `rbp` is not there at all.
+- The noise of `rs` and of the current through the base of the parasitic transistor (`iccp`) is computed and left out of
+  the density, though not out of the totals. For a saturated transistor with `isp=2e-16` that was 30 %.
+- The base current that `wbe` below 1 puts outside `rbi` (`ibex`) has neither shot nor flicker noise. With `wbe=0.5` 19 %
+  is missing, and 49 % at 10 Hz with `kfn=2e-12`.
+- The current through the base makes the noise of its net amount, and the junctions of the collector (`ibc`) and of the
+  substrate (`ibcp`) make none. In the forward region that is the same. A saturated stage lacks 51 %.
+- Flicker noise grows with `m` and not as it should with `area`: with `afn=1.2` a transistor with `area=4` has 32 % more
+  at 10 Hz than four side by side, which is the factor `4^(afn-1)`.
+- `dtemp` on the card does not reach the noise of the resistances: with `dtemp=100` 6 % is missing. On the line of the
+  transistor it does.
+
+**Self-heating** agrees within 1e-7 at `tnom`, from 0.6 to 1.0 V with 300 and 1,000 K/W, up to a rise of 113 K. In these
+six cases ngspice 47 is to be read with care:
+
+- It applies the laws of the temperature twice, from `tnom` to the circuit and from there to the transistor. Only the
+  plain powers and exponentials come out right. With `tnf`, `tavc`, `tvbbe1` or `tnbbe` its warm transistor is another one
+  than its own with `dtemp` at the same temperature: 0.08 % less current at 125 C and a rise of 7.9 K. Here they are
+  the same.
+- In `.ac`, and so in `.noise`, the heat has the wrong sign. At 1 Hz the rise of one transistor falls by 0.749 K for each
+  volt more at the collector, while its own `.dc` has it grow by 0.850 K. Here both say 0.850 K.
+- With `tr` above 0 its transient analysis moves with the step when a transistor leaves saturation, and gets worse with
+  shorter steps. In a stage that is 1.2 K warmer than the circuit the collector was at 319.8 mV, 0.57 ns after the input
+  began to fall, with a longest step of 10 ps, at 308.7 mV with 0.5 ps and at 305.7 mV with 0.1 ps. Here it is at 319.7
+  to 319.9 mV at a `reltol` from 1e-3 to 1e-6, and without self-heating both have 321 mV.
+- A pnp gets a wrong rise, 0.816 K instead of 0.0138 K, or no operating point. Here it is the mirror of the npn, and the
+  rise of both is positive.
+- With `rs` and a current in the substrate a part of the heat is lost, `rs` times the square of that current: 18.2 uW
+  with 40 ohms and 0.67 mA, 2.5e-4 of the rise.
+- A transistor that does not heat itself may take the rise of one that does, whichever ngspice computed before it: with
+  `selft=0` and a fifth node 3.02 mA instead of 2.64 mA, and with neither a fifth node nor `rth` on its card 4.37 mA
+  instead of 1.60 mA beside one that is 30 K warmer. Alone, or in another order on the netlist, it is right.
+
+The temperature of the noise is that of the device here, and that of the circuit in ngspice: a stage whose noise comes
+from a base resistance of 2 kohm in a transistor 100 K warmer has 74 nV/sqrt(Hz) here and 64 there. Outside of -100 to
+500 C ngspice goes on, to 127 mA at 627 C for a transistor whose sweep ends here at 427 C, the last step inside the range,
+with a message.
+
+An unknown name on a VBIC card is an error here; ngspice warns and goes on. The `gmin` of a transistor scales with its
+size here and does not there: off at 3 V and with the default of 1e-12 S, a transistor with `area=10` passes 90 pA here
+and 9 pA there. One more `gmin` inside the collector is left out here, which for a saturated transistor and a `gmin` of
+1e-6 S is 5e-5 of its current.
+
 **All other differences** that are meant are in [ngspice-numerics.md](spec/ngspice-numerics.md), section 10.6.
 
 **Saved device values** have the names and, in `.op` and `.dc`, for MOSFETs also the values of ngspice. They differ on
@@ -1489,7 +2318,7 @@ purpose here:
   S in Sumac and 4.9e-2 S in ngspice, at the same 0.32 V.
 * Capacitances of a MOSFET with respect to body and source are the derivatives of the charges. Those of ngspice are not
   quite (0.08 to 0.9 % off its own charges in the cases checked).
-* `is` of a bipolar transistor is the current that flows into the substrate terminal. ngspice gives another sign and
+* `is` of a Gummel-Poon transistor is the current that flows into the substrate terminal. ngspice gives another sign and
   amount: -3.0001e-12 A in Sumac, +2.0001e-12 A in ngspice, where a source in series carries 3.0001e-12 A.
 * In `.ac` they are the values at the operating point, at every frequency.
 * `id` of a diode and `ic`, `ib`, `ie`, `is` of a bipolar transistor are refused in a deck with `.tran`, because the
@@ -1505,13 +2334,17 @@ tools/check --quick
 
 builds everything, runs the tests of the workspace and prints one digest over the results of some small circuits.
 Without `--quick` it goes on: the tests of the Python package and of the judges and tools themselves, the co-simulation
-adapters, circuits with known answers, forty power converters, rectifiers and charge pumps (`tests/power`: against
-ngspice with short steps, textbooks and the law of flux), random circuits that
+adapters, circuits with known answers, what libraries of other simulators use, waveforms from files, the statistics of
+the noise sources, transfer functions, sensitivities, poles and zeros (`tests/cards`: against formulas and stored
+results of ngspice and Xyce), 50 power converters, rectifiers and charge pumps (`tests/power`: against ngspice with
+short steps, textbooks and the law of flux), the VBIC transistor against ngspice and eleven circuits of it against
+stored results of ngspice (`tests/vbic`), random circuits that
 [leave something open](#what-direct-current-leaves-open) (`tests/open`: against exact fractions, against what their
 sources feed, and against slow rises), a transient benchmark against stored converged references, and two target
-circuits. `--kit` adds every device of the SkyWater 130 kit and of GF180MCU against ngspice, and those of GF180MCU
-against the results that its foundry has published. `--jobs N` limits build jobs and test threads. When a part fails, the
-names of what failed in it are printed, and the exit status is 1.
+circuits. `--kit` adds every device of the SkyWater 130 kit and of GF180MCU against ngspice, SPICE's MOSFET levels 1 to 3
+and the VDMOS and six VBIC transistors on cards of our own and the bipolar transistors of IHP's SG13G2 kit too, and those
+of GF180MCU against the results that its foundry has published. `--jobs N` limits build jobs and test threads. When a part
+fails, the names of what failed in it are printed, and the exit status is 1.
 
 **Read the table, not only the exit status.** What cannot run here fails nothing, and has not passed either. The table
 counts the tests that did not run apart from those that ran and passed, with a line for each thing that was missing. A
@@ -1523,7 +2356,7 @@ proves, and how to hold another engine against the thousand seeds whose outcome 
 
 **One line says whether two machines compute the same.** The same commit gives the same results on every supported
 platform, bit for bit ("Determinism" in [architecture.md](architecture.md)), and the part `same bits` prints a digest
-over all of them: 32 small circuits in `tests/bits/decks` cover every source, element, model, integration method and
+over all of them: 47 small circuits in `tests/bits/decks` cover every source, element, model, integration method and
 analysis, every function of expressions and of results, measurements, tables and a block of commands. Each runs in the
 command with one thread and in the shared library with four. A second digest covers four circuits that need the SkyWater
 kit, so that a machine without it can compare the first. If the line of another machine differs, its log
@@ -1550,16 +2383,19 @@ What it uses beyond Rust and Python 3, and what it skips without them:
 | a Python in which [a model can run](#which-python-a-model-runs-in) | 9 of them |
 | the SkyWater 130 kit | the benchmark, the target circuits, its devices |
 | the GF180MCU kit | its devices, the foundry's results, and inside the workspace tests one comparison, the three examples and what this manual says of them |
-| ngspice 47 | the devices of both kits, and some comparisons inside the workspace tests |
+| three files of the SG13G2 kit | its bipolar transistors |
+| ngspice 47 | the VBIC transistor and its cards against it, SPICE's MOSFET levels 1 to 3 and the VDMOS, the devices of the kits, and some comparisons inside the workspace tests |
 
 It looks for the kits and for ngspice in the folder that `SUMAC_REFEREE_ROOT` names, by default the one that holds the
 clone: SkyWater 130 at `deps/open_pdks-sky130A/sky130A/`, GF180MCU at `deps/gf180mcu/fd_pr/` as a clone of the foundry's
-repository or at `deps/gf180mcu/gf180mcuD/` as an installed kit, ngspice at `install/ngspice/bin/ngspice`. Links will
+repository or at `deps/gf180mcu/gf180mcuD/` as an installed kit, the files `cornerHBT.lib`, `sg13g2_hbt_mod.lib` and
+`sg13g2_hbt_stat.lib` of SG13G2 in `deps/ihp-sg13g2-models/`, ngspice at `install/ngspice/bin/ngspice`. Links will
 do. For the tests and for `--kit`, `SUMAC_SKY130` (the file `sky130.lib.spice`), `SUMAC_GF180` (the clone, the
-installed kit, or the folder with the model files in it) and `SUMAC_NGSPICE` (the program) override these places. Only
+installed kit, or the folder with the model files in it), `SUMAC_IHP_HBT` (the folder with the three files, or a clone of
+the kit) and `SUMAC_NGSPICE` (the program) override these places. Only
 the foundry's repository has its results.
-`tools/first-run --ngspice` makes such a folder with all of this but GF180MCU. Clone that into it, or name it with
-`SUMAC_GF180`, and this is the whole check:
+`tools/first-run --ngspice` makes such a folder with all of this but GF180MCU and SG13G2. Clone them into it, or name
+them with `SUMAC_GF180` and `SUMAC_IHP_HBT`, and this is the whole check:
 
 ```text
 SUMAC_REFEREE_ROOT="$PWD/target/first-run/root" tools/check --kit
@@ -1569,39 +2405,65 @@ On an Apple M3 Max, with everything installed but the spreadsheets of GF180MCU's
 
 ```text
 summary
-  release build         pass       46 s
-  workspace tests       pass      703 s  1277 ran and passed, 6 ignored
-  same bits             pass        2 s  digest 65c844633d005bad of 33 decks; kit digest 9f003b37b65f90b0 of 4 decks
-  Python tests          pass        4 s  45 ran and passed
-  fuzzer's own tests    pass       67 s  78 ran and passed
-  fuzzer's fixed seeds  pass       30 s  240 ran and passed
-  judge's own tests     pass       11 s  117 ran and passed
+  release build         pass        2 s
+  workspace tests       pass     1170 s  1590 ran and passed, 6 ignored
+  same bits             pass        3 s  digest 234eff441491eafe of 47 decks; kit digest 9cada73f240396ce of 4 decks
+  Python tests          pass        4 s  47 ran and passed
+  fuzzer's own tests    pass       85 s  78 ran and passed
+  fuzzer's fixed seeds  pass       42 s  240 ran and passed
+  judge's own tests     pass       19 s  117 ran and passed
   corpus tools' tests   pass        0 s  38 ran and passed
-  tools' own tests      pass       51 s  122 ran and passed
+  tools' own tests      pass       79 s  126 ran and passed, 1 did not run
+                                         - this Python has no filter for archives
   targets' own tests    pass        0 s  51 ran and passed
-  digests' own tests    pass        0 s  30 ran and passed
-  kit tools' tests      pass        2 s  34 ran and passed
-  foundry tool's tests  pass        0 s  10 ran and passed
-  power judge's tests   pass        0 s  6 ran and passed
-  adapter tests         pass       58 s  30 ran and passed
-  known answers         pass        0 s  3 of 3 checks pass
-  open circuits         pass       11 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
-  power circuits        pass        8 s  40 runs: 38 right, 1 WRONG, 1 stop; 0 worse than expected
-  benchmark check       pass      119 s  32 of 32 checks pass
-  target circuits       pass      214 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  SKY130 devices        pass       33 s  1249 of 1256 checks pass, 7 without a reference
-  GF180 devices         pass       45 s  840 of 840 checks pass
-  GF180 foundry         pass        6 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
-OK: 0 failed, 0 skipped, 23 parts
+  digests' own tests    pass        0 s  32 ran and passed
+  kit tools' tests      pass        3 s  43 ran and passed
+  foundry tool's tests  pass        1 s  10 ran and passed
+  power judge's tests   pass        0 s  8 ran and passed
+  adapter tests         pass       98 s  30 ran and passed
+  known answers         pass        2 s  11 of 11 checks pass
+  analyses and sources  pass       16 s  65 of 65 checks pass
+  open circuits         pass       13 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
+  power circuits        pass        9 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
+  VBIC model            pass       28 s  317 of 317 comparisons with ngspice pass
+  VBIC circuits         pass        1 s  11 circuits: 43 of 43 comparisons pass
+  benchmark check       pass      116 s  32 of 32 checks pass
+  target circuits       pass      212 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  SKY130 devices        pass       59 s  1249 of 1256 checks pass, 7 without a reference
+  GF180 devices         pass       63 s  840 of 840 checks pass
+  classic devices       pass       35 s  407 of 407 checks pass
+  VBIC cards            pass        1 s  33 of 33 checks pass
+  IHP bipolars          pass        2 s  33 of 33 checks pass
+  GF180 foundry         pass       11 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
+OK: 0 failed, 0 skipped, 29 parts; 1 tests did not run, see the table
 ```
 
-The machine was busy with other work, so take the times for their proportions. A first build takes minutes longer. The
-parts for the devices of the two kits found the results of ngspice from an earlier run in `$T/check`. The first time
-they wait for ngspice, which took about 20 minutes here for the SkyWater kit alone. Seven of its checks have no
-reference, because ngspice cannot read one device of the kit.
+The machine was busy with other work, so take the times for their proportions. The program had been built before, but
+not its tests, and most of their time is the compiler's. The parts for the devices of the kits found the results of
+ngspice in `$T/check`, from a run before this one. In a first run they wait for ngspice, which took 23 minutes for the
+SkyWater kit. Seven checks of that kit have no reference, because ngspice cannot read one device of it. The test that
+did not run wants a newer Python than the one that comes with macOS.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
+
+**ngspice does not give the same digits on every platform**, and Sumac does. For the six VBIC cards at -40 C, 35 of 36
+plots of ngspice 47 differ between its builds for arm64 and x86-64. Mostly it is the last digits of a current, but not
+where a current is the small difference of large ones: behind 0.1 ohm at 5 V, 6.1 nA were off by 1.2e-13 A, 20 parts in a
+million. So the comparisons of devices with ngspice allow what the last digit of the highest voltage makes in the
+largest conductance inside the device. That is less than 1e-12 A for these cards, so a part in 100,000 of a milliampere
+still fails. The limits stand at the head of each table in `tests/kit`.
+
+**The VBIC transistor** runs in ngspice 47 and here on the same netlists: sweeps, small signals, noise and a fast edge, at
+-40, 27 and 125 C. `tests/vbic/vbic.py` prints a line for each, and says where ngspice finds no answer. Self-heating is
+compared at `tnom`. Thermal runaway needs no ngspice: 108 sweeps, npn and pnp, with 300 to 100,000 K/W, have to find a
+solution at every point up to the first at which none exists, and to stop there with the reason. Where one exists is
+counted along a temperature that a source gives.
+
+`tests/vbic/circuits.py` needs no ngspice: its results for the eleven circuits are stored, and
+`tests/vbic/make_references.py` computes them anew. For two circuits ngspice finds no operating point. There a pnp has
+to be the mirror of an npn, and a differential amplifier has to agree with itself when its inputs change places. Every
+circuit gives the same bits with 1, 4 and 16 threads.
 
 **The target circuits** are a SAR converter and a phase-locked loop on SkyWater transistors, and every line that
 `tests/targets/targets.py` prints is one of two kinds. A *known answer* has a bound that follows from the circuit and
@@ -1685,9 +2547,10 @@ x86-64-v3 (FMA and AVX2), which processors have had since 2013 to 2015. One that
 * **From another workspace** Cargo does not read that file. If you build these crates there, put the same lines into a
   `.cargo/config.toml` of your own, or set `RUSTFLAGS="-C target-cpu=x86-64-v3 -C target-feature=-bmi2"`. Without FMA
   `sumac-num` does not compile, and says so. A `RUSTFLAGS` that is set replaces the flags of the file, here too.
-* **On a processor that lacks what the build needs** the command stops with a message and exit code 1, and `sumac_circuit_create` gives
-  `SUMAC_ERR_UNSUPPORTED` and a null pointer, for which `sumac_circuit_error` has the reason. Rust programs that use
-  the crates directly should do what `crates/sumac-cli/src/main.rs` does with `processor::check_or_exit`.
+* **On a processor that lacks what the build needs** the command stops with a message and exit code 1, and
+  `sumac_circuit_create` gives `SUMAC_ERR_UNSUPPORTED` and a null pointer, for which `sumac_circuit_error` has the
+  reason. Rust programs that use the crates directly should do what `crates/sumac-cli/src/main.rs` does with
+  `processor::check_or_exit`.
 * **Under Rosetta**, with which Docker on a Mac with Apple silicon runs x86-64, both refuse in the same way: use an
   image for arm64 there. Rosetta 2 (macOS 26.0) loses a number where two maxima follow each other in the form to which
   compilers bring `f64::max`. Before `sumac-num` tested for that, a regulator on its threshold came out with 447 rows
@@ -1709,9 +2572,13 @@ cargo build --release
 
 `--cfg sumac_software_fma` puts a function of our own (`crates/sumac-num/src/software_fma.rs`) in the place of the
 instruction. It rounds once, as the instruction does, so the results have the same bits as everywhere else, and the
-digests of `tools/check` can be compared. It costs time: where there is a choice, use the usual build. Nothing takes this
-one by accident, because without the flag `sumac-num` still does not compile for a processor without FMA. Without AVX
-the command stops with a message, as above.
+digests of `tools/check` can be compared. It costs time: on an Apple M3 Max, which can run both, the nine transient
+benchmarks took 3.5 to 6.2 times as long with it, 5.1 times in the geometric mean. Where there is a choice, use the usual
+build. Nothing takes this one by accident, because without the flag `sumac-num` still does not compile for a processor
+without FMA. Without AVX the command stops with a message, as above.
+
+The flag alone, `RUSTFLAGS="--cfg sumac_software_fma"`, does the same on arm64. That is of use only to test the function
+with all circuits there are, on a processor whose own instruction can say what is right.
 
 ## Linux
 
@@ -1765,10 +2632,10 @@ On an arm64 machine that command gives only the compilers to what Docker uses th
 because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so
 `tools/check` allows more time when it tests through an emulator.
 
-**On a real x86-64 processor** the whole check passes with `--kit`, all 23 parts of it: on a PC with an Intel Core
-i7-13700KF, with Ubuntu 22.04, GCC 11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests are those of the Mac,
-and none of the 1,256 comparisons of the kit's devices is bad. The families are no part of that check. Their
-verdicts there are the ones in the list.
+**On a real x86-64 processor** the whole check of version 0.0.5 passed with `--kit`, all 23 parts that it had: on a PC
+with an Intel Core i7-13700KF, with Ubuntu 22.04, GCC 11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests
+were those of the Mac, and none of the 1,256 comparisons of the kit's devices was bad. The families are no part of that
+check. Their verdicts there are the ones in the list.
 (Seven of the comparisons have no reference, there as everywhere, because ngspice cannot read one device of the kit.)
 
 **Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit, has passed on
@@ -1896,9 +2763,9 @@ The fourth is "to obey all U.S. Government restrictions governing redistribution
 **Other notices that go with a built kernel**, in our reading: the license of ngspice, parts of which the kernel
 restates or follows, asks that "Redistributions in binary form must reproduce the above copyright notice, this list of
 conditions and the following disclaimer in the documentation and/or other materials provided with the distribution"
-(`crates/sumac-bsim4/NOTICE`, `crates/sumac-models/NOTICE`, `crates/sumac-circuit/NOTICE`), and the logarithm keeps
-the notice of Sun Microsystems (`crates/sumac-num/NOTICE`). The files `LICENSE-SKY130` concern test data only, which no
-build of the kernel contains.
+(`crates/sumac-models/LICENSE-VBIC`, `crates/sumac-bsim4/NOTICE`, `crates/sumac-models/NOTICE`,
+`crates/sumac-circuit/NOTICE`), and the logarithm keeps the notice of Sun Microsystems (`crates/sumac-num/NOTICE`). The
+files `LICENSE-SKY130` concern test data only, which no build of the kernel contains.
 
 In short, and in our reading, an application that contains the kernel shows, where its users find such things: that it
 contains Sumac under the MPL and where the source of Sumac as it was built is to be had; the acknowledgment of the UC

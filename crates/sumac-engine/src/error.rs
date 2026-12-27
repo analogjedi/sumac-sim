@@ -37,10 +37,35 @@ pub enum Error {
     /// Infinity or not-a-number in the equation of this unknown, and the device
     /// that returned it, if it was one.
     NotFinite { unknown: String, device: Option<String> },
+    /// What comes first is why the analysis failed, and this device could not follow because it
+    /// is held at the end of the range of its model: the end of a sentence says how.
+    Held { error: Box<Error>, device: String, how: String },
     /// Someone asked for it: see [`Cancel`](crate::Cancel).
     Cancelled,
     /// The request itself makes no sense.
     Request(String),
+}
+
+impl Error {
+    /// The error itself, without what is known about a device that is held.
+    pub fn cause(&self) -> &Error {
+        match self {
+            Error::Held { error, .. } => error.cause(),
+            other => other,
+        }
+    }
+
+    /// Whether the circuit, and nothing else, has no solution that could be found.
+    pub(crate) fn no_solution(&self) -> bool {
+        matches!(
+            self,
+            Error::NoConvergence { .. }
+                | Error::NoStart { .. }
+                | Error::StepTooSmall { .. }
+                | Error::Restless { .. }
+                | Error::NoRest { .. }
+        )
+    }
 }
 
 impl fmt::Display for Error {
@@ -78,6 +103,7 @@ impl fmt::Display for Error {
             ),
             Error::NotFinite { unknown, device: Some(d) } => write!(f, "{d} returned an invalid number at {unknown}"),
             Error::NotFinite { unknown, device: None } => write!(f, "a number at {unknown} is too large or undefined"),
+            Error::Held { error, device, how } => write!(f, "{error}. {device} {how}"),
             Error::Cancelled => f.write_str("cancelled"),
             Error::Request(m) => f.write_str(m),
         }

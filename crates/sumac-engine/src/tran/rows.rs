@@ -42,7 +42,7 @@ use crate::Core;
 use sumac_device::Unknown;
 
 // No result hangs on the exact value of what follows. The settings of tests/families come out the
-// same with SOON 1e-2, ROOM 1, LAYER_ENDS 0.12, ALIKE 0.1, BEHIND_IT 4, JUMPED 0.25, UNEVEN 10 and
+// same with SOON 1e-2, ROOM 1, LAYER_ENDS 0.12, BEHIND_IT 4, JUMPED 0.25, UNEVEN 10 and
 // SMOOTHLY 10 at once, and with SOON 1e-4, ROOM 4000, LAYER_ENDS 0.02, JUMPED 0.8, UNEVEN 5 and
 // SMOOTHLY 1.5. Where one has a limit nearby, its own comment says so.
 
@@ -59,9 +59,12 @@ const LAYER_ENDS: f64 = 0.05;
 /// See [`Stepper::is_sampled`]. It is 0.13 for an `exp(-t)` that has settled in a step of 2, 0.25
 /// in one of 3 and 0.46 in one of 5.
 const SAMPLED: f64 = 0.25;
-/// Currents that turn at places closer together than this part of the way there share a row. With
-/// 0.002 one of `capjump` in tests/families is 0.4 % of its peak off at such a row.
-const ALIKE: f64 = 0.02;
+/// The places where currents turn are no more than so many times `reltol` of the way to the nearer
+/// end of the step apart: see [`on_grid`]. So currents that turn at about the same time share a row without
+/// knowing of each other, and the value on it is off by no more than that part of the change. With
+/// 0.03 at any `reltol` one of `capjump` in tests/families is 0.35 % of its peak off at such a row at 1e-4.
+/// With every place by itself 300 branches that settle at nearly the same time have six times the rows.
+const TOGETHER: f64 = 4.0;
 /// The lines hold what has flowed in about so many steps. That gives a buck converter 16 % more
 /// rows than it has without; with every step by itself it had 112 % more, and the charge was no
 /// better.
@@ -88,8 +91,9 @@ const SMOOTHLY: f64 = 3.0;
 /// right, and below 1e-6 in circuits with couplings below 1.
 const DROWNED: f64 = 1e3;
 
-/// What a row is.
+/// What a row is. The C interface hands out the byte.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Mark {
     /// The end of a step, or the start of the run: the equations were solved here.
     Point,
@@ -161,18 +165,36 @@ struct Mean {
     smooth: f64,
 }
 
-/// A step from a row that has been handed out to the one that waits.
-struct Open {
-    from: Row,
-    mean: Vec<Mean>,
+/// What is there just after a corner.
+struct After {
+    time: f64,
+    x: Vec<f64>,
+    /// Whether an unknown is another one there than at the corner. One that is not goes on from
+    /// the corner, and the second row is only a place on its way, asked for by others.
+    jumps: Vec<bool>,
 }
 
-/// What is there at both ends of a step.
-struct Ends {
+/// Where the lines over a step begin: at the row of a point, or at the second row of a corner.
+struct Start {
     row: Row,
-    /// The second row of a corner where the step begins.
-    second: Option<Row>,
-    end: Row,
+    second: Option<After>,
+}
+
+impl Start {
+    /// The time and the value from which the line of an unknown starts.
+    fn of(&self, u: usize) -> (f64, f64) {
+        match &self.second {
+            Some(after) if after.jumps[u] => (after.time, after.x[u]),
+            _ => (self.row.time, self.row.x[u]),
+        }
+    }
+}
+
+/// A step from a row that has been handed out to the one that waits. If it begins with a second
+/// row of a corner that one has not been handed out.
+struct Open {
+    start: Start,
+    mean: Vec<Mean>,
 }
 
 /// The current of a source goes straight to a `value` at this `place` on the way from one row to
@@ -185,23 +207,26 @@ struct Turn {
 
 impl Turn {
     /// The turn of a current that goes from `first` to `last` and has this `mean`: where it has
-    /// become the last value, or where it ceases to be the first one.
-    fn between(first: f64, last: f64, mean: f64) -> Turn {
+    /// become the last value, or where it ceases to be the first one. The place is the next one
+    /// [`on_grid`] on the side where the value stays between the two.
+    fn between(first: f64, last: f64, mean: f64, reltol: f64) -> Turn {
         // 0 if the last value holds all the way, 1 if the first one does.
         let share = (mean - last) / (first - last);
         let place = if !(-0.25..=1.25).contains(&share) {
             0.5
         } else if share < 0.5 {
-            greater(2.0 * share, 0.0)
+            on_grid(greater(2.0 * share, 0.0), false, reltol)
         } else if share <= 1.0 {
-            2.0 * share - 1.0
+            on_grid(2.0 * share - 1.0, true, reltol)
         } else {
             // More than the first value all the way is an error of the mean. What it says too much
             // would stand right before the end, where the current of a diode that is about to
             // open would have the wrong sign.
             return Turn { place: 1.0, value: first };
         };
-        Turn { place, value: 2.0 * mean - last - place * (first - last) }
+        let value = 2.0 * mean - last - place * (first - last);
+        // Between the two but for rounding.
+        Turn { place, value: if (0.0..=1.0).contains(&share) { between(value, first, last) } else { value } }
     }
     /// The mean of a current that goes from `first` to `last` and turns like this.
     fn mean(self, first: f64, last: f64) -> f64 {
@@ -209,11 +234,97 @@ impl Turn {
     }
     /// One at this `place`. Where that would lead beyond both values and the mean lies between
     /// them, the current has settled or jumped on the way and turns elsewhere.
-    fn at(place: f64, first: f64, last: f64, mean: f64) -> Turn {
+    fn at(place: f64, first: f64, last: f64, mean: f64, reltol: f64) -> Turn {
         let value = 2.0 * mean - place * first - (1.0 - place) * last;
         let within = |x: f64| first.min(last) <= x && x <= first.max(last);
-        if within(value) || !within(mean) { Turn { place, value } } else { Turn::between(first, last, mean) }
+        if within(value) || !within(mean) { Turn { place, value } } else { Turn::between(first, last, mean, reltol) }
     }
+    /// The value of the same current with its turn at this `place`, where its row really is: the area is
+    /// that of the turn it was. A value between the first and the last one stays there. That takes at most
+    /// the charge of the change in one rounding of the time, the shortest that two rows can be apart.
+    fn moved(self, place: f64, first: f64, last: f64) -> f64 {
+        let value = self.value + (self.place - place) * (first - last);
+        let kept = between(self.value, first, last) == self.value;
+        if kept { between(value, first, last) } else { value }
+    }
+}
+
+/// `x`, but neither less nor more than both `a` and `b`.
+fn between(x: f64, a: f64, b: f64) -> f64 {
+    x.clamp(a.min(b), a.max(b))
+}
+
+/// The next `place` on a way from 0 to 1, further `on` or back, among those that are [`TOGETHER`] times
+/// `reltol` or less of the way to the nearer end apart. They are the same for all currents and in all steps.
+fn on_grid(place: f64, on: bool, reltol: f64) -> f64 {
+    // The largest power of two that is no more than `x`.
+    let power = |x: f64| f64::from_bits(x.to_bits() & f64::INFINITY.to_bits());
+    let next = |x: f64, more: bool| {
+        let unit = power(x) * power(TOGETHER * reltol);
+        if unit == 0.0 {
+            return x;
+        }
+        unit * if more { (x / unit).ceil() } else { (x / unit).floor() }
+    };
+    if place <= 0.5 { next(place, on) } else { 1.0 - next(1.0 - place, !on) }
+}
+
+/// What the rows say of one current over a step: straight from the start to its turn, and straight from
+/// there to the end. Nothing in it comes from any other current.
+struct Way {
+    unknown: usize,
+    start: (f64, f64),
+    turn: Option<(f64, f64)>,
+    end: (f64, f64),
+}
+
+impl Way {
+    /// That of the unknown `u` with this `turn`, at a time where a row can be: two are at least the `gap`
+    /// at their time apart.
+    fn new(start: &Start, end: &Row, u: usize, turn: Option<Turn>, gap: impl Fn(f64) -> f64) -> Way {
+        let ((from, first), (to, last)) = (start.of(u), (end.time, end.x[u]));
+        let turn = turn.and_then(|turn| {
+            // The same place is the same time for all, also for those that begin with a second row.
+            let time = greater(start.row.time + turn.place * (to - start.row.time), from + gap(from)).min(to - gap(to));
+            (from < time).then(|| (time, turn.moved((time - from) / (to - from), first, last)))
+        });
+        Way { unknown: u, start: (from, first), turn, end: (to, last) }
+    }
+    fn at(&self, t: f64) -> f64 {
+        let (a, b) = match self.turn {
+            Some(turn) if t == turn.0 => return turn.1,
+            Some(turn) if t < turn.0 => (self.start, turn),
+            Some(turn) => (turn, self.end),
+            None => (self.start, self.end),
+        };
+        between(a.1 + (t - a.0) / (b.0 - a.0) * (b.1 - a.1), a.1, b.1)
+    }
+}
+
+/// The rows between the point where a step begins and its `end`: the second one of a corner, and one
+/// wherever a current turns. On each of them every current is on its own way, so its area is the
+/// charge that it was found to have moved, and its line is the same whatever else is written down. All
+/// else is what `known` has for it at that time, or goes straight.
+fn lay(start: &Start, end: &Row, ways: &[Way], known: impl Fn(usize, f64) -> Option<f64>) -> Vec<Row> {
+    let second = start.second.as_ref();
+    let mut times: Vec<f64> = ways.iter().filter_map(|way| way.turn).map(|turn| turn.0).chain(second.map(|s| s.time)).collect();
+    times.sort_by(f64::total_cmp);
+    times.dedup();
+    let row = |time: f64| {
+        let after = second.filter(|s| s.time == time);
+        let mut x = match after {
+            Some(after) => after.x.clone(),
+            None => {
+                let line = |u: usize| Way { unknown: u, start: start.of(u), turn: None, end: (end.time, end.x[u]) }.at(time);
+                (0..end.x.len()).map(|u| known(u, time).unwrap_or_else(|| line(u))).collect()
+            }
+        };
+        for way in ways.iter().filter(|way| way.start.0 < time) {
+            x[way.unknown] = way.at(time);
+        }
+        Row { time, x, mark: if after.is_some() { Mark::After } else { Mark::Within } }
+    };
+    times.into_iter().map(row).collect()
 }
 
 /// A look at what follows a corner, with a matrix of its own.
@@ -279,7 +390,11 @@ impl Stepper {
         }
         match rows.waiting.take() {
             row if p.is_level() => self.level(core, p, row, &mut rows),
-            Some(row) if self.draws => self.complete(core, p, row, turns, &mut rows),
+            Some(row) if self.draws => {
+                rows.waiting = Some(self.complete(core, p, row, turns, &mut rows));
+                self.rows = Some(rows);
+                return;
+            }
             // The rows of a run that is not drawn are its points.
             row => rows.ready.extend(row),
         }
@@ -288,88 +403,94 @@ impl Stepper {
     }
 
     /// Hand out the row where the step `p` begins, and what is to be said of the way to its end.
-    fn complete(&mut self, core: &mut Core, p: &Proposal, row: Row, turns: bool, rows: &mut Rows) {
+    /// Returns the row of that end.
+    fn complete(&mut self, core: &mut Core, p: &Proposal, row: Row, turns: bool, rows: &mut Rows) -> Row {
         let turned = rows.turned.take();
         let t = row.time;
         let first = self.history.len() < 2 && p.two_stages;
         let after = if first { self.just_after(core, p, rows) } else { None };
-        let mut mean = self.means(core, p);
+        let mean = self.means(core, p);
         rows.accounts.iter_mut().zip(&mean).for_each(|(account, mean)| account.flows(mean.value * (p.time - t)));
         let end = Row { time: p.time, x: self.x1.clone(), mark: Mark::Point };
-        let mut ends = Ends { row, second: None, end };
+        let mut start = Start { row, second: None };
         // The second row of the corner, if there is anything to be said by one.
         let gap = self.gap(t);
         match after {
-            Some(x) if turned.is_some() => ends.row.x = x,
-            Some(x) if ROOM * gap < p.time - t => ends.second = Some(Row { time: t + gap, x, mark: Mark::After }),
+            Some((x, _)) if turned.is_some() => start.row.x = x,
+            Some((x, jumps)) if ROOM * gap < p.time - t => start.second = Some(After { time: t + gap, x, jumps }),
             _ => {}
         }
-        let mut between = Vec::new();
+        let mut within = Vec::new();
         if !turns && p.drawn && p.points > 1 {
-            between = self.smooth(core, p, &ends, &mean, rows);
+            within = self.smooth(core, p, &start, &end, &mean, rows);
         } else if !turns {
-            between = self.abrupt(core, p, &mut ends, &mut mean, rows);
+            within = self.abrupt(core, p, &mut start, &end, &mean, rows);
         }
-        let Ends { row, second, end: _ } = ends;
         if let Some(open) = turned {
-            rows.ready.extend(self.close(core, &open, &row, &rows.wanted));
+            rows.ready.extend(self.close(core, &open, &start.row, &rows.wanted));
         }
-        rows.turned = turns.then(|| Open { from: second.clone().unwrap_or_else(|| row.clone()), mean });
-        rows.ready.push(row);
-        rows.ready.extend(second);
-        rows.ready.extend(between);
+        rows.ready.push(start.row.clone());
+        rows.ready.extend(within);
+        rows.turned = turns.then_some(Open { start, mean });
+        end
     }
 
-    /// The rows within a step in which something may have settled or jumped, as after a corner.
-    /// If that has a second row the step begins there, and the `mean` currents become those from
-    /// there on.
-    fn abrupt(&self, core: &Core, p: &Proposal, ends: &mut Ends, mean: &mut [Mean], rows: &mut Rows) -> Vec<Row> {
-        let Ends { row, second, end } = ends;
-        let from = second.as_ref().map_or(row.time, |s| s.time);
-        let (used, left) = (from - row.time, p.time - from);
-        let rate = rows.beyond.as_ref().filter(|_| second.is_some()).map_or(&self.rate0, |b| &b.rate);
-        let most = self.missed(core, p, rate);
+    /// The `mean` of a current from the end of a corner on, where it is `first` after a part `used` of
+    /// the step, if `left` is the rest.
+    fn from_there(mean: f64, first: f64, used: f64, left: f64) -> f64 {
+        mean + (mean - first) * used / left
+    }
+
+    /// The rows within a step in which something may have settled or jumped, as after a corner. For a
+    /// current that has jumped there the step begins with the second row.
+    fn abrupt(&self, core: &Core, p: &Proposal, start: &mut Start, end: &Row, mean: &[Mean], rows: &mut Rows) -> Vec<Row> {
+        let t = start.row.time;
+        // What the lines miss from the corner on, and from what is there just after it.
+        let most = self.missed(core, p, &self.rate0);
+        let after = start.second.is_some().then(|| rows.beyond.as_ref().map_or(most, |b| self.missed(core, p, &b.rate)));
         // Where no other place is known, the row stands where the first stage has ended.
-        let place = if p.two_stages { (self.inner.time - from) / left } else { 0.5 };
-        let mut way = Vec::with_capacity(mean.len());
-        for (k, mean) in mean.iter_mut().enumerate() {
+        let place = if p.two_stages { (self.inner.time - t) / (p.time - t) } else { 0.5 };
+        let mut turns = Vec::with_capacity(mean.len());
+        for (k, mean) in mean.iter().enumerate() {
             let u = self.sources[k].0 as usize;
             if !rows.wanted[u] {
-                way.push(None);
+                turns.push(None);
                 continue;
             }
-            let (first, last) = (second.as_ref().map_or(row.x[u], |s| s.x[u]), end.x[u]);
+            let ((from, first), last) = (start.of(u), end.x[u]);
+            let (used, left) = (from - t, p.time - from);
+            let mut second = start.second.as_mut().filter(|s| s.jumps[u]);
+            let most = after.filter(|_| second.is_some()).unwrap_or(most);
             let (low, high) = self.seen(core, p, u, first);
-            mean.value = (mean.value + (mean.value - first) * used / left).clamp(low, high);
+            let mean = Stepper::from_there(mean.value, first, used, left).clamp(low, high);
             let sampled = p.two_stages && self.is_sampled(core, p, u);
             let turn = if sampled {
-                self.turns_early(core, p, k, first, from).map(|early| {
+                self.turns_early(core, k, first, place).map(|early| {
                     // Charge behind what the lines would miss with it says when it was over.
-                    let miss = mean.value - early.mean(first, last);
-                    if self.is_missed(core, k, miss, BEHIND_IT * most, left) { Turn::between(first, last, mean.value) } else { early }
+                    let miss = mean - early.mean(first, last);
+                    if self.is_missed(core, k, miss, BEHIND_IT * most, left) { Turn::between(first, last, mean, core.opt.reltol) } else { early }
                 })
             } else {
                 let layer = if p.two_stages { LAYER } else { LAYER_ENDS };
-                self.turn(core, k, layer, first, last, mean.value)
+                self.turn(core, k, layer, first, last, mean)
             };
-            way.push(match (&mut *second, turn) {
+            turns.push(match (&mut second, turn) {
                 // What settles so fast has settled at once. And the derivatives at a corner
                 // say little if a device has its own one there.
-                (Some(second), Some(turn)) if sampled || turn.place * left <= SOON * (p.time - row.time) => {
-                    second.x[u] = 2.0 * mean.value - last;
+                (Some(second), Some(turn)) if sampled || turn.place * left <= SOON * (p.time - t) => {
+                    second.x[u] = 2.0 * mean - last;
                     None
                 }
                 (_, None) => {
-                    let miss = mean.value - 0.5 * (first + last);
+                    let miss = mean - 0.5 * (first + last);
                     let tell = self.is_missed(core, k, miss, BEHIND_IT * most, left) && rows.accounts[k].misses(miss * left, core.opt.reltol);
-                    tell.then(|| Turn::at(place, first, last, mean.value))
+                    tell.then(|| Turn::at(place, first, last, mean, core.opt.reltol))
                 }
                 (_, turn) => turn,
             });
         }
-        let start = second.as_ref().unwrap_or(row);
-        let gap = self.gap(start.time);
-        self.between(start, end, &way, |u, t| {
+        let gap = self.gap(t);
+        self.between(start, end, &turns, |u, t| {
             // The first of two stages has found all unknowns there.
             let known = p.two_stages && (t - self.inner.time).abs() <= 2.0 * gap;
             known.then(|| self.inner.x[u])
@@ -387,8 +508,8 @@ impl Stepper {
     }
 
     /// The rows within a step that goes on smoothly from what was before.
-    fn smooth(&self, core: &Core, p: &Proposal, ends: &Ends, mean: &[Mean], rows: &mut Rows) -> Vec<Row> {
-        let Ends { row, end, .. } = ends;
+    fn smooth(&self, core: &Core, p: &Proposal, start: &Start, end: &Row, mean: &[Mean], rows: &mut Rows) -> Vec<Row> {
+        let row = &start.row;
         let h = p.time - row.time;
         let most = self.missed(core, p, &self.rate0);
         let turn = |(k, (mean, account)): (usize, (&Mean, &mut Account))| {
@@ -399,11 +520,11 @@ impl Stepper {
                 return None;
             }
             let jumps = first.min(last) <= mean && mean <= first.max(last) && self.jumps_within(u, p.time);
-            Some(if jumps { Turn::between(first, last, mean) } else { Turn::at(0.5, first, last, mean) })
+            Some(if jumps { Turn::between(first, last, mean, core.opt.reltol) } else { Turn::at(0.5, first, last, mean, core.opt.reltol) })
         };
-        let way: Vec<Option<Turn>> = mean.iter().zip(&mut rows.accounts).enumerate().map(turn).collect();
+        let turns: Vec<Option<Turn>> = mean.iter().zip(&mut rows.accounts).enumerate().map(turn).collect();
         let course = Course { points: p.points, two_stages: p.two_stages, drawn: p.drawn, end: p.time };
-        self.between(row, end, &way, |u, t| Some(self.midway(u, course, t)))
+        self.between(start, end, &turns, |u, t| Some(self.midway(u, course, t)))
     }
 
     /// Whether what the lines miss of the current of the `k`th source over a time `h` is any charge.
@@ -470,7 +591,7 @@ impl Stepper {
 
     /// The same where the step `p` crosses a jump or lets it settle. Its currents are the same all the
     /// way. Where a line from what flowed before would miss some of the charge, one more row right
-    /// after the beginning holds it, for all sources. What flows in a jump is no measure for what
+    /// after the beginning holds it. What flows in a jump is no measure for what
     /// flows after it, so it is on no account. A jump that is crossed once more has no `row` left
     /// to hand out where it begins.
     fn level(&self, core: &Core, p: &Proposal, row: Option<Row>, rows: &mut Rows) {
@@ -479,19 +600,17 @@ impl Stepper {
         // The row may repeat a point a little later, and the lines hold what flows until then.
         let (h, late) = (p.time - row.time, row.time - self.from());
         let place = self.gap(row.time) / h;
-        let mut misses = false;
         let turn = |(k, mean): (usize, &Mean)| {
             let u = self.sources[k].0 as usize;
             let (first, last) = (row.x[u], self.x1[u]);
             let mean = mean.value + (mean.value - first) * late / h;
-            misses |= self.draws && rows.wanted[u] && self.is_missed(core, k, mean - 0.5 * (first + last), f64::INFINITY, h);
-            Some(Turn { place, value: 2.0 * mean - place * first - (1.0 - place) * last })
+            let misses = self.draws && rows.wanted[u] && self.is_missed(core, k, mean - 0.5 * (first + last), f64::INFINITY, h);
+            misses.then(|| Turn { place, value: 2.0 * mean - place * first - (1.0 - place) * last })
         };
-        let way: Vec<Option<Turn>> = self.means(core, p).iter().enumerate().map(turn).collect();
-        let mut level = Vec::new();
-        if misses {
-            level = self.between(&row, &Row { time: p.time, x: self.x1.clone(), mark: Mark::Point }, &way, |u, _| Some(row.x[u]));
-        }
+        let turns: Vec<Option<Turn>> = self.means(core, p).iter().enumerate().map(turn).collect();
+        let (start, end) = (Start { row, second: None }, Row { time: p.time, x: self.x1.clone(), mark: Mark::Point });
+        let level = self.between(&start, &end, &turns, |u, _| Some(start.row.x[u]));
+        let row = start.row;
         if let Some(open) = rows.turned.take() {
             rows.ready.extend(self.close(core, &open, &row, &rows.wanted));
         }
@@ -563,14 +682,14 @@ impl Stepper {
     fn is_sampled(&self, core: &Core, p: &Proposal, u: usize) -> bool {
         (self.undrawn(core, p.drawn, u) - self.x1[u]).abs() <= SAMPLED * (self.inner.x[u] - self.x1[u]).abs()
     }
-    /// The turn of such a current between its `start` at the time `from` and the first of the two
-    /// moments. Nobody knows more of it than that it was over then.
-    fn turns_early(&self, core: &Core, p: &Proposal, k: usize, start: f64, from: f64) -> Option<Turn> {
+    /// The turn of such a current between its `start` and the first of the two moments, at this `place`.
+    /// Nobody knows more of it than that it was over then.
+    fn turns_early(&self, core: &Core, k: usize, start: f64, place: f64) -> Option<Turn> {
         let u = self.sources[k].0 as usize;
         let (value, end) = (self.inner.x[u], self.x1[u]);
         let way = (end - start).abs();
         let turns = (end - value).abs() <= LAYER * way && self.matters(core, k, way, greater(start.abs(), end.abs()));
-        turns.then(|| Turn { place: (self.inner.time - from) / (p.time - from), value })
+        turns.then_some(Turn { place, value })
     }
 
     /// Whether the current of the `k`th source, about as large as `size`, is off by more than its
@@ -587,7 +706,7 @@ impl Stepper {
     fn turn(&self, core: &Core, k: usize, layer: f64, first: f64, last: f64, mean: f64) -> Option<Turn> {
         let off = (mean - 0.5 * (first + last)).abs();
         let size = greater(greater(first.abs(), last.abs()), mean.abs());
-        (off > layer * (last - first).abs() && self.matters(core, k, off, size)).then(|| Turn::between(first, last, mean))
+        (off > layer * (last - first).abs() && self.matters(core, k, off, size)).then(|| Turn::between(first, last, mean, core.opt.reltol))
     }
 
     /// The rows of a step in which a device has turned, now that its end is known. The method has
@@ -596,69 +715,42 @@ impl Stepper {
     fn close(&self, core: &Core, open: &Open, end: &Row, wanted: &[bool]) -> Vec<Row> {
         let turn = |(k, mean): (usize, &Mean)| {
             let u = self.sources[k].0 as usize;
-            let (first, last) = (open.from.x[u], end.x[u]);
-            let mean = mean.value.clamp(first.min(last), first.max(last));
-            if wanted[u] { self.turn(core, k, LAYER_ENDS, first, last, mean) } else { None }
+            let ((from, first), last) = (open.start.of(u), end.x[u]);
+            let mean = Stepper::from_there(mean.value, first, from - open.start.row.time, end.time - from);
+            if wanted[u] { self.turn(core, k, LAYER_ENDS, first, last, between(mean, first, last)) } else { None }
         };
-        let way: Vec<Option<Turn>> = open.mean.iter().enumerate().map(turn).collect();
-        self.between(&open.from, end, &way, |_, _| None)
+        let turns: Vec<Option<Turn>> = open.mean.iter().enumerate().map(turn).collect();
+        self.between(&open.start, end, &turns, |_, _| None)
     }
 
-    /// The rows between `a` and `b` where currents turn on this way. All else is what `known` has
-    /// for it at that time, or goes straight.
-    fn between(&self, a: &Row, b: &Row, way: &[Option<Turn>], known: impl Fn(usize, f64) -> Option<f64>) -> Vec<Row> {
-        let mut places: Vec<f64> = way.iter().flatten().map(|turn| turn.place).collect();
-        places.sort_by(f64::total_cmp);
-        places.dedup_by(|b, a| *b - *a <= ALIKE * a.min(1.0 - *a));
-        let (length, gap) = (b.time - a.time, self.gap(a.time));
-        let rows = places.iter().map(|place| {
-            let time = (a.time + place * length).max(a.time + gap).min(b.time - gap);
-            let s = (time - a.time) / length;
-            let line = |u: usize| a.x[u] + s * (b.x[u] - a.x[u]);
-            let mut x: Vec<f64> = (0..a.x.len()).map(|u| known(u, time).unwrap_or_else(|| line(u))).collect();
-            for ((u, _), turn) in self.sources.iter().zip(way) {
-                let u = *u as usize;
-                // Twice the area between the way of the current and the straight line is what
-                // it is away from the line where it turns.
-                let away = turn.map_or(0.0, |Turn { place, value }| {
-                    let part = if (s - place).abs() <= ALIKE * place.min(1.0 - place) {
-                        1.0
-                    } else if s < place {
-                        s / place
-                    } else {
-                        (1.0 - s) / (1.0 - place)
-                    };
-                    part * (value - a.x[u] - place * (b.x[u] - a.x[u]))
-                });
-                x[u] = line(u) + away;
-            }
-            Row { time, x, mark: Mark::Within }
-        });
-        rows.filter(|row| a.time < row.time && row.time < b.time).collect()
+    /// The rows between the point where a step begins and its `end`. See [`lay`].
+    fn between(&self, start: &Start, end: &Row, turns: &[Option<Turn>], known: impl Fn(usize, f64) -> Option<f64>) -> Vec<Row> {
+        let ways: Vec<Way> = self.sources.iter().zip(turns).map(|((u, _), turn)| Way::new(start, end, *u as usize, *turn, |t| self.gap(t))).collect();
+        lay(start, end, &ways, known)
     }
 
     /// All unknowns just after the corner at the last committed point, now that the first step
     /// `p` from there, of two stages, has been found. Nothing if none of those that are wanted
-    /// is another than it was.
-    fn just_after(&mut self, core: &mut Core, p: &Proposal, rows: &mut Rows) -> Option<Vec<f64>> {
+    /// is another than it was. With them, which unknowns are others than they were.
+    fn just_after(&mut self, core: &mut Core, p: &Proposal, rows: &mut Rows) -> Option<(Vec<f64>, Vec<bool>)> {
         let first = self.look_beyond(core, p.time - self.from(), &mut rows.beyond)?;
         let mut x = self.history.newest().to_vec();
-        let mut jumps = false;
+        let mut jumps = vec![false; x.len()];
         for u in (1..x.len()).filter(|&u| self.counts[u] > 0.0) {
             let within = core.opt.reltol * greater(self.size[u], self.x1[u].abs()) + core.eq.least[u];
-            if (first[u] - x[u]).abs() > within {
-                x[u] = first[u];
-                jumps |= rows.wanted[u];
-            }
+            jumps[u] = (first[u] - x[u]).abs() > within;
         }
         for (u, nodes) in &self.sources {
             let u = *u as usize;
             let own = greater(greater(x[u].abs(), first[u].abs()), self.x1[u].abs());
             let within = core.opt.reltol * greater(own, self.through(core, nodes)) + core.eq.least[u];
-            jumps |= rows.wanted[u] && (first[u] - x[u]).abs() > within;
+            jumps[u] = (first[u] - x[u]).abs() > within;
+        }
+        for u in (0..x.len()).filter(|&u| jumps[u]) {
             x[u] = first[u];
         }
-        jumps.then_some(x)
+        let asked = jumps.iter().zip(&rows.wanted).any(|(jumps, wanted)| *jumps && *wanted);
+        asked.then_some((x, jumps))
     }
 
     /// The same from an implicit step so short that no smooth wave moves in it, drawn like the
@@ -753,20 +845,137 @@ fn is_known(core: &mut Core, reduced: &mut Reduced, solver: &Solver, right: &[f6
 
 #[cfg(test)]
 mod tests {
-    use super::Turn;
+    use super::{lay, After, Mark, Row, Start, Turn, Way};
+
+    /// Numbers from 0 to 1 that are the same everywhere.
+    struct Dice(u64);
+    impl Dice {
+        fn roll(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 11) as f64 / (1u64 << 53) as f64
+        }
+        /// Often near one of the ends, down to 1e-18 from it, or on it.
+        fn place(&mut self) -> f64 {
+            let (near, kind) = (10f64.powf(-18.0 * self.roll()), self.roll());
+            match kind {
+                k if k < 0.35 => near,
+                k if k < 0.7 => 1.0 - near,
+                k if k < 0.75 => 0.0,
+                k if k < 0.8 => 1.0,
+                _ => self.roll(),
+            }
+        }
+    }
+    fn gap(t: f64) -> f64 {
+        if t == 0.0 { 1e-21 } else { (t + t.abs() * f64::EPSILON) - t }
+    }
+    fn at(rows: &[(f64, f64)], t: f64) -> f64 {
+        let k = rows.partition_point(|r| r.0 < t);
+        if rows[k].0 == t {
+            return rows[k].1;
+        }
+        let (a, b) = (rows[k - 1], rows[k]);
+        a.1 + (t - a.0) / (b.0 - a.0) * (b.1 - a.1)
+    }
+
+    /// Steps with up to 40 currents that turn anywhere, many of them near one another and near the ends.
+    /// The lines of each hold its own charge and stay between the values that it may have, and they are
+    /// the same as if it were alone.
+    #[test]
+    fn a_current_has_the_same_line_and_charge_whatever_else_is_written_down() {
+        let mut dice = Dice(1);
+        let mut turned = 0;
+        for n in 0..4000 {
+            let count = 1 + (40.0 * dice.roll()) as usize;
+            let t = [0.0, 1e-9, 0.9999999999999999, 3.0][n % 4];
+            // Steps down to a few roundings of the time.
+            let least = (if t == 0.0 { 1e-15 } else { t * 1e-14f64 }).log10();
+            let h = 10f64.powf(least + (t.max(1e-9).log10() - least) * dice.roll());
+            let values = |dice: &mut Dice| -> Vec<f64> { (0..count).map(|_| if dice.roll() < 0.1 { 0.0 } else { 2.0 * dice.roll() - 1.0 }).collect() };
+            let point = |time: f64, x: Vec<f64>| Row { time, x, mark: Mark::Point };
+            let (x, after, end) = (values(&mut dice), values(&mut dice), point(t + h, values(&mut dice)));
+            let jumps: Vec<bool> = (0..count).map(|_| dice.roll() < 0.5).collect();
+            let after: Vec<f64> = (0..count).map(|u| if jumps[u] { after[u] } else { x[u] }).collect();
+            let second = (n % 3 == 0 && h > 64.0 * gap(t)).then(|| After { time: t + gap(t), x: after, jumps });
+            let start = Start { row: point(t, x), second };
+            let (shared, reltol) = (dice.place(), [1e-2, 1e-3, 1e-4, 1e-6][n / 4 % 4]);
+            let turns: Vec<Option<Turn>> = (0..count)
+                .map(|u| {
+                    let (first, last) = (start.of(u).1, end.x[u]);
+                    let near = (shared * (1.0 + 0.1 * (dice.roll() - 0.5))).min(1.0);
+                    let share = if dice.roll() < 0.5 { near } else { dice.place() };
+                    match dice.roll() {
+                        k if k < 0.1 || first == last => None,
+                        k if k < 0.8 => Some(Turn::between(first, last, last + share * (first - last), reltol)),
+                        k if k < 0.9 => Some(Turn::at(0.5, first, last, last + 3.0 * (dice.roll() - 0.5) * (first - last), reltol)),
+                        _ => Some(Turn { place: shared, value: 2.0 * dice.roll() - 1.0 }),
+                    }
+                })
+                .collect();
+            let way = |u: usize| Way::new(&start, &end, u, turns[u], gap);
+            let ways: Vec<Way> = (0..count).map(way).collect();
+            let all = lay(&start, &end, &ways, |_, _| None);
+            let times: Vec<f64> = [t].into_iter().chain(all.iter().map(|r| r.time)).chain([t + h]).collect();
+            assert!(times.windows(2).all(|w| w[0] < w[1]), "step {n}: {times:?}");
+            for u in 0..count {
+                let line = |rows: &[Row]| -> Vec<(f64, f64)> { [&start.row].into_iter().chain(rows).chain([&end]).map(|r| (r.time, r.x[u])).collect() };
+                let (alone, with) = (line(&lay(&start, &end, &[way(u)], |_, _| None)), line(&all));
+                let ((from, first), last) = (start.of(u), end.x[u]);
+                let largest = with.iter().fold(0.0f64, |m, r| m.max(r.1.abs()));
+                // Between any two rows the time is rounded, and so is the place of a value on a line.
+                let rounded = 8.0 * f64::EPSILON * largest;
+                for (k, r) in with.iter().enumerate() {
+                    // On the line of another its value has the rounding of the time as an error.
+                    let steep = if k == 0 { 0.0 } else { (r.1 - with[k - 1].1).abs() / (r.0 - with[k - 1].0) * gap(r.0) };
+                    assert!((at(&alone, r.0) - r.1).abs() <= rounded + steep, "step {n}, current {u}: {} alone, {} with others", at(&alone, r.0), r.1);
+                }
+                let Some(turn) = turns[u] else { continue };
+                turned += 1;
+                let (low, high) = (first.min(last).min(turn.value), first.max(last).max(turn.value));
+                let kept = (first.min(last)..=first.max(last)).contains(&turn.value);
+                let beyond = if kept { 0.0 } else { 2.0 * gap(t).max(gap(t + h)) / (t + h - from) * (first - last).abs() };
+                assert!(with.iter().filter(|r| r.0 >= from).all(|r| low - beyond - rounded <= r.1 && r.1 <= high + beyond + rounded), "step {n}, current {u} leaves {low} to {high}: {with:?}");
+                let area: f64 = with.windows(2).filter(|w| w[0].0 >= from).map(|w| 0.5 * (w[1].0 - w[0].0) * (w[0].1 + w[1].1)).sum();
+                let off = area - turn.mean(first, last) * (t + h - from);
+                // No row can be nearer to an end than this. Only a value that has to stay between the ends pays for it.
+                let near = if kept { gap(t).max(gap(t + h)) * (first - last).abs() } else { 0.0 };
+                assert!(off.abs() <= near + 16.0 * f64::EPSILON * largest * h, "step {n}, current {u}: {off:e} of {area:e} are missing");
+            }
+        }
+        assert!(turned > 50000, "{turned}");
+    }
+
+    /// Places that are close together are one, on the side where the current stays between its ends.
+    #[test]
+    fn a_place_is_on_the_grid_near_to_where_it_was() {
+        let mut dice = Dice(2);
+        for _ in 0..100000 {
+            let place = dice.place();
+            for (on, reltol) in [(false, 1e-2), (true, 1e-2), (false, 1e-4), (true, 1e-4)] {
+                let grid = super::on_grid(place, on, reltol);
+                assert!((0.0..=1.0).contains(&grid) && if on { grid >= place } else { grid <= place }, "{place} to {grid}");
+                assert!((grid - place).abs() <= 4.0 * reltol * place.min(1.0 - place), "{place} to {grid}");
+                assert_eq!(super::on_grid(grid, on, reltol), grid);
+            }
+        }
+        assert_eq!(super::on_grid(0.500, false, 1e-2), super::on_grid(0.505, false, 1e-2));
+    }
 
     /// The lines from the first value by way of the turn to the last one have the mean, and as
-    /// long as the mean is between the two, one of them holds up to the turn or from there on.
+    /// long as the mean is between the two, one of them holds up to the turn or from there on, but
+    /// for what the grid of the places takes.
     #[test]
     fn a_turn_says_what_has_flowed() {
         for (first, last) in [(0.0, 1.0), (3.0, -2.0)] {
             for share in [-3.0, -0.2, 0.0, 0.1, 0.4, 0.5, 0.7, 1.0, 2.0] {
                 let mean = last + share * (first - last);
-                let Turn { place, value } = Turn::between(first, last, mean);
+                let Turn { place, value } = Turn::between(first, last, mean, 1e-2);
                 let area = 0.5 * place * (first + value) + 0.5 * (1.0 - place) * (value + last);
                 assert!((area - mean).abs() < 1e-12, "{share}: {area} is not {mean}");
                 let near = (value - first).abs().min((value - last).abs());
-                assert!(near < 1e-12 || !(0.0..=1.0).contains(&share), "{share}: {value} at {place}");
+                let grid = 0.04 * place.min(1.0 - place) * (first - last).abs();
+                assert!(near <= grid + 1e-12 || !(0.0..=1.0).contains(&share), "{share}: {value} at {place}");
+                assert!((first.min(last)..=first.max(last)).contains(&value) || !(0.0..=1.0).contains(&share), "{share}: {value} at {place}");
             }
         }
     }
@@ -774,7 +983,7 @@ mod tests {
     /// A diode that opens at the end of a step has nothing before, whatever the mean says.
     #[test]
     fn nothing_flows_the_wrong_way_before_the_end() {
-        let turn = Turn::between(0.0, 1.0, -0.1);
+        let turn = Turn::between(0.0, 1.0, -0.1, 1e-3);
         assert_eq!((turn.place, turn.value), (1.0, 0.0));
     }
 }

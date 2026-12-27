@@ -138,7 +138,7 @@ analysis at once; a second Ctrl-C ends the program there and then.
 
 | Command | What it does |
 |---|---|
-| `op`, `dc ...`, `ac ...`, `tran ...`, `noise ...` | the analysis, with the words of its card |
+| `op`, `dc ...`, `ac ...`, `tran ...`, `noise ...`, `tf ...`, `sens ...`, `pz ...` | the analysis, with the words of its card. The plots of the last three are called `tf1`, `sens1`, `pz1` and so on |
 | `run` | the analyses that stand as cards in the netlist, with their `.meas` |
 | `print X ...` | numbers; for longer vectors a table. `print all` shows everything in the plot. `set numdgt = 12` gives more digits |
 | `let x = EXPRESSION`, `let x[3] = ...`, `unlet x` | makes a vector or changes one |
@@ -150,7 +150,7 @@ analysis at once; a second Ctrl-C ends the program there and then.
 | `alterparam rl = 3k` | replaces a `.param` of the netlist. It counts after a `reset`, as in ngspice |
 | `option reltol = 1e-5`, `set temp = 85` | the option of the netlist, from the next analysis on |
 | `save v(out) i(v1)`, `save all` | what the next analyses record |
-| `reset` | the netlist anew: takes back `alter`, `altermod`, `option` and `save`, puts `alterparam` in force, draws new random numbers |
+| `reset` | the netlist anew: takes back `alter`, `altermod`, `option` and `save`, puts `alterparam` in force, draws new random numbers, for `trnoise` and `trrandom` too |
 | `write FILE X ...` | a raw file of these vectors, or of the whole plot. `set filetype = ascii` writes text, `set appendwrite` adds to the file |
 | `wrdata FILE X ...` | columns of numbers, for each vector its scale and its values. `set wr_singlescale` writes the scale once, `set wr_vecnames` a line of names on top |
 | `linearize X ...` | a new plot of a transient on even steps |
@@ -268,11 +268,11 @@ Compared with ngspice 47 in batch mode, on the same netlists:
 | vectors of different length in one `write` | shorter ones are filled up with zeros | each length gets a plot of its own in the file |
 | `write` of a vector `x` made by `let` | is called `v(x)` or `i(x)` if it has that unit | is called `x` |
 | points of an `ac dec` | stretched so that the last one is the stop frequency | exactly N for each decade |
-| random numbers | its own | others, with the same distribution. In both every run draws the same ones, until `setseed N` or `.option seed=N` asks for others |
+| random numbers | its own | others, with the same distribution. In both every run draws the same ones, until `setseed N` or `.option seed=N` asks for others. The exception are `trnoise` and `trrandom`: here two runs draw the same, in ngspice not |
 | a current without a source, `@r1[i]` | is there | is measured by a source of 0 V in series |
 | `savecurrents` | records the currents of all devices | records those that the block names |
 
-**Not built**, and told as an error of the block: the analyses `sens`, `tf`, `pz`, `sp`, `disto` and `pss`; `stop`, `step`
+**Not built**, and told as an error of the block: the analyses `sp`, `disto` and `pss`; `stop`, `step`
 and `resume`; `source` and `load`; `reshape`, `transpose` and vectors of several dimensions; `psd`, `spec`, `cutout`,
 `wrs2p`; the digital `eprint`, `eprvcd` and `edisplay`; lists as in `alter @v1[pulse] = [ 0 5 ... ]`; `alterparam` with
 the name of a subcircuit.

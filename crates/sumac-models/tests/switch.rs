@@ -262,3 +262,32 @@ fn problems_are_named() {
     })
     .contains("unknown parameter 'area'"));
 }
+
+/// The smooth switches, beside one with a threshold in the same circuit: what every device must
+/// keep to, the derivatives above all, on both sides of the limits and between them.
+#[test]
+fn smooth_switches_meet_the_contract_of_a_device() {
+    let sys = build(&read(
+        "\n.model v vswitch von=0.6 voff=0.2 ron=20 roff=1e5\n.model w vswitch von=-0.3 voff=0.9 ron=1e3 roff=10\n\
+         .model i iswitch ion=0.004 ioff=-0.002 ron=50 roff=1e6\n.model t sw vt=0.5 ron=1 roff=1e4\n\
+         vc c 0 dc 0\ns1 a b c d v m=3\ns2 b 0 a c w\nw1 a d vc i m=0.5\ns3 b d c 0 t\n.control\n",
+        true,
+    ));
+    let mut seed = 7u64;
+    let mut random = || {
+        seed = seed.wrapping_mul(0x5851f42d4c957f2d).wrapping_add(0x14057b7ef767814f);
+        (seed >> 33) as f64 / (1u64 << 31) as f64 - 0.5
+    };
+    for _ in 0..200 {
+        let mut x = vec![0.0; sys.len()];
+        for name in ["a", "b", "c", "d"] {
+            x[unknown(&sys, name) as usize] = 2.0 * random();
+        }
+        let current = (0..sys.len()).find(|&u| sys.kind(u as u32) == sumac_device::UnknownKind::Current).unwrap();
+        x[current] = 0.02 * random();
+        for b in &sys.batches {
+            check_batch(b.as_ref(), &x, 1e-12, &Checks::default()).unwrap();
+            check_bend(b.as_ref(), &x, 1e-12).unwrap();
+        }
+    }
+}

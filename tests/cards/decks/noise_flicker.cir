@@ -1,0 +1,11 @@
+65,536 samples of 1/f noise with three exponents
+.param seed=1
+.options seed={seed}
+v1 a 0 dc 0 trnoise(0 1u 0.5 1m)
+v2 b 0 dc 0 trnoise(0 1u 1 1m)
+v3 c 0 dc 0 trnoise(0 1u 1.5 1m)
+r1 a 0 1k
+r2 b 0 1k
+r3 c 0 1k
+.tran 1u 65.536m
+.end

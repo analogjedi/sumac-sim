@@ -2,14 +2,15 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! Bipolar transistor: the Gummel-Poon model, SPICE level 1.
+//! Bipolar transistor: which model a card means, and the Gummel-Poon model, SPICE level 1.
+//! Levels 4 and 9 are VBIC, in `vbic.rs`.
 
 use crate::card::constants::{CELSIUS, K, Q};
 use crate::card::{multiplier, positive, temperature, Card, Cards, Names};
 use crate::compact::{parameters, Batch, BranchNoise, Flow, Instance, Model, SeriesResistor, Shape, NOWHERE};
 use crate::junction::{self, at_temperature, critical_voltage, hold, silicon_gap, thermal_voltage, Depletion};
-use crate::{error, only};
-use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelKind};
+use crate::{error, only, vbic};
+use sumac_circuit::{Circuit, Device, DeviceId, Kind, ModelCard, ModelKind};
 use sumac_device::{BuildError, DeviceBuilder, System, UnknownKind};
 use sumac_num::{real, Dual, Lane, LaneWith, MaskOps};
 use std::collections::BTreeMap;
@@ -65,6 +66,38 @@ pub(crate) const NAMES: Names = Names {
     ignored: &["dcap", "gap1", "gap2"],
 };
 
+/// The levels of the VBIC model: ngspice reads both the same way.
+const VBIC: [f64; 2] = [4.0, 9.0];
+
+/// The names that the card of a bipolar transistor may contain, after its level. A name that
+/// belongs to the other model says so, because the level is then what is wrong.
+fn names(card: &ModelCard) -> Result<&'static Names, String> {
+    if !NAMES.kinds.contains(&card.kind) {
+        return Ok(&NAMES);
+    }
+    let level = card.params.get("level").unwrap_or(1.0);
+    let (names, other, whose) = if level == 1.0 {
+        (&NAMES, &vbic::NAMES, "the VBIC model, which needs level=4".to_string())
+    } else if VBIC.contains(&level) {
+        (&vbic::NAMES, &NAMES, format!("the Gummel-Poon model, level 1, and this card has level={level}"))
+    } else {
+        let xyce = if [10.0, 11.0, 12.0].contains(&level) {
+            ": that is VBIC 1.3 as Xyce numbers it; VBIC 1.2 is level 4 or 9"
+        } else {
+            ""
+        };
+        return Err(format!("model '{}' has level={level}, which is not supported{xyce}", card.name));
+    };
+    if VBIC.contains(&level) {
+        vbic::not_1_3(card)?;
+    }
+    let knows = |names: &Names, name: &str| names.all().any(|n| n == name);
+    match card.params.iter().find(|(n, _)| !knows(names, n.as_str()) && knows(other, n.as_str())) {
+        Some((n, _)) => Err(format!("model '{}' has an unknown parameter '{n}': it belongs to {whose}", card.name)),
+        None => Ok(names),
+    }
+}
+
 /// Builder for all bipolar transistors.
 pub struct Bjt;
 
@@ -74,12 +107,23 @@ impl DeviceBuilder for Bjt {
     }
 
     fn build(&self, circuit: &Circuit, devs: &[DeviceId], sys: &mut System) -> Result<(), BuildError> {
-        let mut cards = Cards::new(circuit, &NAMES);
+        let mut cards = Cards::choosing(circuit, names);
+        let mut vbic = vbic::Transistors::default();
         let mut groups: BTreeMap<Structure, Vec<Instance<Params<f64>>>> = BTreeMap::new();
         for &device in devs {
             let d = &circuit.devices[device as usize];
-            only(d, &["area", "areab", "areac", "m", "temp", "dtemp", "off", "icvbe", "icvce"])?;
-            if d.nodes.len() != 4 {
+            let level = d.model.and_then(|m| circuit.models[m as usize].params.get("level"));
+            let is_vbic = level.is_some_and(|l| VBIC.contains(&l));
+            let known: &[&str] = &["area", "m", "temp", "dtemp", "off", "icvbe", "icvce", "areab", "areac"];
+            only(d, if is_vbic { &known[..7] } else { known })?;
+            let model = d.model.map(|m| &circuit.models[m as usize]);
+            if let (5, false, Some(model)) = (d.nodes.len(), is_vbic, model) {
+                // A level that does not exist is what is wrong in the first place.
+                cards.of(d)?;
+                let why = "a fifth node, for temperature, needs a VBIC model, level 4 or 9";
+                return Err(error(d, format!("{why}; model '{}' is not one", model.name)));
+            }
+            if d.nodes.len() != 4 && !(is_vbic && d.nodes.len() == 5) {
                 return Err(error(
                     d,
                     format!("needs 4 nodes (collector, base, emitter, substrate), has {}", d.nodes.len()),
@@ -93,6 +137,10 @@ impl DeviceBuilder for Bjt {
                 continue;
             }
             let pnp = d.model.is_some_and(|m| circuit.models[m as usize].kind == ModelKind::Pnp);
+            if is_vbic {
+                vbic.add(circuit, device, cards.of(d)?, m, pnp, sys)?;
+                continue;
+            }
             let (structure, params) = parameters(circuit, d, cards.of(d)?, m, pnp, &mut sys.warnings)?;
             let mut unknowns = d.nodes.clone();
             for (present, name, kind) in [
@@ -117,6 +165,7 @@ impl DeviceBuilder for Bjt {
                 Box::new(Batch::<_, 4, 6, 2>::new(model, shape, &instances))
             });
         }
+        vbic.build(circuit, sys);
         Ok(())
     }
 }
@@ -212,7 +261,15 @@ impl Structure {
             }
         }
         let n_private = n_local as usize - 4;
-        Shape { n_local: n_local as usize, n_private, inputs, branches, resistors, polarity: self.polarity() }
+        Shape {
+            n_local: n_local as usize,
+            n_private,
+            inputs,
+            branches,
+            resistors,
+            capacitors: vec![],
+            polarity: self.polarity(),
+        }
     }
 }
 
@@ -286,7 +343,6 @@ fn parameters(
         v if allowed.contains(&v) => Ok(v),
         v => Err(error(d, format!("model '{}' has {name}={v}, which is not supported", card.name))),
     };
-    choice("level", 1.0, &[1.0])?;
     let tlev = choice("tlev", 0.0, &[0.0, 1.0, 3.0])?;
     let tlevc = choice("tlevc", 0.0, &[0.0, 1.0])?;
     let vertical = choice("subs", if pnp { -1.0 } else { 1.0 }, &[1.0, -1.0])? == 1.0;
@@ -713,7 +769,7 @@ impl<const V: usize, const B: usize> Model<V, B, 2> for Transistor {
         ]
     }
 
-    fn internals<L: LaneWith<Dual<L, V>>>(&self, _: &Params<L>, v: &[L; V], flows: &[Flow<L, V>; B]) -> Vec<L> {
+    fn internals<L: LaneWith<Dual<L, V>>>(&self, _: &Params<L>, v: &[L; V], _: &[L; 2], flows: &[Flow<L, V>; B]) -> Vec<L> {
         let i = |b: usize| flows[b].i.v * self.polarity;
         let zero = L::splat(0.0);
         // The delayed current is an unknown, so the slopes that belong to it are

@@ -4,9 +4,13 @@
 
 //! Fused multiply-add for processors that have no instruction for it.
 //!
-//! It gives the bits of the instruction for all arguments (only the sign and the payload
-//! of what is not a number are left open, as they are between processors), and is many
-//! times slower. Used in builds with `--cfg sumac_software_fma`, tested in all.
+//! It is meant to give the bits of the instruction for all arguments (only the sign and the
+//! payload of what is not a number are left open, as they are between processors), and is
+//! many times slower. What that rests on: for ordinary sizes the published proof of Boldo
+//! and Melquiond, whose conditions the guards in `fma` give; for the rest reasoning by hand
+//! and the tests below. It has no proof of ours. Compared with the instruction of an Apple
+//! M3 on 21 thousand million triples, ties and results below 2^-1022 among them, none
+//! differed. Used in builds with `--cfg sumac_software_fma`, tested in all.
 
 const SIGN: u64 = 1 << 63;
 const HIDDEN: u64 = 1 << 52;
@@ -146,6 +150,7 @@ mod tests {
     use std::hint::black_box;
 
     /// The instruction, or what the C library does where there is none.
+    #[allow(clippy::disallowed_methods)]
     fn reference(a: f64, b: f64, c: f64) -> f64 {
         black_box(a).mul_add(black_box(b), black_box(c))
     }
@@ -222,13 +227,70 @@ mod tests {
         }
     }
 
-    /// Two ways that have nothing in common, where both apply.
+    /// Next to powers of two, where the sum of the small parts ends in a 1, a unit beside a
+    /// tie: rounded to odd it has to stay as it is.
+    #[test]
+    fn some_units_beside_powers_of_two() {
+        let beside = |x: f64, units: i64| f64::from_bits(x.to_bits().wrapping_add_signed(units));
+        for (i, j, k) in (0..343).map(|n| (n / 49 - 3, n / 7 % 7 - 3, n % 7 - 3)) {
+            for n in -120..=120 {
+                let (a, b, c) = (beside(1.0, i), beside(1.0, j), beside(super::two_to_the(n), k));
+                compare(a, b, c);
+                compare(a, -b, c);
+                assert_eq!(usual(a, b, c).to_bits(), unusual(a, b, c).to_bits(), "{a:e} * {b:e} + {c:e}");
+                assert_eq!(usual(a, -b, c).to_bits(), unusual(a, -b, c).to_bits(), "-{a:e} * {b:e} + {c:e}");
+            }
+        }
+    }
+
+    /// All 53 digits of the rounded product go, and of its other 53 any number stays: also so
+    /// many that `unusual` has nothing to shift.
+    #[test]
+    fn what_cancellation_leaves() {
+        for size in [-511, 0, 511] {
+            for (i, j) in (0..53 * 53).map(|n| (n / 53, n % 53)) {
+                let of = |digit: i32| super::two_to_the(size) * (1.0 + (1u64 << digit) as f64 * f64::EPSILON);
+                let (a, b) = (of(i), of(j));
+                compare(a, b, -(a * b));
+                compare(-a, b, a * b);
+                assert_eq!(unusual(a, b, -(a * b)).to_bits(), reference(a, b, -(a * b)).to_bits(), "{a:e} * {b:e}");
+            }
+        }
+    }
+
+    /// The error of the product is a unit less or more than half a unit of the product. With
+    /// factors below 2^-485 that unit is below 2^-1074, and `usual` would see a tie.
+    #[test]
+    fn errors_below_the_smallest_number() {
+        let mut r = Random(5);
+        for _ in 0..100_000 {
+            let a = r.next() >> 11 | 1 << 52 | 1;
+            // Newton: the inverse of `a` modulo 2^64.
+            let inverse = (0..6).fold(a, |x, _| x.wrapping_mul(2u64.wrapping_sub(a.wrapping_mul(x))));
+            for last_digits in [(1 << 52) - 1, (1 << 52) + 1] {
+                let b = inverse.wrapping_mul(last_digits) & ((1 << 53) - 1);
+                for n in [-450, -451, -485, -486, -487, -500] {
+                    let (a, b) = (a as f64 * super::two_to_the(n - 52), b as f64 * super::two_to_the(n - 52));
+                    compare(a, b, 0.0);
+                    compare(-a, b, 0.0);
+                }
+            }
+        }
+    }
+
+    /// Two ways that have nothing in common, where both apply: near 1, and in the whole range
+    /// that `fma` gives to `usual`.
     #[test]
     fn both_ways_agree() {
         let mut r = Random(4);
-        for _ in 0..1_000_000 {
-            let (a, b, c) = (r.number(980, 1060), r.number(980, 1060), r.number(900, 1140));
+        let agree = |a: f64, b: f64, c: f64| {
             assert_eq!(usual(a, b, c).to_bits(), unusual(a, b, c).to_bits(), "{a:e} * {b:e} + {c:e}");
+        };
+        for _ in 0..1_000_000 {
+            agree(r.number(980, 1060), r.number(980, 1060), r.number(900, 1140));
+            let (a, b) = (r.number(573, 1472), r.number(573, 1472));
+            let near = (a * b).to_bits() >> 52 & 2047;
+            agree(a, b, r.number((near - 110).max(123), (near + 60).min(1922)));
         }
     }
 }

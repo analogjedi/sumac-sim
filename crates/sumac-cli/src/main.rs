@@ -5,7 +5,7 @@
 //! `sumac run <deck>`: do what a netlist asks for.
 
 use sumac::raw::{remove_file, Format, RawWriter};
-use sumac::{same_file, About, BinWidth, Cancel, Control, Design, Error, ErrorKind, Line, LoadOptions, PlotInfo, Rules, Sink, Step};
+use sumac::{same_file, with_room, About, BinWidth, Cancel, Control, Design, Error, ErrorKind, Line, LoadOptions, PlotInfo, Rules, Sink, Step};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -493,7 +493,8 @@ fn main() -> ExitCode {
         }
     };
     // A bug in a part of the simulator must still end in a message and a status.
-    match std::panic::catch_unwind(|| execute(&args, load)) {
+    let all = || with_room(|| execute(&args, load)).unwrap_or_else(|e| Err(told(e)));
+    match std::panic::catch_unwind(all) {
         Ok(Ok(Outcome::Success)) => ExitCode::SUCCESS,
         Ok(Ok(Outcome::Failure)) => ExitCode::FAILURE,
         // What a shell reports for a program that Ctrl-C ended.

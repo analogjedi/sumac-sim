@@ -79,3 +79,24 @@ fn no_row_after_a_corner_is_made_of_rounding() {
         }
     }
 }
+
+/// Half bridges of transistors as vendors write them, each with nanofarads between nodes inside that only
+/// resistors tie to the rest, and a controlled source that holds one of these nodes. The start gave the charge
+/// back to one end of a capacitor and not to the other. From 3e-4 on it stopped with `time step too small`.
+#[test]
+fn a_start_leaves_both_ends_of_a_capacitor_the_same_charge() {
+    for reltol in [1e-3, 1e-4, 1e-5] {
+        let p = run(&format!(
+            "two halves\n.subckt part 2 1 3\nca 12 8 1.2n\ncin 6 8 1.5n\ndbody 7 5 body\nldrain 2 5 1n\nlsource 3 7 1n\n\
+             rlgate 1 9 30\nrldrain 2 5 10\nrlsource 3 7 10\nrgate 9 20 2\nrsource 8 7 2m\nevthres 6 21 19 8 1\nrlin 20 6 0.1\n\
+             .model body d(is=7e-12 rs=2.5m n=1.04 cjo=1.1n tt=30n m=0.55)\n.ends\nvd dd 0 30\nx1 dd gh sw part\n\
+             x2 sw gl 0 part\nvl gli 0 10\nrl gli gl 5\nl1 sw out 10u ic=2\nc1 out 0 20u ic=12\n\
+             .options reltol={reltol}\n.tran 5n 0.1u uic\n.end\n"
+        ));
+        assert_eq!((p.signal("i(l1)").unwrap()[0], p.signal("v(out)").unwrap()[0]), (2.0, 12.0));
+        // The coil takes its current through the lower diode: 12 V and what falls there on 10 uH.
+        let got = at(&p, "i(l1)", 0.1e-6);
+        let falls = 0.1e-6 * (12.0 + 0.75) / 10e-6;
+        assert!((2.0 - got - falls).abs() < 0.1 * falls, "at {reltol}: {got} A");
+    }
+}

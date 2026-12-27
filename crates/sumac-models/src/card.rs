@@ -11,12 +11,7 @@ use std::collections::HashMap;
 
 /// Physical constants with the values ngspice uses (CODATA 2014).
 pub(crate) mod constants {
-    /// Elementary charge, coulombs.
-    pub const Q: f64 = 1.6021766208e-19;
-    /// Boltzmann's constant, joules per kelvin.
-    pub const K: f64 = 1.38064852e-23;
-    /// Zero Celsius in kelvin.
-    pub const CELSIUS: f64 = 273.15;
+    pub use sumac_circuit::constants::{CELSIUS, K, Q};
     /// 27 Celsius in kelvin: where SPICE's silicon formulas are anchored.
     pub const REFERENCE: f64 = 27.0 + CELSIUS;
     /// Permittivity of vacuum, F/m.
@@ -98,22 +93,34 @@ impl Card {
     }
 }
 
+/// Finds the names that a card may contain, where that depends on what is on it, or says why
+/// there is no such model.
+type Choose = Box<dyn Fn(&ModelCard) -> Result<&'static Names, String>>;
+
 /// The cards of a circuit, each read once however many devices use it.
 pub(crate) struct Cards<'a> {
     circuit: &'a Circuit,
-    names: &'static Names,
+    choose: Choose,
     read: HashMap<ModelId, Card>,
 }
 
 impl<'a> Cards<'a> {
     pub fn new(circuit: &'a Circuit, names: &'static Names) -> Self {
-        Cards { circuit, names, read: HashMap::new() }
+        Cards::choosing(circuit, move |_| Ok(names))
+    }
+    /// Cards whose `level` or another parameter decides which names they may contain.
+    pub fn choosing(
+        circuit: &'a Circuit,
+        choose: impl Fn(&ModelCard) -> Result<&'static Names, String> + 'static,
+    ) -> Self {
+        Cards { circuit, choose: Box::new(choose), read: HashMap::new() }
     }
     /// The card of a device that must have one.
     pub fn of(&mut self, d: &Device) -> Result<&Card, BuildError> {
         let id = d.model.ok_or_else(|| error(d, "needs a model"))?;
         if let std::collections::hash_map::Entry::Vacant(slot) = self.read.entry(id) {
-            slot.insert(Card::read(&self.circuit.models[id as usize], self.names).map_err(|m| error(d, m))?);
+            let card = &self.circuit.models[id as usize];
+            slot.insert((self.choose)(card).and_then(|names| Card::read(card, names)).map_err(|m| error(d, m))?);
         }
         Ok(&self.read[&id])
     }

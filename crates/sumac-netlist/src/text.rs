@@ -13,6 +13,8 @@
 //! messages, can be counted from its position.
 
 use crate::block::{is_card, Aside};
+use crate::number::{signed, Place};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -85,6 +87,17 @@ impl SourceFile {
             }
             Err(bad) => Err((1 + line_ends(&bytes[..bad.offset]).count(), bad.message)),
         }
+    }
+
+    /// A file that holds no statements but the points of a waveform. `None` if that is no text.
+    pub fn table(path: PathBuf, mut bytes: Vec<u8>) -> Option<Self> {
+        if bytes.starts_with(b"\xef\xbb\xbf") {
+            bytes[..3].fill(b' ');
+        }
+        // This would count as the end of a line.
+        bytes.iter_mut().filter(|b| **b == JOIN).for_each(|b| *b = b' ');
+        let text = String::from_utf8(bytes).ok().filter(|t| !t.contains('\0'))?;
+        Some(SourceFile { path, text, statements: Vec::new(), blocks: Vec::new(), line_ends: OnceLock::new() })
     }
 
     /// Line number, from 1, of a position in `text`.
@@ -168,9 +181,12 @@ fn clean(text: &mut [u8], skip_title: bool) -> Result<Cleaned, Bad> {
     // Everything but file names is read without regard to case.
     for &(start, end) in &statements {
         let s = &mut text[start as usize..end as usize];
-        if !names_a_file(s) && !has_prefix(s, b".title") {
-            s.make_ascii_lowercase();
+        if names_a_file(s) || has_prefix(s, b".title") {
+            continue;
         }
+        let name = table_name(s).unwrap_or(0..0);
+        s[..name.start].make_ascii_lowercase();
+        s[name.end..].make_ascii_lowercase();
     }
     Ok((statements, blocks))
 }
@@ -208,6 +224,53 @@ fn has_prefix(s: &[u8], prefix: &[u8]) -> bool {
 
 fn names_a_file(s: &[u8]) -> bool {
     has_prefix(s, b".inc") || has_prefix(s, b".lib")
+}
+
+/// Where a source has the name of the file with the points of its `pwl`, with quotes if there are
+/// any: after `pwl file=` or `pwl file`, with or without a bracket.
+pub(crate) fn table_name(s: &[u8]) -> Option<Range<usize>> {
+    if !matches!(s.first(), Some(b'v' | b'V' | b'i' | b'I')) {
+        return None;
+    }
+    let separates = |b: u8| is_blank(b) || matches!(b, b',' | b'(' | b')' | b'=');
+    let skip = |from: usize, which: &dyn Fn(u8) -> bool| s[from..].iter().position(|&b| !which(b)).map_or(s.len(), |n| from + n);
+    let word_end = |from: usize| match s[from] {
+        q @ (b'\'' | b'"') => s[from + 1..].iter().position(|&b| b == q).map_or(s.len(), |n| from + n + 2),
+        b'{' => s[from..].iter().position(|&b| b == b'}').map_or(s.len(), |n| from + n + 1),
+        _ => skip(from, &|b| !separates(b)),
+    };
+    let (mut at, mut words) = (0, 0);
+    loop {
+        let from = skip(at, &separates);
+        if from == s.len() {
+            return None;
+        }
+        // Before this come the name and the nodes, which may be called anything. After a `=` it is
+        // the function of this name.
+        let is_value = s[at..from].contains(&b'=');
+        at = word_end(from);
+        words += 1;
+        if words > 3 && !is_value && s[from..at].eq_ignore_ascii_case(b"pwl") {
+            break;
+        }
+    }
+    let from = skip(at, &|b| is_blank(b) || b == b'(');
+    let to = skip(from, &|b| !separates(b));
+    if !s[from..to].eq_ignore_ascii_case(b"file") {
+        return None;
+    }
+    let mut start = skip(to, &is_blank);
+    let equals = s.get(start) == Some(&b'=');
+    if equals {
+        start = skip(start + 1, &is_blank);
+    }
+    let end = match s.get(start)? {
+        b'\'' | b'"' => word_end(start),
+        _ => skip(start, &|b| !is_blank(b) && !matches!(b, b',' | b'(' | b')')),
+    };
+    // `pwl(file 1 2n 3)` begins with a parameter called `file`.
+    let number = || std::str::from_utf8(&s[start..end]).is_ok_and(|w| signed(&w.to_ascii_lowercase(), Place::Value).is_some());
+    (end > start && (equals || !number())).then_some(start..end)
 }
 
 /// Finds the end of the statement text on this line and the end of the line.
@@ -290,6 +353,30 @@ mod tests {
     #[test]
     fn case_is_kept_for_file_names_only() {
         assert_eq!(read("R1 A b 1K\n.INCLUDE \"Dir//File.Lib\" // x\n.Lib 'A' TT"), ["r1 a b 1k", ".INCLUDE \"Dir//File.Lib\"", ".Lib 'A' TT"]);
+    }
+
+    #[test]
+    fn names_of_tables() {
+        let name = |s: &str| table_name(s.as_bytes()).map(|r| s[r].to_string());
+        for text in ["v1 a 0 pwl file=T.x", "V1 (a, 0) PWL( File = T.x )", "i1 a 0 dc {1 + 2} pwl file T.x td=1", "v1 a 0 dc=1 pwl(file T.x) r=0"] {
+            assert_eq!(name(text).as_deref(), Some("T.x"), "{text}");
+        }
+        assert_eq!(name("v1 a 0 pwl file \"My T.x\" td=1").as_deref(), Some("\"My T.x\""));
+        assert_eq!(name("v1 a 0 pwl file='../T,x'").as_deref(), Some("'../T,x'"));
+        for text in [
+            "v1 pwl file 3",
+            "v1 a pwl file 3",
+            "v1 a 0 pwl(file 1 2n 3)",
+            "v1 a 0 dc=pwl(file,0,0,1,1)",
+            "v1 a 0 dc {pwl(file,0,0,1,1)}",
+            "v1 a 0 sin file=x",
+            "v1 a 0 pwl file",
+            "v1 a 0 pwl file=",
+            "r1 a 0 pwl file=x",
+        ] {
+            assert_eq!(name(text), None, "{text}");
+        }
+        assert_eq!(read("V1 A 0 PWL(FILE=\"Dir/T.x\") TD=1N"), ["v1 a 0 pwl(file=\"Dir/T.x\") td=1n"]);
     }
 
     #[test]

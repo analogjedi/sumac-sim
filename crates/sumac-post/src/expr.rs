@@ -502,7 +502,7 @@ impl<'a> Reader<'a> {
         if self.eat("+") {
             return self.nested(Self::sign);
         }
-        if self.quoted && self.rest().starts_with('!') && !self.rest().starts_with("!=") {
+        if self.quoted && (self.rest().starts_with('~') || self.rest().starts_with('!') && !self.rest().starts_with("!=")) {
             self.at += 1;
             return Ok(Node::Not(Box::new(self.nested(Self::sign)?)));
         }
@@ -616,6 +616,11 @@ impl<'a> Reader<'a> {
             self.at = before;
             return Ok(Node::Name { name, quoted: self.quoted });
         }
+        if let Some(end) = vector_end(&name, self.rest()) {
+            let inner: String = self.rest()[..end].to_lowercase().split_whitespace().collect();
+            self.at += end + 1;
+            return Ok(Node::Name { name: format!("{name}({inner})"), quoted: self.quoted });
+        }
         self.call(name)
     }
 
@@ -684,6 +689,15 @@ impl<'a> Reader<'a> {
         }
         Err(Problem::new(format!("')' is missing at the end of '{}'", brief(self.text))))
     }
+}
+
+/// Where the bracket ends in a vector's own name that looks like the call of a function, `None` if it
+/// is a call. `rest` begins behind the bracket.
+fn vector_end(name: &str, rest: &str) -> Option<usize> {
+    let short = name.rsplit('.').next()?;
+    let end = rest.find(')')?;
+    let is_number = !rest[..end].is_empty() && rest[..end].bytes().all(|b| b.is_ascii_digit());
+    (short == "output_impedance_at_v" || matches!(short, "pole" | "zero") && is_number).then_some(end)
 }
 
 /// A name in lower case and without blanks around it.

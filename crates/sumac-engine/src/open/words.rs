@@ -30,7 +30,7 @@ fn list(names: &[String]) -> String {
 }
 
 /// `1.5 mA`.
-fn amount(x: f64, unit: &str) -> String {
+pub(crate) fn amount(x: f64, unit: &str) -> String {
     const PREFIXES: [(&str, f64); 13] = [
         ("E", 1e18),
         ("P", 1e15),
@@ -108,10 +108,17 @@ pub enum Topic {
     Groundless,
     /// The same where a device depends on their voltage. Perhaps a connection is missing.
     Floating,
+    /// Nodes that charge alone holds, at gates whose charge depends on the way there: see
+    /// [`sumac_device::DeviceBatch::counts_along`].
+    Way,
     /// Resistors whose value is an expression that gives less than 0 ohms at the operating point,
     /// and more where all voltages and currents are 0. No operating point without that has been
     /// found.
     Negative,
+    /// Integrals over time that are part of loops, with the values at which those rest.
+    Settled,
+    /// The same where no value was found at which the loop rests.
+    Restless,
 }
 
 /// Something that the user may want to know, and that is no reason to worry in general.
@@ -133,7 +140,7 @@ impl Remark {
     pub fn is_warning(&self) -> bool {
         matches!(
             self.topic,
-            Topic::Bare | Topic::FedNodes | Topic::FedCoils | Topic::Groundless | Topic::Floating | Topic::Negative
+            Topic::Bare | Topic::FedNodes | Topic::FedCoils | Topic::Groundless | Topic::Floating | Topic::Way | Topic::Negative | Topic::Restless
         )
     }
 
@@ -279,6 +286,33 @@ impl fmt::Display for Remark {
                 if n == 1 { "its" } else { "their" },
                 plural(n),
                 if n == 1 { "It is" } else { "Each is" }
+            ),
+            (Topic::Settled, n) => write!(
+                f,
+                "the operating point is where {}, {} over time in a loop: what {} is 0 there. A transient analysis without uic \
+                 starts there as well. For a start of its own write idt(x, 0), or name the integral in .ic",
+                self.with_levels("V"),
+                if n == 1 { "an integral" } else { "integrals" },
+                if n == 1 { "it integrates" } else { "they integrate" }
+            ),
+            (Topic::Restless, n) => write!(
+                f,
+                "{names}, {} over time in a loop, {} held at the start: what {} is not 0 there, and no value was found at \
+                 which it is. The circuit does not rest at this operating point. If it should, let the integral leak, as \
+                 1/(s+1m) does in place of 1/s",
+                if n == 1 { "an integral" } else { "integrals" },
+                if n == 1 { "is" } else { "are" },
+                if n == 1 { "it integrates" } else { "they integrate" }
+            ),
+            (Topic::Way, n) => write!(
+                f,
+                "node{} {names} {} held by charge alone and touch{} the gate{} of {}: the charge of such a gate depends on the \
+                 way it was reached; the level given here counts it from 0 V along a straight line",
+                plural(n),
+                if n == 1 { "is" } else { "are" },
+                if n == 1 { "es" } else { "" },
+                plural(self.devices.len()),
+                list(&self.devices)
             ),
             (Topic::Negative, n) => {
                 let one = |(name, at): (&String, &[f64; 2])| {
@@ -655,10 +689,28 @@ impl<'a> Names<'a> {
                 levels: Vec::new(),
                 devices: self.devices(floating.iter().filter_map(|t| t.noticed_by).collect()),
             },
+            self.ways(laws),
         ];
         all.iter_mut().for_each(|r| once(&mut r.names));
         all.retain(|r| !r.names.is_empty());
         all
+    }
+
+    /// The nodes of these laws at gates whose charge depends on the way there.
+    fn ways(&self, laws: &[&Law]) -> Remark {
+        let islands = laws.iter().flat_map(|l| &l.regions).map(|(r, _)| r).filter(|r| !r.is_ring());
+        let open: HashSet<Unknown> = islands.flat_map(|r| &r.rows).map(|m| m.0).collect();
+        let (mut names, mut devices) = (Vec::new(), Vec::new());
+        for b in self.sys.batches.iter().filter(|b| !open.is_empty() && b.counts_along()) {
+            for &id in &b.topology().devices {
+                let d = &self.circuit.devices[id as usize];
+                let Some(gate) = d.nodes.get(1).filter(|n| d.kind == Kind::Mosfet && open.contains(n)) else { continue };
+                let level = d.model.map_or(1.0, |m| self.circuit.models[m as usize].params.get_or("level", 1.0));
+                names.push(format!("'{}'", self.sys.name(*gate)));
+                devices.push(format!("'{}' (level {level})", d.name));
+            }
+        }
+        Remark { topic: Topic::Way, names, levels: Vec::new(), devices }
     }
 
     /// Those of these laws, by their rows, whose island has nothing but gates or a single

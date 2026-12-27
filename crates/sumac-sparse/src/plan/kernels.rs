@@ -15,11 +15,11 @@
 use super::{Group, Plan, References, MAX_WIDTH};
 use crate::Scalar;
 use sumac_num::math::fma;
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon", not(sumac_software_fma)))]
 use sumac_num::C64;
 #[cfg(any(
-    all(target_arch = "aarch64", target_feature = "neon"),
-    all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma")
+    all(target_arch = "aarch64", target_feature = "neon", not(sumac_software_fma)),
+    all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma", not(sumac_software_fma))
 ))]
 use std::any::TypeId;
 
@@ -327,7 +327,8 @@ unsafe fn tile<T: Scalar, const R: usize, const C: usize>(
 /// The sums that a tile adds to its targets, by columns: zero minus the `width`
 /// products for each entry, one fused operation after another. The largest tile has
 /// a form of its own where the compiler does not find a good one. It performs the
-/// same operations on each entry in the same order, so no result depends on it.
+/// same operations on each entry in the same order, so no result depends on it. A build
+/// with `--cfg sumac_software_fma` has none of these forms, whatever its processor can do.
 ///
 /// # Safety
 /// The blocks must have `width` columns of `R` rows and `width` rows of `C` columns.
@@ -337,19 +338,19 @@ unsafe fn products<T: Scalar, const R: usize, const C: usize>(
     l: (*const T, usize),
     u: (*const T, usize),
 ) -> [[T; R]; C] {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(sumac_software_fma)))]
     if R == 8 && C == 4 && TypeId::of::<T>() == TypeId::of::<f64>() {
         let sum = neon::products_8_by_4(width, (l.0.cast(), l.1), (u.0.cast(), u.1));
         // SAFETY: with this `T`, `R` and `C` both sides are the same type.
         return std::mem::transmute_copy::<[[f64; 8]; 4], [[T; R]; C]>(&sum);
     }
-    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+    #[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma", not(sumac_software_fma)))]
     if R == 8 && C == 4 && TypeId::of::<T>() == TypeId::of::<f64>() {
         let sum = avx2::products_8_by_4(width, (l.0.cast(), l.1), (u.0.cast(), u.1));
         // SAFETY: with this `T`, `R` and `C` both sides are the same type.
         return std::mem::transmute_copy::<[[f64; 8]; 4], [[T; R]; C]>(&sum);
     }
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+    #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(sumac_software_fma)))]
     if (R == 8 || R == 4) && C == 4 && TypeId::of::<T>() == TypeId::of::<C64>() {
         let mut sum = [[C64::ZERO; R]; C];
         for i in (0..R).step_by(4) {
@@ -374,7 +375,7 @@ unsafe fn products<T: Scalar, const R: usize, const C: usize>(
     sum
 }
 
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
+#[cfg(all(target_arch = "aarch64", target_feature = "neon", not(sumac_software_fma)))]
 mod neon {
     use sumac_num::C64;
     use std::arch::aarch64::*;
@@ -453,7 +454,7 @@ mod neon {
     }
 }
 
-#[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma"))]
+#[cfg(all(target_arch = "x86_64", target_feature = "avx2", target_feature = "fma", not(sumac_software_fma)))]
 mod avx2 {
     use std::arch::x86_64::{_mm256_fnmadd_pd, _mm256_loadu_pd, _mm256_set1_pd, _mm256_setzero_pd, _mm256_storeu_pd};
 
@@ -638,6 +639,16 @@ impl Plan {
     /// Solve with the factors in `v`. `x` holds the right-hand side by row
     /// place on entry and the solution by column place on return.
     pub fn solve<T: Scalar>(&self, v: &[T], x: &mut [T]) {
+        assert_eq!(v.len(), self.len);
+        assert_eq!(x.len(), self.order.row.len());
+        // SAFETY: the lists were made for this plan, and the lengths are those that it demands.
+        if !unsafe { self.short.solve(v.as_ptr(), x.as_mut_ptr()) } {
+            self.solve_groups(v, x);
+        }
+    }
+
+    /// [`Plan::solve`] with the kernels.
+    pub(super) fn solve_groups<T: Scalar>(&self, v: &[T], x: &mut [T]) {
         assert_eq!(v.len(), self.len);
         assert_eq!(x.len(), self.order.row.len());
         let (v, x) = (v.as_ptr(), x.as_mut_ptr());

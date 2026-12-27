@@ -162,7 +162,7 @@ pub fn noise_analysis(c: &Circuit) -> Analysis {
 }
 
 pub fn at(x: &[f64]) -> EvalCx<'_> {
-    EvalCx { x, time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 }
+    EvalCx { x, from: &[], time: 0.0, charges: true, derivatives: true, limiting: Limiting::Off, gmin: 1e-12 }
 }
 
 pub fn evaluate(b: &dyn DeviceBatch, x: &[f64]) -> Evaluated {

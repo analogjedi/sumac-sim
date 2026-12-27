@@ -1,0 +1,5 @@
+A random value that comes late: 4 V until 25 us
+v1 a 0 dc 1 trrandom(2 10u 25u 0.1 3)
+r1 a 0 1k
+.tran 0.1u 100u
+.end

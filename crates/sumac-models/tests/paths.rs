@@ -93,3 +93,23 @@ fn sources_given_by_expressions() {
     assert!(!joined(&charge.current, 0, 1) && joined(&charge.charge, 0, 1));
     assert_eq!(all.len(), 3);
 }
+
+/// Every node inside a transistor is held by the one resistor that leads to it from outside. That along the channel, and
+/// those that lead to no node of the transistor's own, hold none.
+#[test]
+fn what_holds_the_nodes_inside_a_mosfet() {
+    let ties = |card: &str| {
+        let sys = lower(&read(&format!("t\nm1 d g s b n\n.model n nmos {card}\n.control\n"), false), &sumac_models::builders()).unwrap();
+        let mut all = Vec::new();
+        for b in &sys.batches {
+            b.ties(&mut |inner, outer, g| all.push(format!("{} {} {:.3}", sys.name(inner), sys.name(outer), 1.0 / g)));
+        }
+        all.sort();
+        all
+    };
+    let four = ["m1#body b 4.000", "m1#drain d 1.000", "m1#gate g 3.000", "m1#source s 2.000"];
+    assert_eq!(ties("rd=1 rs=2 rg=3 rb=4 rds=5"), four);
+    assert_eq!(ties("rd=1 rds=5"), ["m1#drain d 1.000"]);
+    assert_eq!(ties("rs=2 rds=5"), ["m1#source s 2.000"]);
+    assert!(ties("rds=5").is_empty());
+}

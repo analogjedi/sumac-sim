@@ -40,6 +40,8 @@ pub(crate) struct Links {
 /// megohm that is a volt.
 struct Island {
     nodes: Vec<Unknown>,
+    /// The one of them that stands for how high it lies: see [`Joined`].
+    root: Unknown,
     /// Of each of the resistors its end inside, the one outside and its conductance.
     ties: Vec<(Unknown, Unknown, f64)>,
 }
@@ -142,6 +144,21 @@ impl Links {
             island.nodes.iter().for_each(|&u| x[u as usize] -= lift);
         }
     }
+    /// Whatever goes on inside an island, its charges `q` add up to as much as those that it was `given`, as
+    /// only resistors tie it to the rest. Where some of its nodes got back what they were given and others
+    /// did not, one end of a capacitor has a charge that is missing at the other. The equation that says
+    /// how high the island lies has no place for that, and no point would pass. So the one of the others
+    /// that has moved farthest makes up for it.
+    pub fn even_out(&self, q: &mut [f64], given: &[f64], got_back: impl Fn(Unknown) -> bool) {
+        for island in &self.islands {
+            let moved = |q: &[f64], u: Unknown| q[u as usize] - given[u as usize];
+            let others = island.nodes.iter().copied().filter(|&u| !got_back(u));
+            let farthest = others.max_by(|&a, &b| moved(q, a).abs().total_cmp(&moved(q, b).abs()));
+            if let Some(u) = farthest {
+                q[u as usize] -= island.nodes.iter().fold(0.0, |sum, &u| sum + moved(q, u));
+            }
+        }
+    }
     /// What flows into each island at `x`: through its ties, and from what holds each unknown by the
     /// conductance `hold` where it was at `from`.
     pub fn lifts(&self, x: &[f64], hold: impl Fn(Unknown) -> f64, from: &[f64]) -> Vec<f64> {
@@ -150,6 +167,11 @@ impl Links {
             island.nodes.iter().fold(ties, |i, &u| i - hold(u) * (x[u as usize] - from[u as usize]))
         };
         self.islands.iter().map(flows).collect()
+    }
+    /// The nodes of the island whose level this one stands for, itself among them. None if it stands
+    /// for none.
+    pub fn stood_for(&self, u: Unknown) -> &[Unknown] {
+        self.islands.iter().find(|island| island.root == u).map_or(&[], |island| &island.nodes)
     }
     pub fn is_empty(&self) -> bool {
         self.links.is_empty()
@@ -217,8 +239,12 @@ fn islands(sys: &System, links: &[(Unknown, Unknown, f64)]) -> Vec<Island> {
             let ties: Vec<_> = ties.map(|&(a, b, g)| if inside(a) { (a, b, g) } else { (b, a, g) }).collect();
             // Something that gives current is left to the equations.
             if ties.iter().all(|t| t.2 > 0.0) {
-                let nodes = (1..sys.len() as Unknown).filter(|&u| node(u) && inside(u)).collect();
-                found.push(Island { nodes, ties });
+                let nodes: Vec<Unknown> = (1..sys.len() as Unknown).filter(|&u| node(u) && inside(u)).collect();
+                // Its largest capacitor hangs on one that lies still while others go to 1e10 V in a jump.
+                let link = links.iter().find(|l| inside(l.1)).expect("every island has one");
+                let above = |u: &Unknown| links.iter().find(|l| l.0 == *u).map(|l| l.1);
+                let root = std::iter::successors(Some(link.1), above).last().expect("at least itself");
+                found.push(Island { nodes, root, ties });
             }
         }
         parts.unite(&[a, b]);
@@ -298,9 +324,7 @@ impl Joined {
         own_places.iter().for_each(|&(a, b)| above[a] = Some(b));
         let (mut roots, mut counted) = (Vec::new(), Vec::new());
         for island in &links.islands {
-            // Its largest capacitor hangs on one that lies still while others go to 1e10 V in a jump.
-            let link = links.links.iter().find(|l| island.nodes.contains(&l.1)).expect("every island has one");
-            let root = std::iter::successors(Some(node(link.1)), |&u| above[u]).last().expect("at least itself");
+            let root = node(island.root);
             roots.push(root);
             for top in island.nodes.iter().filter_map(|&u| place(u)) {
                 if top != root && above[top].is_none() {
@@ -385,8 +409,9 @@ impl Joined {
     /// Form the matrix from `plain`, for steps in which charges count `alpha` times. `held` is what holds
     /// each unknown, which is in `plain` as well, if anything does.
     pub fn matrix(&self, plain: &[f64], alpha: f64, held: Option<&[f64]>, a: &mut [f64]) {
+        let sums = self.from.with(plain);
         for (k, a) in a.iter_mut().enumerate() {
-            *a = self.from.of(k).iter().fold(0.0, |s, &e| s + plain[e as usize]);
+            *a = sums.onto(k, 0.0);
         }
         self.own.iter().for_each(|&(k, c)| a[k] += alpha * c);
         self.tied.iter().for_each(|&(k, g)| a[k] += g);
@@ -455,6 +480,20 @@ mod tests {
         let mut x = [0.0, 13.0, 1.0, 1.0, 7.0];
         links.level(&mut x);
         assert_eq!(x, [0.0, 12.0, 0.0, 0.0, 7.0]);
+    }
+
+    #[test]
+    fn an_island_holds_what_it_was_given() {
+        let links = Links::new(&system(1e6, None), 1e-9, 1e5);
+        let given = [0.0, 1.0, 2.0, 3.0, 4.0];
+        // Nodes 1 to 3 are the island. The first two got back what they were given, and the third did not.
+        let mut q = [0.0, 1.0, 2.0, 3.5, 5.0];
+        links.even_out(&mut q, &given, |u| u < 3);
+        assert_eq!(q, [0.0, 1.0, 2.0, 3.0, 5.0]);
+        // Of several others it is the one that has moved farthest.
+        let mut q = [0.0, 1.0, 1.75, 3.5, 5.0];
+        links.even_out(&mut q, &given, |u| u == 1);
+        assert_eq!(q, [0.0, 1.0, 1.75, 3.25, 5.0]);
     }
 
     #[test]

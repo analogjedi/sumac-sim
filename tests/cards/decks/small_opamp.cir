@@ -1,0 +1,24 @@
+two stages with a miller capacitor, at a gain of ten
+vcc vcc 0 5
+vee vee 0 -5
+vin in 0 dc 0.1 ac 1
+q1 c1 fb e qn
+q2 c2 in e qn
+q3 c1 c1 vcc qp
+q4 c2 c1 vcc qp
+it e vee 20u
+q5 out c2 vcc qp
+r5 out vee 20k
+cm c2 z 10p
+rz z out 500
+rf out fb 10k
+rg fb 0 1.1k
+cl out 0 50p
+.model qn npn(bf=150 is=1e-16 vaf=80 cje=0.5p cjc=0.3p tf=0.2n)
+.model qp pnp(bf=60 is=1e-16 vaf=50 cje=0.5p cjc=0.4p tf=2n)
+.options reltol=1e-6 vntol=1e-9 abstol=1e-15
+.tf v(out) vin
+.sens v(out)
+.pz in 0 out 0 vol pz
+.ac dec 5 1k 1.0001g
+.end

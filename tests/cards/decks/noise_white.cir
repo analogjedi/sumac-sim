@@ -1,0 +1,7 @@
+100,000 samples of white noise on a DC value
+.param seed=1
+.options seed={seed}
+v1 a 0 dc 2 trnoise(1m 1u)
+r1 a 0 1k
+.tran 1u 100m
+.end

@@ -24,7 +24,7 @@ pub(crate) mod point;
 mod rows;
 
 use crate::drive::Drive;
-use crate::equations::{Equations, Hold, Mode, Slopes, Values};
+use crate::equations::{Equations, Hold, Mode, Slopes, Values, Way};
 use crate::follow::{coupled, Coupled, Follow};
 use crate::history::{cubic, History};
 use crate::joined::Links;
@@ -32,7 +32,7 @@ use crate::op::tolerance;
 use crate::reduced::Reduced;
 use crate::solver::{describe, finite, Reference, Solver};
 use crate::time::{instant, RESOLUTION};
-use crate::{Core, Error};
+use crate::{Core, Error, ErrorTerm, Place, SetBy};
 use drawn::{Breaks, Drawing, Growth};
 use event::{Before, Change, Search};
 use sumac_circuit::{Integration, Options};
@@ -440,6 +440,8 @@ pub(crate) struct Stepper {
     /// What sources added at the committed point.
     drive0: Vec<f64>,
     ahead: Ahead,
+    /// What `h` comes from.
+    set_by: SetBy,
 }
 
 struct Inner {
@@ -484,6 +486,10 @@ struct Proposal {
     /// See [`Stepper::bent`], and whether longer steps had an error of more than currents.
     bent: Option<Unknown>,
     refused: bool,
+    /// What set its length, what sets that of the next, and the largest term of its error.
+    set_by: SetBy,
+    next_by: SetBy,
+    error_term: ErrorTerm,
 }
 
 /// What there is to know of the way through a step.
@@ -609,14 +615,14 @@ impl Stepper {
         // What the sums lose of each farad.
         let lost = f64::EPSILON / instant(EARLY * stop);
         eq.links = Links::new(&eq.sys, math::max(LARGE, LOST / lost), lost / (UNMOVED * opt.reltol));
-        eq.count_from_points(!eq.links.is_empty());
+        eq.count_from_points(!eq.links.is_empty() || eq.counts_along());
         let n = eq.len();
         let zero = || vec![0.0; n];
         let mut values = eq.values();
         let mut b = zero();
         drive.at(0.0, &mut b);
         let mode =
-            Mode { time: 0.0, charges: true, derivatives: true, sums: false, limiting: Limiting::Adopt, hold: Hold::None, gmin: opt.gmin };
+            Mode { time: 0.0, charges: true, way: Way::On, derivatives: true, sums: false, limiting: Limiting::Adopt, hold: Hold::None, gmin: opt.gmin };
         eq.eval(x, &b, mode, &mut values, pool);
         if let Some(e) = eq.invalid(&values, true) {
             return Err(e);
@@ -624,16 +630,16 @@ impl Stepper {
         // Devices start out remembering the state they are in.
         values.memory.copy_from_slice(&values.new_memory);
         let mut q0 = zero();
-        if eq.links.is_empty() {
+        if !eq.counts_from_points() {
             q0.copy_from_slice(&values.charge);
         }
         for &(u, q) in q_shift {
             q0[u as usize] += q;
         }
-        if !eq.links.is_empty() {
+        if eq.counts_from_points() {
             // The charges of devices come last: beside that of a large capacitor they would lose digits.
-            eq.count_from(x, &values.q, &mut [&mut values.charge]);
-            eq.count_from(&as_charged(eq, x, !q_shift.is_empty()), &values.q, &mut [&mut q0]);
+            eq.count_from(x, x, &mut values.q, &mut [&mut values.charge]);
+            eq.count_from(&as_charged(eq, x, !q_shift.is_empty()), x, &mut values.q, &mut [&mut q0]);
             q0.iter_mut().zip(&values.charge).for_each(|(q0, q)| *q0 += q);
         }
         let mut history = History::new(eq.len());
@@ -784,6 +790,7 @@ impl Stepper {
                 curve_next: zero(),
                 length_next: 0.0,
             },
+            set_by: SetBy::Restart,
         };
         s.x1.copy_from_slice(x);
         s.measure(eq, false);
@@ -808,7 +815,7 @@ impl Stepper {
     /// Two times closer together than this are one instant at time `t`, and no step
     /// is shorter. Near the start, where the time itself is next to nothing, the
     /// voltages are not, and their rounding is what counts.
-    fn instant(&self, t: f64) -> f64 {
+    pub fn instant(&self, t: f64) -> f64 {
         instant(greater(t, self.early))
     }
     /// Where the next step begins: the time of the last solution, earlier than the
@@ -905,13 +912,23 @@ impl Stepper {
                 start: None,
                 bent: None,
                 refused: false,
+                set_by: SetBy::End,
+                next_by: self.set_by,
+                error_term: ErrorTerm::NotDrawn,
             });
             return Ok(limit);
         }
         // A corner in the same instant as the limit is at the limit, as two corners
         // that close are one: in a step from the one to the other no wave moves.
         let end = if limit - self.corner <= last { limit } else { self.corner };
-        let own = self.h.min(self.max_step);
+        // Only the first step after a ramp corner needs this bound. Respect
+        // the same rounding floor as at every other restart.
+        let ramp = if self.starts_afresh() {
+            core.drive.ramp_step(self.time, shortest, &core.opt).max(self.fewest * shortest)
+        } else {
+            f64::INFINITY
+        };
+        let own = self.h.min(self.max_step).min(ramp);
         let mut h = own.min(self.held);
         self.is_held = h < own;
         let mut points = self.history.len();
@@ -946,21 +963,40 @@ impl Stepper {
             let left = end - from;
             // Land exactly on the end, and avoid leaving a sliver before it.
             h = greater(h, shortest);
+            // Whatever shortens the step from here on takes the place of the reason before it.
+            let mut set_by = if self.retry {
+                SetBy::Refused
+            } else if self.is_held {
+                SetBy::Held
+            } else if h >= ramp {
+                // The first step after a corner, as one that `restart` has shortened.
+                SetBy::Restart
+            } else if h >= self.max_step {
+                SetBy::Longest
+            } else {
+                self.set_by
+            };
             let (mut t1, mut dt) = if let Some(t) = search.aim.filter(|&t| t < end - last) {
+                set_by = SetBy::Event;
                 (t, t - from)
             } else if h >= left * (1.0 - 1e-9) || left < 2.0 * last {
+                set_by = SetBy::End;
                 (end, left)
+            } else if 2.0 * h > left {
+                set_by = SetBy::Half;
+                (from + 0.5 * left, 0.5 * left)
             } else {
-                let dt = if 2.0 * h > left { 0.5 * left } else { h };
-                (from + dt, dt)
+                (from + h, h)
             };
             let mut jump = self.jumps || self.fold;
             settling &= !jump && self.last < left - last;
             if settling {
                 (t1, dt) = (from + self.last, self.last);
+                set_by = SetBy::Settling;
             }
             self.aimed = !jump && !settling && search.aim.is_some_and(|t| t < end - last);
             if jump {
+                set_by = SetBy::Jump;
                 (t1, dt) = if quick.next < left - last { (from + quick.next, quick.next) } else { (end, left) };
             } else if self.acts_by_itself && search.aim.is_none() && !settling {
                 let clear = self.look_ahead(core, dt);
@@ -971,6 +1007,7 @@ impl Stepper {
                     self.hold = Hold::All;
                 }
                 if clear < dt {
+                    set_by = SetBy::LookAhead;
                     dt = clear.max(least);
                     t1 = if dt < left { from + dt } else { end };
                 }
@@ -980,6 +1017,7 @@ impl Stepper {
                 // step that meets the error limit is close to its line anyway.
                 let clear = core.drive.straight(from, shortest, dt, self.unseen, &core.opt);
                 if clear < dt {
+                    set_by = SetBy::Wave;
                     dt = greater(clear, shortest);
                     t1 = if dt < left { from + dt } else { end };
                 }
@@ -987,6 +1025,7 @@ impl Stepper {
             if !jump && !settling && compare && !std::mem::replace(&mut tamed, true) {
                 let clear = self.tamed(core, dt)?;
                 if clear < dt {
+                    set_by = SetBy::Growing;
                     dt = greater(clear, shortest);
                     t1 = if dt < left { from + dt } else { end };
                 }
@@ -1070,9 +1109,17 @@ impl Stepper {
                     // nothing now.
                     let started = two_stages && points_now < 2;
                     let base = if started || t1 < end || dt >= 0.9 * h { dt } else { h.max(dt) };
+                    let next_h = if jump || jumps || settling { self.h } else { (base * grow).min(self.max_step) };
+                    let next_by = match () {
+                        _ if jump || jumps || settling => self.set_by,
+                        _ if next_h >= self.max_step => SetBy::Longest,
+                        _ if grow >= most => SetBy::Growth,
+                        _ => SetBy::Error,
+                    };
+                    let error_term = if self.is_drawn && !jump { self.largest_term(error) } else { ErrorTerm::NotDrawn };
                     self.proposal = Some(Proposal {
                         time: t1,
-                        next_h: if jump || jumps || settling { self.h } else { (base * grow).min(self.max_step) },
+                        next_h,
                         points: points_now,
                         two_stages,
                         drawn: self.is_drawn && !jump,
@@ -1084,6 +1131,9 @@ impl Stepper {
                         not_located: search.not_located.filter(|_| jumps),
                         bent: self.bent.take(),
                         refused: refused_by_volts,
+                        set_by,
+                        next_by,
+                        error_term,
                         start: started.then(|| {
                             // One that was cut short for another reason tells nothing. The
                             // currents are such a reason: what settles within femtoseconds
@@ -1149,7 +1199,7 @@ impl Stepper {
                     _ => None,
                 };
                 // But none longer than what an oscillation that grows allows.
-                let most = left.min(self.max_first).min(self.held);
+                let most = left.min(self.max_first).min(self.held).min(ramp);
                 let next = by_amps.next(dt, error, shorter, most);
                 if by_amps.back.is_some() {
                     // What grows is asked about anew.
@@ -1194,6 +1244,8 @@ impl Stepper {
         let p = self.proposal.take().expect("no step is proposed");
         self.is_held &= !p.still;
         core.stats.limited_steps += u64::from(self.is_held);
+        core.stats.set_by[p.set_by as usize] += 1;
+        core.stats.error_term[p.error_term as usize] += 1;
         let dt = p.time - self.from();
         let kink = self.draws && !p.still && p.is_kink(self.since);
         self.since += 1;
@@ -1280,6 +1332,7 @@ impl Stepper {
         let crossed = p.crossing.is_some();
         self.measure(&core.eq, crossed || p.settles);
         let limit = core.eq.step_limit(&self.x1, self.history.newest(), dt, &self.values.memory);
+        core.tell_division(&self.x1, Place::Time(p.time));
         // Compared with the last step, not with the last point kept: of a series of
         // short steps only the first counts for nothing.
         if p.settles {
@@ -1322,6 +1375,7 @@ impl Stepper {
         self.jumps = p.jumps;
         self.time = p.time;
         self.h = p.next_h.min(limit.max(self.instant(p.time)));
+        self.set_by = if self.h < p.next_h { SetBy::Device } else { p.next_by };
         core.stats.accepted += 1;
         let passed = std::mem::take(&mut self.passed);
         if corner || passed || crossed || p.jumps || self.at_corner() {
@@ -1330,9 +1384,10 @@ impl Stepper {
             self.restart(&core.drive);
         } else if kink {
             core.stats.kinks += 1;
-            let h = self.h;
+            let (h, set_by) = (self.h, self.set_by);
             self.restart(&core.drive);
             self.h = h.min(self.corner - self.time);
+            self.set_by = set_by;
         }
     }
 
@@ -1340,7 +1395,7 @@ impl Stepper {
     fn count_from_here(&mut self, core: &mut Core) {
         let mut kept = vec![&mut self.q0[..], &mut self.q_before, &mut self.q_older, &mut self.charge_there];
         kept.extend(self.departure.as_mut().map(|d| &mut d.q0[..]));
-        core.eq.count_from(&self.x1, &self.values.q, &mut kept);
+        core.eq.count_from(&self.x1, &self.x1, &mut self.values.q, &mut kept);
     }
 
     /// Whether the first step after a corner was too long to show what the corner has set in
@@ -1447,7 +1502,11 @@ impl Stepper {
         self.breaks.reach = self.h.min(self.corner - self.time);
         let part = if again { 0.3 } else { 1.0 };
         let usual = self.starts.iter().fold(f64::INFINITY, |a, &b| a.min(b));
+        let before = self.h;
         self.h = self.h.min(usual).min(part * (self.corner - self.time)).max(self.fewest * instant);
+        if self.h != before {
+            self.set_by = SetBy::Restart;
+        }
     }
 
     /// The longest step was not given but follows from the interval between points: it is for the eye,
@@ -1775,6 +1834,17 @@ impl Stepper {
         (error(worst) > NOTHING).then_some(worst as Unknown)
     }
 
+    /// `e`, which ended the analysis, and which device could not follow if one was held.
+    pub fn explained(&self, core: &mut Core, e: Error) -> Error {
+        core.held = core.eq.held(&self.x1, &self.values).map(|(device, end)| (device, end, 1)).into_iter().collect();
+        // Where a model ends the circuit finds no rest either, and no capacitor would help.
+        let e = match e {
+            Error::NoRest { time, unknown } if !core.held.is_empty() => Error::StepTooSmall { time, unknown },
+            other => other,
+        };
+        core.explained(e)
+    }
+
     /// Devices go on changing their states at one moment.
     fn restless(&self, core: &Core) -> Error {
         let moved = |u: usize| (self.x1[u] - self.predicted[u]).abs() * self.volts[u];
@@ -1838,9 +1908,12 @@ fn largest(n: usize, f: impl Fn(usize) -> f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
+    use super::point::Basis;
     use super::Refused;
+    use crate::equations::{Mode, Step, Way};
     use crate::{Simulator, TranSpec};
-    use sumac_circuit::{Circuit, Device, Kind, Source, GROUND};
+    use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Source, Wave, GROUND};
+    use sumac_device::{Limiting, UnknownKind};
 
     /// The lengths that are tried, each tenth as long as the last unless `Refused` knows better.
     fn tried(most: f64, error: impl Fn(f64) -> Option<f64>) -> Vec<f64> {
@@ -1882,5 +1955,111 @@ mod tests {
         let (source, noise) = (s.sources[0].0 as usize, f64::EPSILON * 1e-2 / 1e-15);
         let off = |h: f64| s.amps(&sim.core, Some(h), |u| if u == source { noise } else { 0.0 });
         assert!(off(1e-15) < 0.1 && off(1e-6) > 10.0, "{} in 1 fs, {} in 1 us", off(1e-15), off(1e-6));
+    }
+
+    /// A coil of 1 nH hangs on a node at 29 V with 2 milliohm at it. One last digit there is 1.8e-12 A, and a
+    /// correction of its current by a few of these has to pass: but only if it was found at this very
+    /// point, no longer shrinks, and nothing more than rounding is left over anywhere. No voltage may be off.
+    #[test]
+    fn a_correction_that_rounding_has_made_is_accepted_and_no_other() {
+        let mut c = Circuit::new("");
+        let [p, b, q, load] = ["p", "b", "q", "load"].map(|name| c.node(name));
+        c.add(Device::new("v1", Kind::VSource, &[p, GROUND]).with_source(Source::dc(30.0))).unwrap();
+        for (name, nodes, r) in [("r1", [p, b], 1.0), ("r2", [b, load], 2e-3), ("r3", [load, GROUND], 30.0)] {
+            c.add(Device::new(name, Kind::Resistor, &nodes).with("r", r)).unwrap();
+        }
+        let l1 = c.add(Device::new("l1", Kind::Inductor, &[b, q]).with("l", 1e-9)).unwrap();
+        // The current of the coil controls a source at a node where a thousand times as much rounds.
+        let [high, far] = ["high", "far"].map(|name| c.node(name));
+        c.add(Device::new("v2", Kind::VSource, &[high, GROUND]).with_source(Source::dc(3e4))).unwrap();
+        c.add(Device::new("f1", Kind::Cccs, &[far, GROUND]).with("gain", 1.0).with_controls(&[l1])).unwrap();
+        for (name, nodes, r) in [("r4", [high, far], 2e-3), ("r5", [far, GROUND], 1e6)] {
+            c.add(Device::new(name, Kind::Resistor, &nodes).with("r", r)).unwrap();
+        }
+        let card = [("is", 1e-14), ("cjo", 1e-12)].into_iter().collect();
+        let diode = c.add_model(ModelCard { name: "dm".into(), kind: ModelKind::D, params: card });
+        c.add(Device::new("d1", Kind::Diode, &[GROUND, q]).with_model(diode)).unwrap();
+        let mut sim = Simulator::new(c, &sumac_models::builders()).unwrap();
+        sim.start_transient(&TranSpec { step: 1e-9, stop: 1e-6, max_step: None, uic: false }).unwrap();
+        sim.propose(1e-9).unwrap();
+        let (core, s) = (&mut sim.core, sim.stepper.as_mut().unwrap());
+        let coil = (1..core.eq.len()).find(|&u| core.eq.sys.kind(u as u32) == UnknownKind::Current && !core.eq.absorbed_currents().any(|a| a == u)).unwrap();
+        let alpha = 2e9;
+        // As if everything were exact here.
+        s.known.iter_mut().zip(&s.values.charge).for_each(|(known, q)| *known = -alpha * q);
+        let step = Step { alpha, known: &s.known, leftover: 0.0 };
+        let sum = core.eq.rounding(b as usize, &s.x1, &s.drive, &s.values, Some(step), true);
+        assert!(sum > 5e-11 && sum < 5e-10, "{sum:e} A");
+        assert_eq!(core.eq.rounding_of_flow(coil, &s.x1, &s.drive, &s.values, step), sum);
+        assert_eq!(core.eq.rounding_of_flow(b as usize, &s.x1, &s.drive, &s.values, step), 0.0, "a voltage has none");
+        let there = core.eq.rounding(far as usize, &s.x1, &s.drive, &s.values, Some(step), true);
+        assert!(there > 100.0 * sum, "{there:e} A, and yet the coil may not be off by that");
+
+        let rounded = Basis { fresh: true, near: false, ahead: false, missed: 1.0, last: 1.0, stalled: true };
+        let mut accepts = |(u, d): (usize, f64), left: f64, by: Basis| {
+            s.dx.fill(0.0);
+            s.residual.fill(0.0);
+            (s.dx[u], s.residual[b as usize], s.moved) = (d, left, false);
+            let update = s.largest_update(&core.eq, &core.opt);
+            assert!(update > 1.0 || d == 0.0, "{update} tolerances");
+            s.accepts(core, alpha, update, by)
+        };
+        let off = (coil, 8e-12);
+        assert!(accepts(off, 0.0, rounded) && accepts(off, 0.9 * sum, rounded));
+        assert!(!accepts(off, 2.0 * sum, rounded), "one leftover of twice its rounding");
+        assert!(accepts((coil, 0.0), 2.0 * sum, rounded), "which is no matter where the correction is small");
+        assert!(!accepts(off, 0.0, Basis { stalled: false, ..rounded }), "the next one may be smaller");
+        assert!(!accepts(off, 0.0, Basis { fresh: false, near: true, ..rounded }), "with derivatives from elsewhere");
+        assert!(!accepts((coil, 1.1 * sum), 0.0, rounded), "more than the sum at its node rounds by");
+        assert!(!accepts((load as usize, 0.1), 0.0, rounded), "a voltage, though no device bends there");
+    }
+    /// Where no drawing of a step is found, its solution stands as it was before, though the devices were
+    /// last evaluated somewhere else. The charge of a gate that counts along the way has to be that of the
+    /// solution all the same: the next step counts from there. In a run of this pump, 10 us long, 31
+    /// steps lost up to 11 fC each, where the largest charge of a gate was 146 fC.
+    #[test]
+    fn a_gate_has_the_charge_of_the_point_that_is_committed() {
+        let mut c = Circuit::new("");
+        let nodes: Vec<_> = ["vin", "n1", "n2", "n3", "n4", "out"].map(|name| c.node(name)).to_vec();
+        let clocks = ["p1", "p2"].map(|name| c.node(name));
+        c.add(Device::new("vdd", Kind::VSource, &[nodes[0], GROUND]).with_source(Source::dc(5.0))).unwrap();
+        for (k, (v1, v2)) in [(0.0, 5.0), (5.0, 0.0)].into_iter().enumerate() {
+            let wave = Wave::Pulse { v1, v2, delay: 0.0, rise: 1e-9, fall: 1e-9, width: 49e-9, period: 100e-9, cycles: 0.0 };
+            c.add(Device::new(format!("v{k}"), Kind::VSource, &[clocks[k], GROUND]).with_source(Source::wave(wave))).unwrap();
+        }
+        let card = [
+            ("level", 1.0), ("vto", 0.7), ("kp", 1e-4), ("gamma", 0.45), ("phi", 0.65), ("lambda", 0.02), ("tox", 2e-8), ("cgso", 2e-10),
+            ("cgdo", 2e-10), ("cj", 1e-4), ("mj", 0.5), ("cjsw", 2e-10), ("mjsw", 0.33), ("pb", 0.8),
+        ];
+        let model = c.add_model(ModelCard { name: "n".into(), kind: ModelKind::Nmos, params: card.into_iter().collect() });
+        for k in 0..5 {
+            let m = Device::new(format!("m{k}"), Kind::Mosfet, &[nodes[k], nodes[k], nodes[k + 1], GROUND]).with_model(model);
+            let sizes = [("w", 50e-6), ("l", 1e-6), ("ad", 1e-10), ("as", 1e-10), ("pd", 54e-6), ("ps", 54e-6)];
+            c.add(sizes.into_iter().fold(m, |m, (name, value)| m.with(name, value))).unwrap();
+        }
+        for k in 0..4 {
+            c.add(Device::new(format!("c{k}"), Kind::Capacitor, &[clocks[k % 2], nodes[k + 1]]).with("c", 1e-11)).unwrap();
+        }
+        c.add(Device::new("co", Kind::Capacitor, &[nodes[5], GROUND]).with("c", 2e-11)).unwrap();
+        c.add(Device::new("rl", Kind::Resistor, &[nodes[5], GROUND]).with("r", 1e6)).unwrap();
+
+        let mut sim = Simulator::new(c, &sumac_models::builders()).unwrap();
+        let stop = 1e-5;
+        sim.start_transient(&TranSpec { step: 1e-9, stop, max_step: None, uic: false }).unwrap();
+        let (mut now, mut there) = (0.0, sim.core.eq.values());
+        while now < stop {
+            now = sim.propose(stop).unwrap();
+            let (core, s) = (&mut sim.core, sim.stepper.as_ref().unwrap());
+            let mode = Mode {
+                time: now, charges: true, way: Way::On, derivatives: false, sums: false, limiting: Limiting::Off, hold: s.hold, gmin: core.opt.gmin,
+            };
+            core.eq.eval(&s.x1, &s.drive, mode, &mut there, &mut core.pool);
+            let [mut has, mut should] = [Vec::new(), Vec::new()];
+            core.eq.keep_along(&s.values.q, &mut has);
+            core.eq.keep_along(&there.q, &mut should);
+            assert!(has == should && !has.is_empty(), "at {now:e} s: {has:?} C for {should:?} C");
+            sim.commit(false);
+        }
+        assert!(sim.committed()[nodes[5] as usize] > 8.0, "it pumps");
     }
 }

@@ -18,6 +18,7 @@ mod measure;
 mod outcome;
 mod result;
 mod sim;
+mod transient;
 
 pub use block::*;
 pub use circuit::*;
@@ -28,3 +29,4 @@ pub use measure::*;
 pub use outcome::*;
 pub use result::*;
 pub use sim::*;
+pub use transient::*;

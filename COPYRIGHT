@@ -20,6 +20,7 @@ the crates concerned:
     crates/sumac-circuit/NOTICE
     crates/sumac-models/LICENSE-BSIM3
     crates/sumac-models/LICENSE-SKY130
+    crates/sumac-models/LICENSE-VBIC
     crates/sumac-models/NOTICE
     crates/sumac-netlist/LICENSE-SKY130
     crates/sumac-netlist/NOTICE

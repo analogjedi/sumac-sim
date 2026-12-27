@@ -1,0 +1,22 @@
+Synchronous buck 12 V to 1.2 V, 5 A at 500 kHz, with two power transistors and 20 ns of dead time
+* In the dead times the coil's current goes through the body diode of the lower one, which then recovers.
+vin in 0 12
+lp in inx 1n
+rp in inx 2
+vgh ghx sw pulse(0 8 40n 8n 8n 210n 2u)
+rgh ghx gh 2
+vgl glx 0 pulse(8 0 0 8n 8n 280n 2u)
+rgl glx gl 2
+m1 inx gh sw high
+m2 sw gl 0 low
+.model high vdmos vto=1.9 kp=60 lambda=2m rd=6m rs=1m rg=1 rb=3m cgs=0.8n cgdmin=20p cgdmax=0.5n a=0.6
++ is=10p n=1.05 cjo=0.5n vj=0.7 m=0.45 tt=10n
+.model low vdmos vto=1.9 kp=150 lambda=2m rd=2.5m rs=0.5m rg=1 rb=2m cgs=2n cgdmin=50p cgdmax=1.2n a=0.6
++ is=30p n=1.05 cjo=1.2n vj=0.7 m=0.45 tt=15n
+l1 sw a 1.5u ic=4.2
+rdcr a out 4m
+cout out esr 200u ic=1.2
+resr esr 0 2m
+rload out 0 0.24
+.tran 10n 100u uic
+.end

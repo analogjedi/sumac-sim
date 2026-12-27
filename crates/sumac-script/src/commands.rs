@@ -93,7 +93,7 @@ impl Block<'_> {
             "strcmp" => self.strcmp(rest),
             "setplot" => self.setplot(rest),
             "destroy" => self.destroy(rest),
-            "op" | "dc" | "ac" | "tran" | "noise" => self.analysis(&name, rest),
+            "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" => self.analysis(&name, rest),
             "run" => self.run_cards(rest),
             "alter" => self.alter(place, rest),
             "altermod" => self.alter_model(place, rest),
