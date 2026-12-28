@@ -1,0 +1,17 @@
+Two level 1 switches on capacitors, and beside them a sine of a voltage that rises for ever
+vin in 0 sin(2 1.5 2.19e+06)
+ri in j1 300
+va pa 0 pulse(0 5 2.968e-09 1.187e-09 1.187e-09 2.255e-08 5.935e-08)
+vb pb 0 pulse(5 0 5.935e-10 1.187e-09 1.187e-09 3.086e-08 5.935e-08)
+m1 j1 pa c1 0 n1 w=10u l=2u
+m2 c1 pb n1 0 n1 w=8u l=1u
+cs c1 0 7.648e-13
+ch n1 0 3.176e-12
+rh n1 0 1meg
+cx x 0 1p ic=0
+ix 0 x 9.125e-05
+b2 z 0 v=sin(3.14159*v(x))
+.ic v(x)=0
+.model n1 nmos level=1 vto=0.75 kp=110u gamma=0.5 phi=0.68 lambda=0.035 tox=15n cgso=0.25n cgdo=0.25n cgbo=0.4n cj=0.4m mj=0.45 cjsw=0.3n mjsw=0.3 pb=0.85 js=1e-5 rsh=20
+.tran 4.748e-09 7.122e-07
+.end

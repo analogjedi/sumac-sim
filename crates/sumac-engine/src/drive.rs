@@ -125,6 +125,19 @@ impl Drive {
         });
     }
 
+    /// Which sources have got to where they stay from just after `t` until `stop`, in the order of the
+    /// system's. That is not said of a clock, which has been there before, nor of a source that is
+    /// controlled from outside: it may be told to move at any time.
+    pub fn resting(&self, t: f64, gap: f64, stop: f64) -> impl Iterator<Item = bool> + '_ {
+        self.inputs.iter().map(move |i| match (i.ramp, &i.stamp.source.wave) {
+            (Some(_), _) => false,
+            (None, Some(w)) => {
+                w.stays(t) || !w.repeats(stop) && w.next_corner(t + gap) >= stop && w.slope(t, gap, true) == 0.0 && w.curvature(t + gap) == 0.0
+            }
+            (None, None) => true,
+        })
+    }
+
     /// Earliest corner of any waveform more than `gap` after `t`.
     pub fn next_corner(&self, t: f64, gap: f64) -> f64 {
         let next = |i: &Input| match i.ramp {

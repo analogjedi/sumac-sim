@@ -111,6 +111,7 @@ impl Care {
 }
 
 /// Numeric factors for one set of values.
+#[derive(Clone)]
 pub struct Lu<T> {
     pub(crate) sym: Arc<Symbolic>,
     /// The matrix factored last, scaled. All factors are those of this matrix.
@@ -165,15 +166,20 @@ pub struct Lu<T> {
     pivoting: Pivoting<T>,
     pub(crate) x: Vec<T>,
     /// For [`Lu::solve`], all scaled and in the order of elimination: the right-hand
-    /// side, the best solution so far, what is missing from its equations, and a
-    /// solution to come back to.
+    /// side, the best solution so far, and a solution to come back to.
     pub(crate) rhs: Vec<T>,
     pub(crate) best: Vec<T>,
-    pub(crate) missing: Vec<T>,
     pub(crate) kept: Vec<T>,
-    /// Places of the equations that the quick test leaves in doubt.
-    pub(crate) doubt: Vec<u32>,
     pub(crate) work: Work,
+    /// The pivots and the values have been chosen together in the last factorisation: a
+    /// refactorisation of the same matrix would round differently.
+    anew: bool,
+    /// Whether [`Lu::recall`] may come, and what it goes back to, once something has changed that a
+    /// refactorisation does not restore.
+    marked: bool,
+    /// Nothing has been factored since.
+    same: bool,
+    before: Option<Box<Lu<T>>>,
 }
 
 /// Fit `scaling` to `values`, starting from the column factors that are known, or from
@@ -224,10 +230,12 @@ impl<T: Scalar> Lu<T> {
             x: vec![T::ZERO; n],
             rhs: vec![T::ZERO; n],
             best: vec![T::ZERO; n],
-            missing: vec![T::ZERO; n],
             kept: vec![T::ZERO; n],
-            doubt: vec![0; n],
             work: Work::default(),
+            anew: false,
+            marked: false,
+            same: false,
+            before: None,
             sym,
         }
     }
@@ -259,6 +267,8 @@ impl<T: Scalar> Lu<T> {
 
     /// Factor from scratch and count it under its cause.
     fn start_over(&mut self, values: &[T], cause: fn(&mut Work) -> &mut u64) -> Result<(), Error> {
+        self.keep_before();
+        (self.anew, self.same) = (true, false);
         self.ready = false;
         self.sym.pattern().check_finite(values)?;
         *cause(&mut self.work) += 1;
@@ -285,6 +295,10 @@ impl<T: Scalar> Lu<T> {
         if !self.planned {
             return self.factor(values).map(|()| Refactored::Repivoted);
         }
+        if self.anew || self.rescued {
+            self.keep_before();
+        }
+        self.same = false;
         if self.rescued && self.return_is_due() {
             if self.start_over(values, |work| &mut work.returns).is_ok() {
                 (self.returned, self.lasting) = (true, true);
@@ -308,7 +322,9 @@ impl<T: Scalar> Lu<T> {
         let mut from = 0;
         while let Some(group) = self.plan.eliminate(&mut self.values, from, limit, &self.references, &self.matrix) {
             if let Some(place) = self.plan.first_unsafe(group, &self.values, limit, p, &self.matrix) {
+                self.keep_before();
                 if self.replace_pivots(place) {
+                    self.anew = true;
                     self.care = None;
                     self.rescued = false;
                     self.work.replaced += 1;
@@ -322,8 +338,32 @@ impl<T: Scalar> Lu<T> {
         }
         self.care = None;
         self.ready = true;
+        self.anew = false;
         self.work.reused += 1;
         Ok(Refactored::Reused)
+    }
+
+    /// What is factored from here on may turn out to be for nothing: see [`Lu::recall`].
+    pub fn mark(&mut self) {
+        (self.marked, self.same, self.before) = (true, true, None);
+    }
+    /// Go back to the pivots of the last [`Lu::mark`], so that what is factored next comes out as if
+    /// nothing had been factored since. Returns whether the factors are those of that time, too.
+    /// If not, a refactorisation of the matrix of that time has them, to the last bit.
+    pub fn recall(&mut self) -> bool {
+        let Some(before) = self.before.take() else { return false };
+        let work = self.work;
+        *self = *before;
+        (self.marked, self.same, self.work) = (true, true, work);
+        self.ready
+    }
+    /// Pivots are chosen anew so rarely that a copy of everything is no matter.
+    fn keep_before(&mut self) {
+        if self.marked && self.before.is_none() {
+            let mut before = Box::new(self.clone());
+            before.ready &= self.same;
+            self.before = Some(before);
+        }
     }
 
     /// Count one more refactorisation with the pivots of a rescue. Returns whether they
@@ -340,6 +380,8 @@ impl<T: Scalar> Lu<T> {
     /// Factor the present matrix from scratch, because its factors have turned out
     /// not to be good enough. If this fails, the old factors remain.
     pub(crate) fn renew(&mut self, care: Care) -> Result<(), Error> {
+        self.keep_before();
+        (self.anew, self.same) = (true, false);
         self.work.poor += 1;
         let (p, scaling, matrix) = (self.sym.pattern(), &mut self.next_scaling, &mut self.next_matrix);
         if self.given.is_empty() {

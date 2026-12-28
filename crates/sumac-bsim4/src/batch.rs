@@ -597,6 +597,15 @@ impl<L: Real> DeviceBatch for Batch<L> {
         true
     }
 
+    /// The charges are those of the channel, between its pins, of the junctions and of the overlaps: see
+    /// [`stamp::charges`].
+    fn never_stores(&self, entry: usize) -> bool {
+        let n = &self.nodes;
+        let (row, column) = self.topology.jacobian[entry];
+        let both = |set: &[usize]| set.contains(&(row as usize)) && set.contains(&(column as usize));
+        !(both(&n.pins()) || both(&[n.db, n.di]) || both(&[n.sb, n.si]) || both(&[n.gm, n.di]) || both(&[n.gm, n.si]) || both(&[n.gm, n.bi]))
+    }
+
     fn bend(&self, instance: usize) -> f64 {
         self.bend[instance]
     }

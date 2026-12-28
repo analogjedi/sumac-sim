@@ -16,7 +16,7 @@
 //! diagonal of `a`, and here it is put nowhere else, so nothing has to cancel. Several capacitors make
 //! trees. One that would close a ring stays where it is.
 
-use crate::equations::Gather;
+use crate::equations::{Gather, Listed};
 use sumac_device::{Stamp, System, Unknown, UnknownKind};
 use sumac_num::math;
 use sumac_sparse::Pattern;
@@ -298,6 +298,7 @@ pub(crate) struct Joined {
     pub pattern: Pattern,
     /// Of each entry, those of the other matrix that it is the sum of.
     from: Gather,
+    sums: Listed,
     /// Where the capacitors are.
     own: Vec<(usize, f64)>,
     /// What the ties of the islands add in the rows and columns that stand for these.
@@ -396,6 +397,7 @@ impl Joined {
         let mut own: Vec<(usize, f64)> = own_places.iter().zip(&links.links).map(|(p, l)| (diagonal(p.0), l.2)).collect();
         own.extend(place_of(&slot[ties_end..closing_end]).into_iter().zip(closing));
         Joined {
+            sums: from.listed(pattern.nnz()),
             from,
             own,
             tied: place_of(&slot[summed..ties_end]).into_iter().zip(tied).collect(),
@@ -409,10 +411,7 @@ impl Joined {
     /// Form the matrix from `plain`, for steps in which charges count `alpha` times. `held` is what holds
     /// each unknown, which is in `plain` as well, if anything does.
     pub fn matrix(&self, plain: &[f64], alpha: f64, held: Option<&[f64]>, a: &mut [f64]) {
-        let sums = self.from.with(plain);
-        for (k, a) in a.iter_mut().enumerate() {
-            *a = sums.onto(k, 0.0);
-        }
+        self.sums.sum(plain, a);
         self.own.iter().for_each(|&(k, c)| a[k] += alpha * c);
         self.tied.iter().for_each(|&(k, g)| a[k] += g);
         if let Some(held) = held {

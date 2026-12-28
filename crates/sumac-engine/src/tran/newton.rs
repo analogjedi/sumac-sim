@@ -9,7 +9,7 @@ use super::{Attempt, Stepper, REJECT};
 use crate::equations::{Equations, Mode, Way};
 use crate::reduced::Reduced;
 use crate::solver::{explain, finite, Reference, Solver};
-use crate::{Core, Error};
+use crate::{Core, Error, FactorFor, SolveFor};
 use sumac_device::Limiting;
 use sumac_sparse::Error as LuError;
 
@@ -310,7 +310,7 @@ impl Stepper {
             *r = now[u] - before[u] + current[u] + (alpha * q[u] + known[u]);
         }
         self.residual[0] = 0.0;
-        if !self.back(core, Of::Residual) {
+        if !self.back(core, Of::Ahead) {
             return false;
         }
         let a = &mut self.ahead;
@@ -501,7 +501,7 @@ impl Stepper {
         let (mut top, mut short) = (alpha, now.clone());
         for _ in 0..4 {
             top *= 4.0;
-            if !self.factor(core, top)? || !now.comparable(self.solver.signs()) {
+            if !self.factor_for(core, top, FactorFor::Signs)? || !now.comparable(self.solver.signs()) {
                 return Ok(Signed::Wrong);
             }
             short = self.solver.signs().clone();
@@ -519,7 +519,7 @@ impl Stepper {
                 continue;
             }
             let middle = (low.0 * high.0).sqrt();
-            if !self.factor(core, middle)? || !now.comparable(self.solver.signs()) {
+            if !self.factor_for(core, middle, FactorFor::Signs)? || !now.comparable(self.solver.signs()) {
                 return Ok(Signed::Wrong);
             }
             if high.0 > 1.02 * low.0 {
@@ -531,7 +531,7 @@ impl Stepper {
             modes += low.1.differences(&high.1).map(|k| if here[k] * here[k] < sizes[k] { 1 } else { -1 }).sum::<i32>();
         }
         // The caller needs the factors for this step.
-        if modes != 0 || !self.factor(core, alpha)? || self.solver.signs() != &now {
+        if modes != 0 || !self.factor_for(core, alpha, FactorFor::Signs)? || self.solver.signs() != &now {
             return Ok(Signed::Wrong);
         }
         Ok(Signed::Anew(Reference { short, also: Some(now) }))
@@ -540,6 +540,11 @@ impl Stepper {
     /// Factor the matrix with the derivatives at hand. Returns false if it is
     /// singular.
     pub(super) fn factor(&mut self, core: &mut Core, alpha: f64) -> Result<bool, Error> {
+        let new = self.slopes_id > self.newest_factored;
+        self.factor_for(core, alpha, if new { FactorFor::Derivatives } else { FactorFor::Length })
+    }
+    /// The same, counted under its reason.
+    pub(super) fn factor_for(&mut self, core: &mut Core, alpha: f64, reason: FactorFor) -> Result<bool, Error> {
         // A step that is as long as the last one but for the rounding of its end takes the
         // matrix of that one, whatever a discarded proposal has factored since.
         let alpha = match self.factored_there {
@@ -551,13 +556,20 @@ impl Stepper {
         }
         self.factored = None;
         let Core { eq, pool, stats, .. } = core;
-        stats.factorizations += 1;
+        if self.counted != Some((self.slopes_id, alpha)) {
+            stats.factorizations += 1;
+            stats.factorizations_for[reason as usize] += 1;
+        }
+        self.counted = None;
+        self.newest_factored = self.newest_factored.max(self.slopes_id);
         if !self.reduced.matrix(eq, &self.values, alpha, &mut self.solver.a, pool) {
             return Ok(false);
         }
-        match self.solver.factor(&self.reduced.pattern) {
+        let done = self.recalled.take() == Some((self.slopes_id, alpha));
+        match if done { Ok(()) } else { self.solver.factor(&self.reduced.pattern) } {
             Ok(()) => {
                 self.factored = Some((self.slopes_id, alpha));
+                self.counted = self.factored;
                 Ok(true)
             }
             // A shorter step makes the matrix better conditioned.
@@ -570,22 +582,25 @@ impl Stepper {
     /// is no finite result.
     pub(super) fn back(&mut self, core: &mut Core, of: Of) -> bool {
         let residual = std::mem::take(&mut self.residual);
-        let mut out = std::mem::take(match of {
-            Of::Residual => &mut self.dx,
-            Of::Estimate => &mut self.estimate,
-        });
-        let good = self.solve(core, &residual, &mut out);
+        let (out, reason) = match of {
+            Of::Ahead => (&mut self.dx, SolveFor::Ahead),
+            Of::Residual => (&mut self.dx, SolveFor::Correction),
+            Of::Estimate => (&mut self.estimate, SolveFor::Estimate),
+        };
+        let mut out = std::mem::take(out);
+        let good = self.solve(core, &residual, &mut out, reason);
         out.iter_mut().for_each(|d| *d = -*d);
         self.residual = residual;
         match of {
-            Of::Residual => self.dx = out,
+            Of::Ahead | Of::Residual => self.dx = out,
             Of::Estimate => self.estimate = out,
         }
         good
     }
     /// Solve for any right-hand side with the last factors. Returns false if there is no
     /// finite result.
-    pub(super) fn solve(&mut self, core: &mut Core, right: &[f64], out: &mut [f64]) -> bool {
+    pub(super) fn solve(&mut self, core: &mut Core, right: &[f64], out: &mut [f64], reason: SolveFor) -> bool {
+        core.stats.solves_for[reason as usize] += 1;
         solve_with(core, &mut self.reduced, &mut self.solver, &mut self.rhs, right, out)
     }
     /// The charges that a movement of the unknowns brings, with the derivatives at hand.
@@ -626,7 +641,7 @@ impl Stepper {
 }
 
 /// Solve with the matrix that is factored in `solver`. Returns false if there is no finite
-/// result. `rhs` is work space.
+/// result. `rhs` is work space. The caller counts what it is for.
 pub(super) fn solve_with(core: &mut Core, reduced: &mut Reduced, solver: &mut Solver, rhs: &mut [f64], right: &[f64], out: &mut [f64]) -> bool {
     let Core { eq, pool, stats, .. } = core;
     stats.solves += 1;
@@ -643,6 +658,8 @@ pub(super) fn solve_with(core: &mut Core, reduced: &mut Reduced, solver: &mut So
 
 /// What a solution of the linear equations is for.
 pub(super) enum Of {
+    /// The guess from the committed point, which becomes the correction.
+    Ahead,
     Residual,
     Estimate,
 }

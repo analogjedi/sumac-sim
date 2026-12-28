@@ -936,6 +936,62 @@ static void little_memory(void) {
     sumac_circuit_free(c);
 }
 
+/* A coil has no coupling with itself, and it is refused where it is given. */
+static void coupled_with_itself(void) {
+    sumac_circuit *c = NULL;
+    uint32_t nodes[2], l1, l2, k1;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_node(c, "a", &nodes[0]));
+    nodes[1] = 0;
+    COK(sumac_circuit_add_device(c, "l1", SUMAC_INDUCTOR, nodes, 2, &l1));
+    COK(sumac_circuit_add_device(c, "l2", SUMAC_INDUCTOR, nodes, 2, &l2));
+    COK(sumac_circuit_add_device(c, "k1", SUMAC_MUTUAL, NULL, 0, &k1));
+    COK(sumac_circuit_device_control(c, k1, l1));
+    CHECK(sumac_circuit_device_control(c, k1, l1) == SUMAC_ERR_ARGUMENT);
+    CHECK(strcmp(sumac_circuit_error(c), "'k1' couples 'l1' with itself") == 0);
+    COK(sumac_circuit_device_control(c, k1, l2));
+    sumac_circuit_free(c);
+}
+
+/* The current of the collector's source, from an operating point. */
+static double collector(double level, size_t n) {
+    sumac_circuit *c = NULL;
+    sumac_result *r = NULL;
+    uint32_t nodes[4] = {0, 0, 0, 0}, pair[2] = {0, 0}, v, q, m;
+    size_t k;
+    const double *data = NULL;
+    double current;
+    CHECK(sumac_circuit_create(&c) == SUMAC_OK);
+    COK(sumac_circuit_node(c, "c", &nodes[0]));
+    COK(sumac_circuit_node(c, "b", &nodes[1]));
+    pair[0] = nodes[0];
+    COK(sumac_circuit_add_device(c, "v1", SUMAC_VSOURCE, pair, 2, &v));
+    COK(sumac_circuit_source_dc(c, v, 1.0));
+    pair[0] = nodes[1];
+    COK(sumac_circuit_add_device(c, "v2", SUMAC_VSOURCE, pair, 2, &v));
+    COK(sumac_circuit_source_dc(c, v, 0.6));
+    COK(sumac_circuit_add_model(c, "q", SUMAC_MODEL_NPN, &m));
+    COK(sumac_circuit_model_param(c, m, "level", level));
+    COK(sumac_circuit_add_device(c, "q1", SUMAC_BJT, nodes, n, &q));
+    COK(sumac_circuit_device_model(c, q, m));
+    COK(sumac_circuit_add_op(c));
+    COK(sumac_circuit_run(c, NULL, SUMAC_RAW_BINARY, &r));
+    ROK(sumac_result_find(r, 0, "i(v1)", &k));
+    ROK(sumac_result_data(r, 0, k, &data));
+    current = data[0];
+    sumac_result_free(r);
+    sumac_circuit_free(c);
+    return current;
+}
+
+/* The substrate that is left out is ground, for both kinds of model. */
+static void three_nodes(void) {
+    CHECK(collector(1.0, 3) < -1e-7);
+    CHECK(collector(1.0, 3) == collector(1.0, 4));
+    CHECK(collector(4.0, 3) < -1e-7);
+    CHECK(collector(4.0, 3) == collector(4.0, 4));
+}
+
 int main(int argc, char **argv) {
     pthread_t threads[4];
     int k;
@@ -947,6 +1003,8 @@ int main(int argc, char **argv) {
     little_memory();
     step();
     mistakes();
+    coupled_with_itself();
+    three_nodes();
     explained();
     warned();
     unstable();

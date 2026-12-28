@@ -41,9 +41,7 @@ It builds Sumac, checks four circuits against known answers, races ngspice on Sk
 not in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays
 on your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
 
-> **Status: early (0.1.0-pre.1, a pre-release).** This is the state of 27 December 2026 on the way to 0.1.0. It
-> passes [the check](docs/manual.md#the-check), but its last independent review is still running and one round of
-> speed work is still to come. Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.1.0).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -101,6 +99,14 @@ Honesty is cheaper now than later:
   our own opening.
 - Verilog co-simulation is driven from Rust, not yet from a netlist, the command line, C or Python.
 - No GPU. No GUI, and that one is a feature.
+- A wrong waveform that real converters can meet is still let through: in a synchronous boost of SkyWater 5 V
+  transistors the current of the gate driver's supply can show spikes of thousands of amperes, with exit code 0 beside
+  two warnings. The means over whole periods are right. 50 to 100 pF from the switched node and from the output to
+  ground cure it, and [the manual](docs/manual.md#where-to-be-careful) says how to recognize it.
+- Some circuits crawl. That boost can take fifty times as long as in ngspice or not end at all, and one of three PLLs
+  with SkyWater flip-flops had no end at `reltol=1e-6`. [What
+  helps](docs/manual.md#stops-although-there-is-an-answer).
+- An oscillator that grows from less than a microvolt can become visible up to 9 % too early.
 
 A device or a model option that is not supported is refused by name, not quietly ignored:
 
@@ -126,7 +132,7 @@ what Sumac makes of them:
 
 They were picked because they hurt, so the share says nothing about your circuit. The kind does. 38 of the 53 ask for
 `method=gear` or `method=trbdf2` and then get a charge or a current wrong: the lines between their rows do not hold what
-has flowed. With the default method they do, to 0.1 % for each of 32 sources in eight converters, pumps, loops and
+has flowed. With the default method they do, to 0.1 % for each of 30 sources in eight converters, pumps, loops and
 references, so you can read an efficiency from the file. What is wrong with the default method is mostly too short for
 its steps: a pulse of current that comes and goes between two points, or a diode that takes over right after a corner. A
 shorter longest step cures those, a tighter tolerance often does not. The manual says
@@ -145,16 +151,20 @@ skipped without. The numbers are a Mac's, and a PC with Linux gave the same.) We
 that you can run. Ask your vendor for theirs.
 
 **What it costs.** We made it right first, and fast is under way. On our nine transient benchmarks, one thread against one
-on an i7-13700KF, at the default tolerance, this version takes 0.63 to 0.93 times the time of ngspice 47 on six and 1.4
-to 1.5 times on three: a ring oscillator, an adder of a thousand transistors, and a start-up of 400 steps. On those three
-its true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At `reltol=1e-4` it takes up to 3.8 times as long, and is
-right to 0.01 % on the same three. With the default number of threads the adder takes 0.86 times ngspice's time. If the
-true error must be below 0.1 %, Sumac takes 0.19 to 0.79 times as long on the eight that ngspice gets that right.
+on an i7-13700KF, at the default tolerance, the last build that raced took 0.63 to 0.93 times the time of ngspice 47 on
+six and 1.4 to 1.5 times on three: a ring oscillator, an adder of a thousand transistors, and a start-up of 400 steps. On
+those three the true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At `reltol=1e-4` it took up to 3.8 times as
+long, and is right to 0.01 % on the same three. If the true error must be below 0.1 %, Sumac took 0.19 to 0.79 times as
+long on the eight that ngspice gets that right. This version needs 19 to 30 % fewer instructions than that build and has
+not raced yet.
 
 On small power circuits ngspice is faster. Of the first forty of our list, at the default tolerance, Sumac gets 38 right
-and ngspice 27, 26 of them the same. On 21 of these Sumac takes 1.2 to 4.6 times as long, most often tens or hundreds of
-milliseconds. [The table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept the steps of your
-circuit short, and `tools/wp.py` compares at the same true error.
+and ngspice 26, 25 of them the same. On the 23 of these that need no kit a whole run takes 1.5 times the instructions of
+one of ngspice in the mean, up to 4 times, and most often tens of milliseconds. Nor is that all: of nineteen circuits
+that nobody had run before, thirteen took 1.7 to 3.6 times as long as in ngspice, oscillators, PLLs, SAR converters and
+a boost, and six 0.8 to 1.5 times. (On most of the slow ones ngspice's answer was wrong at that tolerance.) [The
+table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept the steps of your circuit short, and
+`tools/wp.py` compares at the same true error.
 
 ## How we check it
 
@@ -167,8 +177,8 @@ circuit short, and `tools/wp.py` compares at the same true error.
   runs, 814,574 numbers. The transistors for 3.3 and 6 V are within 2e-5 of them in current. The diodes are far off at
   large forward currents and in their leakage, as they are in ngspice, and [this page](tests/foundry/foundry.md) says
   why. That is a comparison with another simulator. It says nothing about silicon.
-- **SPICE's MOSFET levels 1 to 3 and the VDMOS against ngspice** on 137 cards of our own at three temperatures: 407 comparisons
-  of currents, slopes, noise and charge, none out of tolerance, a millionth in DC and AC
+- **SPICE's MOSFET levels 1 to 3 and the VDMOS against ngspice** on 137 cards of our own at three temperatures: 407
+  comparisons of currents, slopes, noise and charge, none out of tolerance, a millionth in DC and AC
   ([the table](tests/kit/classic.md), which also names what differs on purpose).
 - **VBIC bipolars against ngspice:** one transistor at a time in 317 comparisons, from sweeps to noise, six cards in all
   regions of operation at three temperatures ([the table](tests/kit/vbic.md)), and eleven circuits. Where ngspice is
@@ -214,7 +224,7 @@ From the root of the repository, with `PYTHONPATH=python`:
 import math, sumac
 
 result = sumac.load("examples/rc.cir").run()
-print(result["tran"]["out"][-1])   # 0.9932589...
+print(result["tran"]["out"][-1])   # 0.9932586...
 print(1 - math.exp(-5))            # 0.9932620...  the textbook, which forgot the 1 ns rise time
 ```
 
@@ -226,7 +236,7 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 |---|---|
 | macOS on Apple silicon | Where it is developed. The full check passes. |
 | Linux, arm64 | Not yet checked for this version. Up to 0.0.4 the full check passed in a container and, without every kit device against ngspice, on GitHub's Ubuntu 24.04 machines. |
-| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
+| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, in the usual build and in the one for older processors, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 

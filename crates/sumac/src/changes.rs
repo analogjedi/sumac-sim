@@ -9,7 +9,7 @@
 //! circuit out anew from the deck with the number in the place of the deck's text.
 
 use crate::{Design, Error};
-use sumac_netlist::{Change, Target};
+use sumac_netlist::{no_such_device, Change, Target};
 
 /// Values put in the place of the netlist's, in the order in which they were given.
 #[derive(Clone, Debug, Default)]
@@ -32,7 +32,8 @@ impl Changes {
 impl Design {
     /// Replace a value of the netlist: `r1`, `v1`, `x1.c2` the value of a device, `m1[w]` a
     /// parameter of one, `rm(tc1)` a parameter of a model card. It holds from the next run on,
-    /// and that run refuses a name that does not exist.
+    /// and that run refuses a name that does not exist. A device that has no value of its own is
+    /// refused here.
     pub fn alter(&mut self, target: &str, value: f64) -> Result<(), Error> {
         if self.deck().is_none() {
             return Err(Error::state(format!("'{target}': only a circuit read from a netlist has values to replace")));
@@ -40,7 +41,12 @@ impl Design {
         if !value.is_finite() {
             return Err(Error::argument(format!("'{target}' must be finite")));
         }
-        self.changes.set(target.parse().map_err(|e: String| Error::argument(e))?, value);
+        let named = target.parse().map_err(|why: String| {
+            // Nobody should be sent to a parameter of a device that is not there.
+            let missing = self.circuit().ok().and_then(|c| no_such_device(&c, target));
+            Error::argument(missing.unwrap_or(why))
+        });
+        self.changes.set(named?, value);
         Ok(())
     }
 

@@ -118,6 +118,26 @@ fn charges_have_a_slope_on_either_side_of_zero_drain_voltage() {
     assert!(checked > 100 && 2 * kinks > checked, "{kinks} kinks in {checked} cases");
 }
 
+/// The engine leaves out the capacitances that a transistor says it never has.
+#[test]
+fn what_never_stores_has_no_capacitance() {
+    let mut random = Random(0x2545_f491_4f6c_dd1d);
+    let mut left_out = 0;
+    for t in read("sky130").iter().chain(&read("options")).chain(&read("version46")).filter(|t| t.kind == "dc") {
+        let r = Rebuilt::new(t);
+        let topology = r.batch().topology();
+        let free: Vec<usize> = (0..topology.jacobian.len()).filter(|&e| r.batch().never_stores(e)).collect();
+        left_out += free.len();
+        for x in [r.solution(t), random.vector(r.system.len(), 2.0)] {
+            let state = vec![0.0; topology.limit_layout().len(topology.n_blocks())];
+            let e = eval_all(r.batch(), &at(&x), &state, 1);
+            let at = |i: usize, k: usize| e.jc[topology.jacobian_layout().at(i, k)];
+            assert!((0..topology.n_inst()).all(|i| free.iter().all(|&k| at(i, k).to_bits() == 0)), "{}", t.title());
+        }
+    }
+    assert!(left_out > 0);
+}
+
 /// Newton's method trusts what the transistors say about how fast they bend.
 #[test]
 fn bend_no_faster_than_they_declare() {

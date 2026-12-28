@@ -250,6 +250,30 @@ impl Wave {
         }
     }
 
+    /// Whether the wave begins to do again before `stop` what it has done, as a clock does. A new random
+    /// value brings nothing new, either.
+    pub fn repeats(&self, stop: f64) -> bool {
+        match *self {
+            Wave::Pulse { delay, period, cycles, .. } => cycles != 1.0 && delay + period < stop,
+            Wave::Pwl { ref points, delay, repeat_from } => repeat_from.is_some() && delay + points[points.len() - 1].0 < stop,
+            Wave::Noise(ref n) => n.is_sampled() && n.step < stop,
+            Wave::Random(ref r) => r.delay + r.step < stop,
+            _ => false,
+        }
+    }
+
+    /// Whether the wave has the same value at `t` and ever after, whatever corners it still names: straight
+    /// lines may end with a point that only repeats the value before it.
+    pub fn stays(&self, t: f64) -> bool {
+        match *self {
+            Wave::Pwl { ref points, delay, repeat_from: None } => {
+                let from = points.partition_point(|p| after(t, delay, p.0) == f64::INFINITY).saturating_sub(1);
+                points[from..].iter().all(|p| p.1 == points[from].1)
+            }
+            _ => false,
+        }
+    }
+
     /// How sharply the wave can turn between `t` and its next corner: a bound on its second
     /// derivative, as a part of its size. Over a time `h` it leaves the straight line
     /// between its values at both ends by at most `h^2 / 8` times that part of its size.

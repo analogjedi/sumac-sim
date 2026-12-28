@@ -17,6 +17,8 @@ pub const LIMIT: f64 = 256.0 * (0.5 * f64::EPSILON);
 /// [`LIFT`] and its right-hand side by the square of that. Then every product is exact.
 const SMALL: f64 = power(-960);
 const LIFT: f64 = power(600);
+/// An equation of up to six terms of which never more than this is left has a finite size.
+const LARGE: f64 = power(1019);
 
 /// The smallest number, as it is and in a lifted equation.
 const QUANTUM: f64 = f64::from_bits(1);
@@ -54,16 +56,9 @@ pub trait Equations {
     /// `i`.
     fn terms(&self, i: usize) -> impl ExactSizeIterator<Item = (u32, u32)> + Clone;
 
-    /// Write `b - A x` to `missing`. Returns whether `x` is good: whether it satisfies
-    /// every equation, as [`verdict`] has it.
-    fn residual<T: Scalar>(&self, a: &[T], x: &[T], b: &[T], missing: &mut [T], extra: f64) -> bool {
-        let mut good = true;
-        for (i, missing) in missing.iter_mut().enumerate() {
-            let (left, excess) = verdict(b[i], self.terms(i).map(|(k, e)| (a[e as usize], x[k as usize])), extra);
-            *missing = left;
-            good &= excess == 0.0;
-        }
-        good
+    /// Whether `x` is good: whether it satisfies every equation, as [`verdict`] has it.
+    fn hold<T: Scalar>(&self, a: &[T], x: &[T], b: &[T], extra: f64) -> bool {
+        b.iter().enumerate().all(|(i, &b)| verdict(b, self.terms(i).map(|(k, e)| (a[e as usize], x[k as usize])), extra).1 == 0.0)
     }
 
     /// Write `b - A x` to `missing` as if computed with twice as many digits. What is
@@ -216,7 +211,7 @@ fn verdict<T: Scalar>(b: T, products: impl ExactSizeIterator<Item = (T, T)> + Cl
 ///
 /// Those with as many terms as each other stand together: a loop over terms whose number changes
 /// from row to row costs a small matrix more than the terms themselves.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Rows {
     /// First and last term of each row, by place.
     ranges: Vec<(u32, u32)>,
@@ -266,55 +261,83 @@ impl Rows {
         }
     }
 
-    /// The same as [`Equations::residual`], for the way every solve ends that is not
-    /// transposed. It first runs the quick test on all equations without a branch and
-    /// without testing each index, noting in `doubt` which of them do not pass.
-    pub fn check<T: Scalar>(&self, a: &[T], x: &[T], b: &[T], missing: &mut [T], doubt: &mut [u32], extra: f64) -> bool {
+    /// The same as [`Equations::hold`], for the way every solve ends that is not transposed. Of all
+    /// equations of up to six terms it first asks something that takes less than the sum of the
+    /// magnitudes: see [`hold`].
+    pub fn check<T: Scalar>(&self, a: &[T], x: &[T], b: &[T], extra: f64) -> bool {
         let n = self.ranges.len();
-        assert!(x.len() == n && b.len() == n && missing.len() == n && doubt.len() >= n && a.len() == self.terms.len());
+        assert!(x.len() == n && b.len() == n && a.len() == self.terms.len());
+        if extra != 0.0 {
+            return self.hold(a, x, b, extra);
+        }
         // SAFETY: `arrange` lists only places below `n` and entries below the number of
         // terms, and all lengths have just been compared with these.
         let factors = |(k, e)| unsafe { (*a.get_unchecked(e as usize), *x.get_unchecked(k as usize)) };
-        let mut look = Look { b, missing: &mut *missing, doubt: &mut *doubt, count: 0, total: 0.0 };
+        // SAFETY: all places are below `n`.
+        let right = |i: u32| unsafe { *b.get_unchecked(i as usize) };
         let (mut places, mut terms) = (&self.places[..], &self.terms[..]);
-        for alike in &self.alike {
+        self.alike.iter().all(|alike| {
             let (here, later) = places.split_at(alike.rows as usize);
             let (these, others) = terms.split_at(here.len() * alike.terms as usize);
             (places, terms) = (later, others);
-            // SAFETY: `arrange` lists each place once, and all are below `n`.
-            unsafe {
-                match alike.terms {
-                    1 => look.at_all::<1>(here, these, factors),
-                    2 => look.at_all::<2>(here, these, factors),
-                    3 => look.at_all::<3>(here, these, factors),
-                    4 => look.at_all::<4>(here, these, factors),
-                    5 => look.at_all::<5>(here, these, factors),
-                    6 => look.at_all::<6>(here, these, factors),
-                    terms => {
-                        for (k, &i) in here.iter().enumerate() {
-                            let row = &these[k * terms as usize..][..terms as usize];
-                            look.take(i, compare(*b.get_unchecked(i as usize), row.iter().copied().map(factors)));
-                        }
-                    }
-                }
+            match alike.terms {
+                1 => hold::<1, T>(here, these, right, factors),
+                2 => hold::<2, T>(here, these, right, factors),
+                3 => hold::<3, T>(here, these, right, factors),
+                4 => hold::<4, T>(here, these, right, factors),
+                5 => hold::<5, T>(here, these, right, factors),
+                6 => hold::<6, T>(here, these, right, factors),
+                terms => here.iter().enumerate().all(|(k, &i)| {
+                    let row = &these[k * terms as usize..][..terms as usize];
+                    verdict(right(i), row.iter().copied().map(factors), 0.0).1 == 0.0
+                }),
             }
-        }
-        let Look { mut count, total, .. } = look;
-        // Some size may be infinite, and the quick test does not see that, nor `extra`.
-        if !(total < f64::INFINITY) || extra != 0.0 {
-            doubt.iter_mut().take(n).enumerate().for_each(|(i, d)| *d = i as u32);
-            count = n;
-        }
-        let mut good = true;
-        for &i in &doubt[..count] {
-            let i = i as usize;
-            if !nothing(b[i], missing[i], self.terms(i).map(factors), extra) {
-                let (left, size) = compare(b[i], self.terms(i).map(factors));
-                good &= judge(b[i], self.terms(i).map(factors), left, size, extra) == 0.0;
-            }
-        }
-        good
+        })
     }
+}
+
+/// Whether equations with `N` terms each hold.
+///
+/// What is left after some of the terms is at most the sum of the magnitudes of these and of the
+/// right-hand side. So the largest of what is left on the way is a lower bound of the size, and
+/// what is little beside it is little beside the size: a pass here is a proof. (The rounding of
+/// at most six terms makes the bound larger by a part in 2^49 at most, and [`Scalar::FAST`] is a
+/// seventh below what may be missing.) It takes no multiplication of magnitudes. Most
+/// equations pass, for nearly all of them are a difference of two large terms. The others get the
+/// whole test.
+#[inline(always)]
+fn hold<const N: usize, T: Scalar>(
+    places: &[u32],
+    terms: &[(u32, u32)],
+    right: impl Fn(u32) -> T,
+    factors: impl Fn((u32, u32)) -> (T, T),
+) -> bool {
+    const { assert!(N <= PIECE) };
+    for (&i, row) in places.iter().zip(terms.as_chunks::<N>().0) {
+        let b = right(i);
+        let (mut left, mut least) = (b, b.magnitude());
+        for (k, &term) in row.iter().enumerate() {
+            if k > 0 {
+                least = f64::max(least, left.magnitude());
+            }
+            let (a, x) = factors(term);
+            left = left.sub_mul(a, x);
+        }
+        // Each term is the difference of what is left before and after it, so the size is at most
+        // 13 times this bound, and finite.
+        if quick(left, least) && least < LARGE {
+            continue;
+        }
+        // Where nothing flows and nothing is asked for. A test of the unknowns alone takes less than
+        // that of `nothing`.
+        if b == T::ZERO && left == T::ZERO && row.iter().all(|&term| factors(term).1 == T::ZERO) {
+            continue;
+        }
+        if verdict(b, row.iter().copied().map(&factors), 0.0).1 != 0.0 {
+            return false;
+        }
+    }
+    true
 }
 
 impl Equations for Rows {
@@ -322,49 +345,6 @@ impl Equations for Rows {
     fn terms(&self, i: usize) -> impl ExactSizeIterator<Item = (u32, u32)> + Clone {
         let (first, end) = self.ranges[i];
         self.terms[first as usize..end as usize].iter().copied()
-    }
-}
-
-/// The quick test of [`Rows::check`].
-struct Look<'a, T> {
-    b: &'a [T],
-    missing: &'a mut [T],
-    /// The first `count` of these are places of equations that do not pass.
-    doubt: &'a mut [u32],
-    count: usize,
-    total: f64,
-}
-
-impl<T: Scalar> Look<'_, T> {
-    /// Note what [`compare`] has made of equation `i`.
-    ///
-    /// # Safety
-    /// `i` must be a place, and none may be noted twice.
-    #[inline(always)]
-    unsafe fn take(&mut self, i: u32, (left, size): (T, f64)) {
-        *self.missing.get_unchecked_mut(i as usize) = left;
-        self.total += size;
-        // `count` is at most the number of equations seen before this one.
-        *self.doubt.get_unchecked_mut(self.count) = i;
-        self.count += !quick(left, size) as usize;
-    }
-    /// Look at equations with `N` terms each.
-    ///
-    /// # Safety
-    /// As for `take`, for all `places`.
-    #[inline(always)]
-    unsafe fn at_all<const N: usize>(&mut self, places: &[u32], terms: &[(u32, u32)], factors: impl Fn((u32, u32)) -> (T, T)) {
-        const { assert!(N <= PIECE) };
-        for (&i, row) in places.iter().zip(terms.as_chunks::<N>().0) {
-            let b = *self.b.get_unchecked(i as usize);
-            let (mut left, mut size) = (b, b.magnitude());
-            for &term in row {
-                let (a, x) = factors(term);
-                left = left.sub_mul(a, x);
-                size += a.magnitude() * x.magnitude();
-            }
-            self.take(i, (left, size));
-        }
     }
 }
 
@@ -389,8 +369,8 @@ mod tests {
     use crate::{Settings, Symbolic};
     use sumac_num::C64;
 
-    /// The quick test goes through the equations by their number of terms. What is missing from each
-    /// and which of them are bad must be what the one-by-one test says.
+    /// The quick test goes through the equations by their number of terms. It must find a bad one
+    /// wherever it stands, like the one-by-one test.
     #[test]
     fn equations_of_every_length_are_looked_at_in_their_own_place() {
         let mut r = Rng::new(5);
@@ -417,17 +397,77 @@ mod tests {
                 if let Some(bad) = bad {
                     b[bad] += 1e-9;
                 }
-                let (mut missing, mut one_by_one, mut doubt) = (vec![1.0; n], vec![2.0; n], vec![0; n]);
-                assert_eq!(rows.check(&a, &x, &b, &mut missing, &mut doubt, 0.0), bad.is_none());
-                assert_eq!(rows.residual(&a, &x, &b, &mut one_by_one, 0.0), bad.is_none());
-                assert_eq!(missing, one_by_one);
+                assert_eq!(rows.check(&a, &x, &b, 0.0), bad.is_none());
+                assert_eq!(rows.hold(&a, &x, &b, 0.0), bad.is_none());
             }
         }
         assert!((1..=8).all(|n| lengths.contains(&n)) && lengths.iter().any(|n| *n > PIECE), "{lengths:?}");
     }
 
-    fn good<T: Scalar>(b: T, terms: &[(T, T)]) -> bool {
-        verdict(b, terms.iter().copied(), 0.0).1 == 0.0
+    /// What a scaling may hide counts as missing from every equation, also from one that the first test
+    /// would let pass without it.
+    #[test]
+    fn what_a_scaling_may_hide_counts_in_every_equation() {
+        let n = 5;
+        let entries: Vec<(u32, u32)> = (0..n as u32).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
+        let (pattern, slot) = Pattern::from_entries(n, &entries);
+        let mut a = vec![0.0; pattern.nnz()];
+        slot.iter().zip(1..).for_each(|(&s, k)| a[s as usize] = f64::from(k) * power(-200));
+        let x = vec![1.0; n];
+        let mut b = vec![0.0; n];
+        entries.iter().zip(&slot).for_each(|(&(i, _), &s)| b[i as usize] += a[s as usize]);
+        let order = Order { row_place: (0..n as u32).collect(), row: (0..n as u32).collect(), col: (0..n as u32).collect() };
+        let mut rows = Rows::default();
+        rows.arrange(&pattern, &order);
+        // The least equation has a size of 2^-199, so this is its limit, in units of the smallest number.
+        let limit = LIMIT * power(-199) * power(1000) * power(74);
+        for (extra, expected) in [(0.0, true), (0.9 * limit, true), (1.1 * limit, false)] {
+            assert_eq!(rows.check(&a, &x, &b, extra), expected, "{extra:e}");
+            assert_eq!(rows.hold(&a, &x, &b, extra), expected, "{extra:e}");
+        }
+    }
+
+    fn good<T: Scalar + std::fmt::Debug>(b: T, terms: &[(T, T)]) -> bool {
+        let good = verdict(b, terms.iter().copied(), 0.0).1 == 0.0;
+        assert!(first(b, terms).is_none_or(|first| first == good), "{b:?} {terms:?}");
+        good
+    }
+    /// What [`Rows::check`] says to an equation of up to six terms.
+    fn first<T: Scalar>(b: T, terms: &[(T, T)]) -> Option<bool> {
+        let places: Vec<(u32, u32)> = (0..terms.len() as u32).map(|k| (k, k)).collect();
+        let (right, factors) = (|_| b, |(k, _): (u32, u32)| terms[k as usize]);
+        Some(match terms.len() {
+            1 => hold::<1, T>(&[0], &places, right, factors),
+            2 => hold::<2, T>(&[0], &places, right, factors),
+            3 => hold::<3, T>(&[0], &places, right, factors),
+            4 => hold::<4, T>(&[0], &places, right, factors),
+            5 => hold::<5, T>(&[0], &places, right, factors),
+            6 => hold::<6, T>(&[0], &places, right, factors),
+            _ => return None,
+        })
+    }
+
+    /// Equations with numbers of all sizes, zeros among them, terms that cancel, and an error from
+    /// far below the limit to far above it: the test that takes less says the same as the other.
+    #[test]
+    fn the_first_test_decides_like_the_whole_one() {
+        let mut r = Rng::new(11);
+        let mut said = [0; 2];
+        for _ in 0..200_000 {
+            let range = [0.0, 3.0, 40.0, 300.0][r.below(4)];
+            let mut number = || if r.below(8) == 0 { 0.0 } else { (r.unit() - 0.5) * 2f64.powi(((r.unit() - 0.5) * range * 3.0) as i32) };
+            let mut terms: Vec<(f64, f64)> = (0..6).map(|_| (number(), number())).collect();
+            terms.truncate(1 + r.below(6));
+            if terms.len() > 2 && r.below(3) == 0 {
+                terms[1] = (terms[0].0, -terms[0].1);
+            }
+            let (sum, size) = compare(0.0, terms.iter().copied());
+            // Around the limits of 220 and 253 units of rounding.
+            let error = [0.0, 0.8, 0.9, 1.0, 1.1, 30.0][r.below(6)] * 256.0 * 0.5 * f64::EPSILON * size;
+            let b = if r.below(9) == 0 { 0.0 } else { -sum + error };
+            said[good(b, &terms) as usize] += 1;
+        }
+        assert!(said.iter().all(|n| *n > 20_000), "{said:?}");
     }
     const TINY: f64 = f64::from_bits(1);
 
@@ -494,6 +534,10 @@ mod tests {
     fn nothing_that_is_not_finite_is_good() {
         assert!(!good(0.0, &[(1e200, 1e200), (-1e200, 1e200)]));
         assert!(!good(f64::INFINITY, &[(1.0, f64::INFINITY)]));
+        for b in [f64::INFINITY, f64::NAN, -f64::INFINITY, 1.0] {
+            let terms = [(1.0, 1.0), (1e200, 1e200), (1.0, 2.0), (3.0, 1.0)];
+            assert_eq!([first(b, &terms[..1]), first(b, &terms), first(b, &terms[1..])], [Some(b == 1.0), Some(false), Some(false)]);
+        }
         assert!(!good(0.0, &[(0.0, f64::INFINITY)]));
         assert!(!good(0.0, &[(f64::NAN, 0.0)]));
         assert!(!good(C64::ZERO, &[(C64::ZERO, C64::new(1.0, f64::NAN))]));

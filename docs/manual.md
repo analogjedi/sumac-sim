@@ -301,8 +301,8 @@ Three analyses that look at the circuit around its operating point. Each is a ca
 | `.pz in 0 out 0 vol pz` | `pole(1)`, `pole(2)` ..., `zero(1)` ... in rad/s, of the way from the voltage between the first two nodes to the voltage between the other two. With `cur` a current into the first node is the input, `pol` and `zer` ask for one of the two only |
 
 **`.tf`** gives the slope that a DC sweep has at this point; `ac=` of a resistor does not count. A resistance is `inf`
-where no direct current flows, as into an ideal gate. An output on a level that no direct current sets, behind a
-capacitor, has no transfer function, and an error says so.
+where no direct current flows, as into an ideal gate; JSON has no word for that, and `--json` writes `null`. An output
+on a level that no direct current sets, behind a capacitor, has no transfer function, and an error says so.
 
 **`.sens`** gives exact derivatives, from one more solution of the equations; no value is moved by a small amount. Three
 numbers belong to a resistor: `r1` in volts for each ohm, `r1_scale`, which is that times the value, and `r1_m`, by the
@@ -320,15 +320,29 @@ with the positive imaginary part first. What the output does not see is listed t
 zeros in the same place. `pole(1)` and `zero(2)` can be used in expressions. The operating point and the capacitances
 of the devices are those of `.ac`. Its limits:
 
-- 1,500 unknowns, which are nodes, those inside devices included, and the currents of sources and coils. The time
-  grows with the third power: poles and zeros of an RC network with two bipolars and 1,459 unknowns took 38 s on an
-  Apple M3 Max, those of one with 415 unknowns 1.7 s.
-- Several poles in one place are only as sharp as their number allows: of a pair 1e-8 of their size may be off, of
-  three 1e-5.
-- Every number is confirmed in the equations of the circuit, and the whole list against their determinant. Where
-  rounding is in the way, there is an error and no list. That happens in long chains of equal stages with gain, 20 for
-  instance, for the zeros behind some thirty sections of a network of resistors and capacitors, and with values that
-  no real circuit has beside each other.
+- 1,500 unknowns, which are nodes, those inside devices included, and the currents of sources and coils. The time grows
+  with about the third power, and zeros take most of it. An RC ladder, a source and 1,450 times 1 kilohm in series and 1
+  pF to ground, has 1,452 unknowns. On a busy Apple M3 Max its poles took 8 s, and poles and zeros 3.6 minutes, with the
+  output in the middle of the ladder. With 400 sections it was 0.4 s and 1.8 s.
+- **A pole or zero that is listed is right to 0.1 % of its size.** Nearly all are right to nine digits. Those that lie
+  in one place and depend on each other, as with equal stages one behind the other and each isolated from the next, are
+  only as sharp as their number allows: of a pair 1e-8 of their size may be off, of three 1e-5, of four 2e-4 and of
+  five 1e-3. Those are simple stages; two like fast zeros of a full VBIC card were 5e-6 off. For each number `.pz`
+  finds how far off it may be, from the determinant of the circuit's equations at that place and the distances to all
+  others. If that is more than 0.1 % for any of them there is an error and no list. The error names the place, how many
+  lie there and how far off they may be. As a rule six equal stages are refused, five with some gains, and so are eight
+  whose time constants differ by 0.1 % from one to the next, or twenty by 5 %. The estimate has a margin and may be up
+  to nine times too large where stages are nearly equal, so a list that is right to 0.01 % can be refused. In 64,000
+  random chains of 4 to 24 stages with known poles or zeros none was listed that was off by more than 0.1 %. Equal
+  cells side by side, as in an array or a mesh, hide nothing and are listed.
+- Every number is confirmed in the equations of the circuit, and the whole list against their determinant. If poles
+  or zeros cannot be confirmed there is an error and no list as well. That happens for the zeros behind some thirty
+  sections of a network of resistors and capacitors, and with values that no real circuit has beside each other. If
+  it is the zeros that are refused, `pol` instead of `pz` still lists the poles.
+- What the equations cannot show is a value that was lost before they were made, and this is not in the 0.1 %. Where
+  two devices between the same nodes cancel to the tenth digit, a pole or zero that hangs on what is left has six digits
+  or less. Where the conductances at one node lie more than 1e12 apart, as those of 1 ohm and 10 teraohms, the slow pole
+  that hangs on the smallest may be off by more than 0.1 %, or be listed as zero.
 - What is faster than 1e20 rad/s may be missing. A VBIC transistor has charges that fall exponentially with its
   voltages, down to 1e-87 F, and frequencies as high that mean nothing.
 
@@ -699,6 +713,28 @@ constant factor, needs no such node: it is a charge.
 - **How exact:** an integral follows `reltol`, and is at least as close as if `x` were off by 1 uV (`vntol`) all along.
   So give small quantities a scale: `1e-9*idt(1e9*x)`. What stays below `abstol`, 1e-12 for each second, is not followed
   at all.
+- **A derivative wants its scale, too.** Its node is a voltage and is judged as one, to `vntol`, but `ddt(v(x))` is in
+  volts per second: a node at rest that settles by nanovolts makes hundreds of them, and following those can end in
+  `time step too small`. A constant factor makes volts of it. Written next to a single `ddt()`, one that holds no other,
+  it counts as written inside: `1n*ddt(v(x))` is `ddt(1n*v(x))` to the last bit, and `v(b1#ddt1)` is then the derivative
+  with its factor. So are `ddt(v(x))/1g` and `1n*(ddt(v(x)) + v(y))`. Behind something that varies it stays outside:
+  `v(y)*1n*ddt(v(x))` does not count so, `1n*ddt(v(x))*v(y)` does. A factor in another source, as in
+  `b1 d 0 v=ddt(v(x))` and `b2 y 0 v=1n*v(d)`, does not help `b1`: of 120 random transistor stages written so, 15
+  stopped at a `reltol` of 1e-3 and 47 at 1e-5, and with the factor in `b1` none.
+- **The factor also sets the scale to which the derivative is judged.** The node of the current
+  `1p*ddt(v(x))*(1+v(x)/10)` has amperes for volts, and is held to `vntol`, 1 uV of the scaled value: that is 1 uA.
+- **A derivative of a derivative** is taken as written: no factor before it, between the two or in it is moved.
+  `1u*1u*ddt(ddt(v(x)))` follows `reltol`. For sines from 1 kHz to 100 MHz, scaled to 1 V, it was off by 0.3 to 0.4 % at
+  1e-3 and by 0.11 % at most at 1e-5. But its inner node is the bare `ddt(v(x))`, and that can still stop at a node at
+  rest: of 40 random transistor stages with such a second derivative 34 came to their end within 20 s at a `reltol` of
+  1e-3, 28 at 1e-4 and 19 at 1e-5, and most of the others stopped. Then write the scale inside by hand,
+  `ddt(1u*ddt(1u*v(x)))`, or use two sources, `b1 d 0 v=1u*ddt(v(x))` and `b2 y 0 v=1u*ddt(v(d))`. Either way it was 40,
+  39 and 36. For the `1u` take about the time in which the signal changes, so that the inner node moves by far more than
+  `vntol`. With the whole factor in the inner one, `ddt(ddt(1p*v(x)))`, it may move by nanovolts, which no tolerance
+  guards. That was off by up to 4 % at 1e-3, and once gave spikes of 69 kV at 1e-5. At 1e-6 leave the factors outside:
+  with the same sines the other two forms had no end after a minute.
+- **A derivative in a charge** is the inner one of two, because the capacitor derives its `q=` once more. So
+  `q='1p*ddt(v(x))'` is taken as written as well, with the same care for a node at rest.
 - **The first row** of a transient analysis has the derivative of the operating point, 0. The second has the true one.
 - **After a corner** of `x`, `ddt(x)` with the trapezoidal rule can ring from step to step as the current of a capacitor
   does; `method=trbdf2` or `gear` damps that. Where `x` itself jumps, its derivative is as high as the step is short,
@@ -1004,7 +1040,7 @@ You do not have to know any of this to run a transient. You will want to when yo
   at the last 1 GB instead. If you ask for ten million steps or more, with TSTEP or TMAX, you get them.
 - **`--reltol`**, or `.options reltol=`, is the relative tolerance, 1e-3 unless you say otherwise. It bounds the error
   of a step, not that of the result. 1e-4 to 1e-6 are of use when you want to know whether an answer holds. 1e-2 is no
-  "fast mode": on nine benchmarks it saved 2 to 33 % of the time and had up to ten times the error
+  "fast mode": it saved 3 to 35 % of the work on nine benchmarks and had up to ten times the error
   ([What it costs](#what-it-costs)). Nor does a looser one buy time: no value may be further than 5 % of its size from
   where the last points said it would be, and a ring oscillator takes the same 4,150 to 4,200 steps at 1e-2 and at 1e-1.
 - **`.options method=`**: `trap`, the trapezoidal rule, is the default. `gear` stands for backward differences of second
@@ -1030,7 +1066,7 @@ steps:
 What that means for whoever reads the file:
 
 * **Averages and charges from the file are right.** Draw straight lines between all rows and take the area, as every
-  waveform viewer does. The mean currents of 32 sources in eight circuits (converters, pumps, a loop, a reference)
+  waveform viewer does. The mean currents of 30 sources in eight circuits (converters, pumps, a loop, a reference)
   come out within 0.083 % at the default `reltol` of 1e-3 and within 0.013 % at 1e-4. That holds for a time of 64 steps
   or more, such as a few periods of a switching regulator. Over 10 steps it may be some `reltol` more: 0.8 % for half a
   period of a sine at 1e-3. For a current that is small against what the same source delivered shortly before, put a
@@ -1079,7 +1115,10 @@ The default, `reltol=1e-3`, is meant for most circuits. It is not enough for two
   altogether at 1e-3 in one circuit and 95 % low in another, and no message says so. At 1e-4 the two were 28 % and 0.3 %
   off. Give a largest step that is shorter than the pulse.
 
-If a number matters, run once more with a tolerance ten times tighter and see whether it stays.
+If a number matters, run once more with a tolerance ten times tighter and see whether it stays. From the default that is
+1e-4, and that is the step to take. 1e-6 is for small circuits: [some others do not
+end](#stops-although-there-is-an-answer) with it, and a PLL of SkyWater gates took 2 times as long at 1e-4 as at the
+default, 5 times at 1e-5 and 15 times at 1e-6.
 
 ### What keeps the steps short
 
@@ -1089,7 +1128,7 @@ first what sets the length of its steps. `--stats FILE` counts it, for each tran
 ```text
 "accepted":430, ...
 "set_by":{"end":5,"longest":389, ... ,"refused":2,"half":5,"look_ahead":0,"error":24,"growth":2,"device":0,"restart":3},
-"error_term":{"miss":161,"guard":56,"currents_moved":5,"volts_over":0,"currents_over":5,"break":203,"not_drawn":0}
+"error_term":{"miss":173,"guard":56,"currents_moved":5,"volts_over":0,"currents_over":5,"break":191,"not_drawn":0}
 ```
 
 That is an operational amplifier that settles, at the default tolerance. 389 of its 430 steps are as long as they may be.
@@ -1112,7 +1151,7 @@ one that made it shortest counts.
 
 * `miss`: how far the solution is from where the last points said it would be. At a loose tolerance this is a fixed
   limit: no value may be further than 5 % of its size from there, whatever `reltol` is. So a tolerance looser than 1e-2
-  buys no time. A ring oscillator of 31 stages takes 4,147 steps at 1e-2, 4,168 at 3e-2 and 4,195 at 1e-1.
+  buys no time. A ring oscillator of 31 stages takes 4,148 steps at 1e-2, 4,169 at 3e-2 and 4,195 at 1e-1.
 * `guard` and `currents_moved`: how far the last correction of a step moved a voltage, or the current of a source.
 * `break`: the current of a source has a bend within the step. An error of that kind falls only as fast as the step
   does, so these steps shrink the most when the tolerance is tightened.
@@ -1123,12 +1162,46 @@ one that made it shortest counts.
 With mostly `error` at the default tolerance the steps are what the tolerance costs. `reltol=1e-2` then saves what
 [the table](#what-it-costs) says, and has the larger error for it.
 
+### What a step costs
+
+The other half is what one step costs. The same file counts the work by its kind. Three numbers decide in a circuit of
+a few parts: evaluations of the devices (`evaluations` with their derivatives, `checks` without), matrices that were
+factored (`factorizations`) and sets of linear equations that were solved with one of them (`solves`). The last two are
+also there by what they were for:
+
+| `solves_for` | What was solved for |
+|---|---|
+| `ahead` | the guess for the end of a step: where straight lines lead from its beginning |
+| `correction` | Newton's correction at a point where the devices were evaluated. In a circuit of straight lines this is the point itself |
+| `slope`, `moved` | the slopes at the end of a step, and the movement to the state that has them |
+| `third`, `back` | what the trapezoidal rule leaves out, and how much of the movement is taken back for it |
+| `estimate` | the error of a step that is not drawn, and of one of two stages |
+| `rounding` | what the last digits of the charges do to the currents of sources |
+| `after` | what flows just after a corner of a source |
+
+| `factorizations_for` | The matrix was new because of |
+|---|---|
+| `derivatives` | new derivatives of the devices |
+| `length` | another length of the step, or another matrix in between |
+| `growth` | the question whether something grows faster than the step can follow; `growth_asked` counts how often it came up |
+| `signs` | the search for what changed the signs of the pivots |
+| `after` | what flows just after a corner of a source |
+
+`tested` counts the points that were put to the test whether they are a solution, and `passed` those that were; a circuit
+of straight lines has none. `kept_slopes` are the steps drawn with the derivatives and the matrix of a point before; a
+circuit with a MOSFET of levels 1 to 3 that has a gate oxide has none. `rows_after` and `rows_within` are the rows
+written beside those of the points: with what flows just after a corner, and within a step. `question_factorizations`
+and `question_solves` are what the questions [about states that do not last](#a-state-that-does-not-last) took, with
+complex numbers; they are in none of the others.
+
 ### What it costs
 
 Seconds of the analysis alone, without reading the netlist and the kit, on an Intel Core i7-13700KF with Ubuntu 22.04.
 Both simulators had one thread, pinned to the same fast core, and ran in turn; the numbers are medians of 5 or 20 runs.
-All nine circuits have SkyWater transistors. The error is the largest distance from a converged reference, as a part of
-the signal's scale. The last two columns are Sumac's time over ngspice's at two other tolerances:
+All nine circuits have SkyWater transistors. **The seconds of Sumac are of a build before this one.** This one takes 19
+to 30 % fewer instructions for the same analyses at the default tolerance and has not raced again; the errors are its
+own. The error is the largest distance from a converged reference, as a part of the signal's scale. The last two columns
+are Sumac's time over ngspice's at two other tolerances:
 
 | Circuit | ngspice 47 | Sumac | ratio at 1e-3 | error, ngspice | error, Sumac | ratio at 1e-2 | at 1e-4 |
 |---|---|---|---|---|---|---|---|
@@ -1142,32 +1215,44 @@ the signal's scale. The last two columns are Sumac's time over ngspice's at two 
 | bandgap reference, start | 8.5 ms | 12.5 ms | 1.48 | 1.9 % | 0.048 % | 1.49 | 1.38 |
 | adders, 1,000 transistors | 2252 ms | 3287 ms | 1.46 | 0.41 % | 0.031 % | 1.05 | 3.69 |
 
-The times of the adders are those of a race of two builds before; each build took as long as the next to 3 % when the two
-ran in turn. In both later races both simulators were slower on this circuit alone, for a reason we do not know: 4.1 s for
-ngspice and 4.1 s for Sumac, so 1.00, with 0.70 at 1e-2 and 2.52 at 1e-4. The table has the race that is worse for us.
+The times of the adders are from an earlier race than the others; the two builds took equally long to 3 % when they ran
+in turn.
 
-* **A tolerance is a matter of error first and of time second.** `reltol=1e-2` saves 2 to 33 % of the time of the
-  default here and has 1.2 to 10 times the error. `reltol=1e-4` takes 1.1 to 3.2 times as long and is right to 0.02 %
-  on all nine. On the ring and on the adder ngspice's error stays at 1.0 and 0.4 % from 1e-2 to 1e-4, because its
-  longest step decides there. That is why it hardly takes longer at a tighter tolerance, and Sumac does.
+* **A tolerance is a matter of error first and of time second.** Counted in instructions of the analysis, `reltol=1e-2`
+  saves 3 to 35 % of the work of the default, least on the operational amplifier and the bandgap reference, and has 1.2 to
+  10 times the error. `reltol=1e-4` takes 1.1 to 3.3 times the work and is right to 0.02 % on all nine. On the ring and
+  on the adder ngspice's error stays at 1.0 and 0.4 % from 1e-2 to 1e-4, because its longest step decides there. That is
+  why it hardly takes longer at a tighter tolerance, and Sumac does.
 * **At the same small error Sumac is faster.** `tools/wp.py` tried both simulators at 1e-2, 1e-3 and 1e-4, each with
-  the longest step of its own rule and with a quarter of the print step. Where the error must be below 0.1 %, the fastest
-  setting of Sumac takes 0.19 to 0.79 times as long as the fastest of ngspice on eight of the nine, and ngspice does not
-  get there on the charge pump of the PLL. Where 1 % will do, it takes 0.56 to 0.81 times as long on six, 0.98 times on
-  the ring, 1.18 times on the bandgap reference, and on the adders 0.70 or 1.05 times, depending on the race. Where 3 %
-  will do, the ring takes 1.19 and the bandgap reference 1.50 times as long.
+  the longest step of its own rule and with a quarter of the print step. Where the error must be below 0.1 %, the
+  fastest setting of that build of Sumac took 0.19 to 0.79 times as long as the fastest of ngspice on eight of the
+  nine, and ngspice does not get there on the charge pump of the PLL. Where 1 % will do, it took 0.56 to 0.81 times as
+  long on six, 0.98 times on the ring, 1.18 times on the bandgap reference, and 1.05 times on the adders. Where 3 % will
+  do, the ring took 1.19 and the bandgap reference 1.50 times as long.
 * **Small power circuits are where ngspice is faster.** Of the first forty in `tests/power`, all but those with VDMOS
-  and MOSFETs of levels 1 to 3, both are right on 26 at the default tolerance. On 21 of these Sumac takes 1.2 to 4.6
-  times as long: 11 to 268 ms for 4 to 121 ms on 19 of them. The other two have transformers that ring, and Sumac takes
-  1.9 and 2.6 times the steps: 1.6 s for 0.55 s, and 3.2 s for 1.5 s. Elsewhere the numbers of steps are mostly close.
-  But for each step Sumac solves its equations about seven times, to draw the line between the rows and to know its
-  error, and in a circuit with a handful of parts that is most of the work: 2.6 to 10 us a step on these, for ngspice's
-  1.4 to 7. On the other five it takes 0.02 to 0.79 times as long. These are medians of three runs on that core:
-  `tests/power/power.py` prints both, for one program at a time. Two things help. `reltol=1e-2` takes 0.80 of the time
-  in the mean over the forty, from 0.32 to 1.03, and 37 of them are right with it instead of 38. And a small run uses
-  one core, so many of them are done soonest next to each other.
-* **With the default number of threads** the adder takes 1.9 s for ngspice's 2.2 s. The other eight are given one thread.
-  Rings of 100, 200, 400 and 800 transistors take 0.93, 0.83, 0.68 and 0.57 of the time of one thread.
+  and MOSFETs of levels 1 to 3, both are right on 25 at the default tolerance, 23 of them without a kit. On these 23
+  this build takes 1.7 times ngspice's instructions for the analysis in the mean, and 1.5 times with the start of the
+  program: less on two, 1.07 to 1.9 times on fourteen, 2 to 4 times on seven. (Seconds are from the build before: 11 to
+  268 ms for 4 to 121 ms on 19 circuits, and seconds on two with transformers that ring.) The numbers of steps are
+  mostly close; a transformer that rings takes 1.9 to 2.6 times as many. But for each step Sumac solves its equations
+  about eight times and factors a matrix nearly three times, to draw the line between the rows and to know its error,
+  where ngspice solves about three times. In a circuit with a handful of parts that is most of the work: a step takes
+  1.6 times the instructions of one of ngspice. Two things help. `reltol=1e-2` takes 0.80 of the instructions in the
+  mean over 36 of the forty, from 0.38 to 1.00, and 37 are right with it instead of 38. And a small run uses one core,
+  so many of them are done soonest next to each other.
+* **On circuits that nobody had run before ngspice is faster as well, as a rule.** Nineteen of them, drawn as a designer
+  would and mostly with SkyWater and GF180 transistors, ran at the default tolerance in both simulators, one thread
+  each, three times in turn on an Apple M3 Max that had other work to do; these are medians of the analysis alone, of
+  this version. On thirteen Sumac took 1.7 to 3.6 times as long: a boost 3.6, two LC oscillators and one that is
+  switched on late 3.1, 2.8 and 2.0, two PLLs 2.9 and 2.6, two gated ring oscillators 2.6 and 1.9, a crystal oscillator
+  2.4, a converter with current control 2.0, and three runs of SAR converters 1.7 to 1.9. On six, four bucks, a ring
+  oscillator and a sigma-delta modulator, it took 0.8 to 1.5 times as long. For ten of the thirteen there is a
+  reference, Sumac at 1e-6 with a tenth of the longest step. ngspice was wrong on eight of these at the default: the
+  six oscillators made 4 to 14 % too few periods, a SAR converter gave another code, and a control voltage was half of
+  what it should be. The boost has no such excuse: it is the one with [the spikes](#where-to-be-careful).
+* **With the default number of threads** only the adder is given more than one of the nine. Its time with them is to be
+  measured again. In a build before this one rings of 100, 200, 400 and 800 transistors took 0.93, 0.83, 0.68 and 0.57
+  of the time of one thread.
 
 ### A state that does not last
 
@@ -1265,7 +1350,8 @@ result is wrong. Of the 15 only 2 do.
 Run the deck a second time, with a tenth of the tolerance (`--reltol 1e-4`) and a tenth of the longest step (TMAX, the
 fourth number of `.tran`), and lay the two plots on top of one another. That is a good habit and no proof. On the 53
 wrong cases of our own list the second plot moves away from the first by more than 20 times `reltol` in 45. In the other
-8 the two agree, and both are wrong. A second run at a hundredth and a fiftieth shows one more of them.
+8 the two agree, and both are wrong. A second run at a hundredth and a fiftieth shows one more of them. (1e-4 is the
+step to take. At 1e-6 [some circuits do not end](#stops-although-there-is-an-answer).)
 
 Nor are settings a cure. This many of these cases come out right with
 
@@ -1284,10 +1370,15 @@ So the longest step is the better cure of the two, and it pays to know which kin
 | What you read | Where | How far off | What helps, and what does not |
 |---|---|---|---|
 | **Charge, energy, efficiency** from the rows of a file made with `method=gear`, `method=trbdf2` or `--points-only`. (With the default method and all rows they are right, [but for two kinds of averages](#rows-of-a-transient-analysis).) | sources that drive capacitors through fast edges: charge pumps, gate drivers, switched capacitors, logic supplies | with `gear` and `trbdf2` 15 to 42 % for one period of a diode doubler with 10 ns edges, up to three times the charge if its clock jumps, 18 to 24 % in a loop of nothing but a source and capacitors; with `--points-only` up to 5 % | the default method and all rows, or [a meter in the netlist](#measure-charge-in-the-netlist) |
+| **The current of a gate driver's supply in a synchronous boost of SkyWater 5 V transistors. A wrong waveform with exit code 0, which Sumac does not refuse yet** | a wide `pfet_g5v0d10v5` turns on while its body diode carries the current of a coil, as at the end of the dead time. Its areas are on the card, and that does not help | spikes of thousands of amperes: `i(vdrv)` of one boost went from -3,775 to 1,093 A, where ngspice 47 has 0.57 A at most, and its output jumped by 0.12 V between two rows. Of 40 random variants 21 had such spikes, up to 29,000 A. All of the 21, and none of the other 19, had two warnings: `v(e) jumps`, and `its charge is not held there`. Means over whole periods are right: output and input within 0.15 % of ngspice 47. [Such a run is slow, or has no end](#stops-although-there-is-an-answer) | 50 to 100 pF from the switched node to ground, and from the output as well: with 50 pF and with 100 pF none of the 40 had a spike. No tolerance helps: at 1e-4 the spikes are as high |
 | **What flows for less than a step**: the tip of a rectifier's current, shoot-through, the peak of a tunnel diode | no charge is stored where it flows, and the voltage passes through its band between two rows | 41 to 73 % of the tunnel diode's peak, and up to 23 % of its charge. A diode that conducts for 3 % of each period was missed altogether at 1e-3, and 28 % off at 1e-4 | a longest step that is shorter than the pulse. A tolerance alone is no cure |
+| **The small current that a diode still carries** between two edges of a clock | charge pumps and doublers of diodes, at the default tolerance | at 1e-3 in 20 of 600 random pumps, and in 200 of 5,998, it is off by more than our own limit, which is a quarter of itself and 2 % of the mean current of the source; at the worst of the 600 by 7 times that. At 1e-4 in none of the 600, by the same limit. (Version 0.0.5 has 18 of the 600 and 193 of the 5,998. ngspice 47 is outside the limit at 1e-3 in 413 of the 600) | `--reltol 1e-4`. A longest step of a tenth of the print step still left 5 of the 600 |
+| **An oscillator whose bias comes up late** | a bias that rises over a few steps of many periods each. Sumac asks at once what grows where an independent source of the netlist gets to where it stays, and then 60 of 60 random LC oscillators with two bipolar transistors swing. It does not notice that moment with a B source that has `time` in it, nor when five other sources have come to rest before | the oscillator can stay a flat line, with exit code 0: of the same 60 at 1e-3, 11 swing with the B source, and 12 behind five other sources. Version 0.0.5 has the same 11 and 12 | a longest step of a twentieth of a period: all 60 swing in both cases |
+| **An oscillator that is switched on in bursts** | a bias that comes and goes over steps of many periods | of the same 60 with a bias that is on for a third of the run 55 were flat lines in both bursts. In bursts of a fifteenth of the run 8 were flat | a longest step of a twentieth of a period: all 60 swing |
 | **What a device does and takes back** within one step | a comparator or an expression with a comparison that passes its threshold twice before the step ends | of 32 changes in one circuit 28 happened at 1e-3 and 20 at 1e-5, and what they drive ended 30 % and 14 % too low | a longest step that is shorter than the pulse. No tolerance helps |
 | **The line behind the first row after a corner** | a diode or a clamp takes over within microseconds after a corner of a source, and nothing stores charge | the rows are right, but the line from one to the next is off by 73 to 79 % of the swing at 1e-2 and 1e-3 and by 41 % at 1e-4 | a tenth of the longest step, or `--reltol 1e-5` |
 | **An oscillation that has to grow** | nothing disturbs the circuit; or its gain comes up slowly and it has no sharp resonance; or a [warning](#a-state-that-does-not-last) says that it was not decided whether something grows | it stays at rest. In the first case a note says so, in the second one does if the circuit is still like that at the end | a kick when it is awake, or a longest step of a thirtieth of the period |
+| **The time at which an oscillator starts** | it grows from a residue below `vntol`, 1 uV | up to 9 % early in a Colpitts oscillator with the kit's npn, or 55 ns: its swing passed 0.1 V at 541, 547 and 560 ns at 1e-3, 1e-4 and 1e-6, where 587 to 598 ns are right. (ngspice 47 had 810 ns at 1e-3 and 772 ns at 1e-6) | a longest step of 5 ps, a hundredth of the print step: 587, 598 and 595 ns. A tighter tolerance hardly helps |
 | **The ringing of a tank that nothing drives**, after hundreds of periods | an LC tank, a crystal after a kick | the period is right to 0.002 %, but at 1e-3 the amplitude is 1 % low after 100 periods, 22 % after 2,000, and nothing is left after 3,900 | `--reltol 1e-4`, or a longest step of a fiftieth of the period |
 | **Which of two comparators acts first** | both watch one node without any capacitance, which jumps past both thresholds in no time, and the first one would take their input away from the second | the second one acts as well: always with thresholds 10 % apart or less, in 8 of 12 cases with 30 % | [10 pF at that node](#give-a-bare-node-its-capacitance). No tolerance helps |
 | **Charge balance with MOSFETs of levels 1 to 3** | switched capacitors, sample and hold | the gate [pumps charge](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). A node that such a gate alone holds by its charge has a level that is a convention, and a warning says so | BSIM3 or BSIM4. No tolerance helps, because the model is like that |
@@ -1443,6 +1534,16 @@ is large enough to slow it down` points at such nodes. It appears once in a run,
 them all (`jumps`), together with charges that a jump did not hold (`unheld`), changes of state whose moment was not
 found (`events_not_located`) and first steps that may have passed over something (`blind_first_steps`).
 
+**Do not read the peak of a source's current in a run that says** `v(e) moves by ... tolerances while the jump at t =
+... s lasts: its charge is not held there`. A capacitor or a device has then been charged in the time that a jump takes,
+1e-17 s or so, and the rows around it show that charge as a current: any number of amperes for next to no time, in the
+file of `--points-only` as well. The averages over whole periods are right. In a synchronous boost converter of
+SkyWater's 5 V transistors, one of which turns on while its body diode carries the coil's current, the supply of the
+gate drivers showed 3,775 A at the default tolerance, where ngspice 47 has 0.57 A. The warning comes once, for the first
+of them; `unheld` in `--stats` says how many there were. The cure is a capacitance where the real circuit has one: with
+100 pF each from the switching node and from the output to ground, less than 0.1 pF for each 10 um of transistor, the
+same run showed 0.45 A and took a quarter of the time.
+
 With `uic` the row at 0 s is the state just after the given voltages and the sources have met. Every source has its
 value, and nodes that only capacitors join keep their charge together. Where the sources leave no way to keep a charge, as a
 controlled voltage source across capacitors whose given voltages contradict it, the charge moves in no time through
@@ -1523,6 +1624,20 @@ An honest stop is not always a necessary one. These we know:
     model swings within femtoseconds there. Give the transistors the areas of drain and source (`ad`, `as`, `pd`, `ps`),
     the internal nodes 50 fF of wiring, or the clocks 200 ohm instead of 20. Where only a source with a corner drives such a
     transistor, `method=gear` helps as well.
+  - A wide SkyWater 5 V p transistor that turns on while its body diode carries the current of a coil: the end of the
+    dead time of a synchronous boost. The run crawls through that moment. A boost took 5.1 s where ngspice took 1.4 s.
+    The 21 of 40 random variants that met it took 6 to 48 times as long as ngspice, and the other 19 took 0.8 to 0.9
+    times as long. One more took 4 minutes for 60 us. One transistor 10 um wide with 1.17 mA had come to 41 % of its
+    60 ns after two minutes, where ngspice needs 2 ms. What comes out has [spikes that are wrong](#where-to-be-careful).
+    50 to 100 pF from the switched node to ground, and from the output as well, brought the boost to 1.2 s, and moved
+    its output by 0.4 % at most; the single transistor ran in 2 ms with 50 fF at both. 200 ohm at the gate cured these
+    two as well, but not a third circuit, and took 2.4 % from the output of the boost. The areas of drain and source do
+    not help here.
+  - A PLL with flip-flops of SkyWater gates at a `reltol` of 1e-6. Of three that we have, two came to their end, after
+    22 s and 182 s. The third stood at 1.5 us of its 5 us after 200 s, with 393,000 of its 454,000 points within one
+    nanosecond. At 1e-4 the three took 2.9, 4.7 and 22 s, and ngspice 47 took 2.2, 3.0 and 17 s. Check such circuits at
+    1e-4, or at 1e-5, where they took 7.7, 11 and 63 s. A single flip-flop that divides a clock by two is no such case:
+    at 1e-6 it took 0.1 to 1.8 s with each of 20 clocks from 10 to 200 MHz.
 
   If nothing is wrong, give `.tran` the longest step that the message names, and save only what you need: that step
   makes at least 20 million points, 160 MB for each signal. The simulator cannot know that a burst will end: an
@@ -1610,7 +1725,10 @@ resistance below 0 is put aside, and the search goes on, if the resistance is po
 currents are 0. `the resistance of r2 (-2 kOhm with 20 V across it) is negative at the operating point` means that no
 other one was found and this one was taken: look at the voltages there and lead the search with a `.nodeset`, or write
 the device as a behavioral source if it is meant to deliver power. A transient analysis asks at its start only: a
-resistance that turns negative on the way delivers power without a word.
+resistance that turns negative on the way delivers power without a word. If nothing else bounds what then grows, the
+run stops beyond 1e200 V, A or K, before the numbers end: `v(a) has reached 1.2e200 at t = ... s, and beyond 1e200
+nothing is computed`. The size alone decides that. A circuit that is meant to have such numbers in it, as
+`b1 a 0 v=1e210*v(in)`, stops with the same message although nothing grows there: write it in smaller units.
 
 ### What is taken without a question
 
@@ -1624,9 +1742,13 @@ resistance that turns negative on the way delivers power without a word.
   `ln(0)` is about -708. 0 to a negative power is 0, as in HSPICE. A resistor whose expression gives 0 ohms has 1e-12 ohms,
   and one of `1/(1-v(en))`, an open switch where `v(en)` is 1 V, has 1e12.
 - `trnoise` and `trrandom` draw the same numbers in every run, also in two `tran` commands of one block, until the seed
-  is another one. ngspice draws others each time. The distributions are the same, the values are not.
+  is another one or a [`reset`](control.md) stands between them. ngspice draws others each time. The distributions are
+  the same, the values are not.
 - A time in a `pwl` of the netlist that has a plus sign counts from 0, as in ngspice. LTspice counts it from the time
   before.
+- `exp(x)` goes on as a straight line from x = 228 on, where it reaches 1e99, with the slope that it has there:
+  `exp(300)` is 7.3e100 and not 1.9e130, and nothing says so. `sinh` and `cosh` do the same, and powers do not:
+  `10**120` is 1e120. Written with numbers alone, `{exp(300)}` is right. ngspice 47 keeps `exp` at 1e99 from there on.
 - Negative inductances and capacitances are taken as they are. (Couplings that no coils can have are refused, also where
   only three or more windings together show it.)
 - An operating point is a solution of the DC equations. Whether [it would last](#a-state-that-does-not-last) is looked
@@ -1643,16 +1765,16 @@ here, or models that are not here, such as those for silicon on insulator.
   distributions of ngspice and Xyce that use SPICE's levels 1 to 3 or a VDMOS, 173 run to their end within a minute,
   which says nothing about whether each result is right, and version 0.0.5 ran none. Of the 100 with nothing but level
   1, 45 stop: for transmission lines, for cards and spellings that only Xyce has, and two for [the reason
-  above](#stops-although-there-is-an-answer). Of the 75 with nothing but level 2, 42 do, and six need longer than the
-  minute that each had. One of 692 transistors had not ended after nine minutes, where ngspice 47 took eight, and one is
-  an amplifier that oscillates at 40 MHz for 400 ms, which ngspice's steps of 100 us jump over. The other 27 stop: a
-  memory of a thousand transistors because no operating point is found, where ngspice finds one, a multiplier with a
-  node that nothing decides, where ngspice stops too, and the rest for cards and spellings that only Xyce has and for
-  files that ask for no analysis. Of the 60 with nothing but level 3, 13 stop, and none for the model: eight for cards
-  and spellings that only Xyce has, three for a port named twice or an `.ends` too many, one for a BSIM4 card without a
-  version, one for a code model of XSPICE. Of ngspice's 43 with nothing but VDMOS, 14 stop: five for self-heating, three
-  for JFETs, one because it changes a transistor that it does not have, where ngspice says so and goes on. Xyce calls
-  its power MOSFET level 18. That is another model, and refused.
+  above](#stops-although-there-is-an-answer). Of the 75 with nothing but level 2, 42 run to their end, six need longer
+  than the minute that each had, and 27 stop. One of 692 transistors had not ended after nine minutes, where ngspice 47
+  took eight, and one is an amplifier that oscillates at 40 MHz for 400 ms, which ngspice's steps of 100 us jump over.
+  The 27 stop for these reasons: a memory of a thousand transistors because no operating point is found, where ngspice
+  finds one, a multiplier with a node that nothing decides, where ngspice stops too, and the rest for cards and
+  spellings that only Xyce has and for files that ask for no analysis. Of the 60 with nothing but level 3, 13 stop, and
+  none for the model: eight for cards and spellings that only Xyce has, three for a port named twice or an `.ends` too
+  many, one for a BSIM4 card without a version, one for a code model of XSPICE. Of ngspice's 43 with nothing but VDMOS,
+  14 stop: five for self-heating, three for JFETs, one because it changes a transistor that it does not have, where
+  ngspice says so and goes on. Xyce calls its power MOSFET level 18. That is another model, and refused.
 - No delay in a transfer function, as in `exp(-s*1n)`, no lists of coefficients in one, no `idtmod()` and no third
   argument of `idt()`. `sin(idt(...))` serves for a phase that grows without end: after 1,000 periods of an oscillator
   whose frequency is swept slowly it was right to 2e-9 rad at the default tolerance.
@@ -1700,6 +1822,9 @@ arrays of a finished result may be read by any number of threads. The library ma
 What the circuit cannot contain (an unsupported device or model, for instance) is reported by the first call that uses
 it: `sumac_circuit_run` or `sumac_sim_create`. Check both. If one fails, `sumac_circuit_warning` has what had been
 noticed about the netlist until then, and the cause is often there: a card that was skipped, or taken for the title.
+
+**Built by calls**, a circuit follows the rules of a netlist: the substrate of a bipolar transistor is ground where only
+three nodes are given, and `sumac_circuit_device_control` refuses to couple a coil with itself.
 
 **Stopping and watching.** `sumac_circuit_set_cancel` attaches a flag to a circuit; `sumac_cancel_request` stops the
 run from any thread or a signal handler, and the result holds what was computed until then. `sumac_sim_set_cancel` does
@@ -1758,8 +1883,10 @@ say about that is among its warnings. An application should show them: an oscill
 sources marked `external` in the netlist are handed over from the start (`sumac_sim_external` lists them). This is how
 a digital model or a controller written in the host language is coupled in. The first step at either end of a ramp is so
 short that the lines between the steps follow a fast load round the corner. That costs some 7 steps at each end at the
-default tolerance, and fewer where one ramp goes on into the next with nearly the same slope. The C interface does not
-expose the Verilog co-simulation of `cosim/`; [cosim.md](spec/cosim.md) describes that protocol (sections 4 and 9).
+default tolerance, and fewer where one ramp goes on into the next with nearly the same slope. The steps that a host
+commits are part of the answer: one that commits very short steps of its own choosing, down to 1e-19 s, in a relaxation
+oscillator moves its edges by tens of nanoseconds and sometimes by a whole period, with status 0. The C interface does
+not expose the Verilog co-simulation of `cosim/`; [cosim.md](spec/cosim.md) describes that protocol (sections 4 and 9).
 
 A program that does all of this:
 
@@ -1910,6 +2037,14 @@ series of values, and `closed_loop.py` steps a transient with a controller writt
 warnings of the last run and what it says about [states that do not last](#a-state-that-does-not-last);
 `circuit.simulation().stability()` asks for one. An exception has in `warnings` what had been noticed about the netlist
 before it, and Python 3.11 and later print that below the message.
+
+In a circuit that is built in code, `None` can stand for a node in `BJT(..., substrate=None, thermal=None)` only. It
+means left out there, and the substrate is then ground. For any other node it is an error. Two things that C has are not
+in the package yet:
+
+* a power MOSFET (VDMOS) that is built in code. Write it in a netlist, for `sumac.load` or `sumac.loads`;
+* [rows that are handed out in blocks, or a limit on how many are kept](#c-interface). `run(raw=path, keep=False)`
+  writes a long run to a file and keeps nothing in memory.
 
 ## Swift and Apple packaging
 
@@ -2090,7 +2225,7 @@ moving, and compare then. In `tests/families` the settings that count as tight f
 `set ngbehavior=psa` in its start file only. Sumac always does. `vswitch` gives the same numbers as there. `iswitch`
 does not: between its limits ngspice 47 takes a straight line in the logarithm of the resistance, with a corner at each
 end, and Sumac the curve of PSpice's reference, as Xyce 7.10 does. With `ron=10 roff=1meg` before a resistor of 1 kohm
-the voltages were up to a factor of 2.9 apart.
+the voltages were up to a factor of 3.0 apart, a fifth of the way from `ioff` to `ion`.
 
 **Mode.** The SkyWater kit is written for ngspice in `hsa` mode: the start file that it ships says `set ngbehavior=hsa`.
 Sumac reads every deck that way. In its default mode ngspice 47 can take another card of a binned model for a
@@ -2405,44 +2540,44 @@ On an Apple M3 Max, with everything installed but the spreadsheets of GF180MCU's
 
 ```text
 summary
-  release build         pass        2 s
-  workspace tests       pass     1170 s  1590 ran and passed, 6 ignored
-  same bits             pass        3 s  digest 234eff441491eafe of 47 decks; kit digest 9cada73f240396ce of 4 decks
-  Python tests          pass        4 s  47 ran and passed
-  fuzzer's own tests    pass       85 s  78 ran and passed
-  fuzzer's fixed seeds  pass       42 s  240 ran and passed
-  judge's own tests     pass       19 s  117 ran and passed
+  release build         pass        1 s  
+  workspace tests       pass     1320 s  1638 ran and passed, 6 ignored
+  same bits             pass        2 s  digest da4dd59881ada416 of 47 decks; kit digest 9cada73f240396ce of 4 decks
+  Python tests          pass        4 s  51 ran and passed
+  fuzzer's own tests    pass       83 s  78 ran and passed
+  fuzzer's fixed seeds  pass       38 s  240 ran and passed
+  judge's own tests     pass       18 s  117 ran and passed
   corpus tools' tests   pass        0 s  38 ran and passed
-  tools' own tests      pass       79 s  126 ran and passed, 1 did not run
+  tools' own tests      pass       80 s  126 ran and passed, 1 did not run
                                          - this Python has no filter for archives
   targets' own tests    pass        0 s  51 ran and passed
   digests' own tests    pass        0 s  32 ran and passed
   kit tools' tests      pass        3 s  43 ran and passed
   foundry tool's tests  pass        1 s  10 ran and passed
-  power judge's tests   pass        0 s  8 ran and passed
-  adapter tests         pass       98 s  30 ran and passed
+  power judge's tests   pass        1 s  10 ran and passed
+  adapter tests         pass       90 s  30 ran and passed
   known answers         pass        2 s  11 of 11 checks pass
-  analyses and sources  pass       16 s  65 of 65 checks pass
-  open circuits         pass       13 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
-  power circuits        pass        9 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
-  VBIC model            pass       28 s  317 of 317 comparisons with ngspice pass
+  analyses and sources  pass       15 s  65 of 65 checks pass
+  open circuits         pass       17 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
+  power circuits        pass        8 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
+  VBIC model            pass       26 s  317 of 317 comparisons with ngspice pass
   VBIC circuits         pass        1 s  11 circuits: 43 of 43 comparisons pass
-  benchmark check       pass      116 s  32 of 32 checks pass
-  target circuits       pass      212 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  SKY130 devices        pass       59 s  1249 of 1256 checks pass, 7 without a reference
-  GF180 devices         pass       63 s  840 of 840 checks pass
-  classic devices       pass       35 s  407 of 407 checks pass
+  benchmark check       pass       92 s  32 of 32 checks pass
+  target circuits       pass      164 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  SKY130 devices        pass       49 s  1249 of 1256 checks pass, 7 without a reference
+  GF180 devices         pass       59 s  840 of 840 checks pass
+  classic devices       pass       22 s  407 of 407 checks pass
   VBIC cards            pass        1 s  33 of 33 checks pass
   IHP bipolars          pass        2 s  33 of 33 checks pass
-  GF180 foundry         pass       11 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
+  GF180 foundry         pass        9 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
 OK: 0 failed, 0 skipped, 29 parts; 1 tests did not run, see the table
 ```
 
-The machine was busy with other work, so take the times for their proportions. The program had been built before, but
-not its tests, and most of their time is the compiler's. The parts for the devices of the kits found the results of
-ngspice in `$T/check`, from a run before this one. In a first run they wait for ngspice, which took 23 minutes for the
-SkyWater kit. Seven checks of that kit have no reference, because ngspice cannot read one device of it. The test that
-did not run wants a newer Python than the one that comes with macOS.
+The machine was busy with other work, so take the times for their proportions. The program was built already, its tests
+were not, and the second line contains that: when they were built, the tests alone took 127 seconds. The parts for the
+devices of the kits found the results of ngspice in `$T/check`, from a run before this one. In a first run they wait for
+ngspice, which took 23 minutes for the SkyWater kit. Seven checks of that kit have no reference, because ngspice cannot
+read one device of it. The test that did not run wants a newer Python than the one that comes with macOS.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
@@ -2573,9 +2708,11 @@ cargo build --release
 `--cfg sumac_software_fma` puts a function of our own (`crates/sumac-num/src/software_fma.rs`) in the place of the
 instruction. It rounds once, as the instruction does, so the results have the same bits as everywhere else, and the
 digests of `tools/check` can be compared. It costs time: on an Apple M3 Max, which can run both, the nine transient
-benchmarks took 3.5 to 6.2 times as long with it, 5.1 times in the geometric mean. Where there is a choice, use the usual
-build. Nothing takes this one by accident, because without the flag `sumac-num` still does not compile for a processor
-without FMA. Without AVX the command stops with a message, as above.
+benchmarks took 3.5 to 6.2 times as long with it, 5.1 times in the geometric mean. A laptop of 2012 (Core i7-3820QM, Ivy
+Bridge, 2.7 GHz, Arch Linux) with the engine of version 0.0.5 took 10.3 s for the ring of 31 stages and 81 s for the
+thousand transistors, one thread, in as many steps and evaluations as a processor with the instruction. Where there is a
+choice, use the usual build. Nothing takes this one by accident, because without the flag `sumac-num` still does not
+compile for a processor without FMA. Without AVX the command stops with a message, as above.
 
 The flag alone, `RUSTFLAGS="--cfg sumac_software_fma"`, does the same on arm64. That is of use only to test the function
 with all circuits there are, on a processor whose own instruction can say what is right.
@@ -2632,10 +2769,13 @@ On an arm64 machine that command gives only the compilers to what Docker uses th
 because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so
 `tools/check` allows more time when it tests through an emulator.
 
-**On a real x86-64 processor** the whole check of version 0.0.5 passed with `--kit`, all 23 parts that it had: on a PC
-with an Intel Core i7-13700KF, with Ubuntu 22.04, GCC 11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests
-were those of the Mac, and none of the 1,256 comparisons of the kit's devices was bad. The families are no part of that
-check. Their verdicts there are the ones in the list.
+**On a real x86-64 processor** the whole check of this version passed with `--kit`, all 29 parts, in the usual build
+and in the one for [older processors](#older-processors): on a PC with an Intel Core i7-13700KF, with Ubuntu 22.04,
+GCC 11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests were those of the Mac in both builds. None of the
+1,256 comparisons of the SkyWater kit's devices with ngspice was bad, none of the 840 of the GF180MCU kit's, and none
+of those with its foundry's results. Two tests did not run there: one looks for the GF180MCU kit where
+`tools/first-run` puts it, and clippy is not installed on that machine. The families are no part of that check. Their
+verdicts there are the ones in the list, in both builds.
 (Seven of the comparisons have no reference, there as everywhere, because ngspice cannot read one device of the kit.)
 
 **Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit, has passed on
@@ -2667,7 +2807,7 @@ it goes on when it is started again, and without a network it still builds Sumac
 **The same bits?** Yes: the same commit gives the same results on macOS, on Linux on arm64 and on Linux on x86-64, bit
 for bit, with any number of threads. What that covers says "Determinism" in [architecture.md](architecture.md). This
 version has shown it with the digests of `same bits`, on an Apple M3 Max with macOS and on the PC above: they agree in
-all 33 circuits and in the four that need the kit. What a netlist measures and prints has been compared between numbers of
+all 47 circuits and in the four that need the kit. What a netlist measures and prints has been compared between numbers of
 threads, not yet between machines. The engine before the present step control, with the same mathematics, was compared
 at more length, with macOS on the M3 Max as the reference. "Same" means every bit of all names, axes and values, and the
 same steps, evaluations, messages and exit status:

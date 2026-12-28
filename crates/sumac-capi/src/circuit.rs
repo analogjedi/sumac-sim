@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sumac_circuit_add_device(
     call(circuit, |c| {
         let name = string(name, "name")?.to_ascii_lowercase();
         let kind = kind(device_type)?;
-        let nodes = array(nodes, n_nodes, "nodes")?;
+        let mut nodes = array(nodes, n_nodes, "nodes")?.to_vec();
         let device = out(device, "device")?;
         let built = c.build()?;
         let wanted: &[usize] = match kind {
@@ -329,7 +329,11 @@ pub unsafe extern "C" fn sumac_circuit_add_device(
         if let Some(n) = nodes.iter().find(|&&n| n as usize >= built.node_count()) {
             return Err(argument(format!("'{name}': there is no node number {n}")));
         }
-        *device = built.add(Device::new(name, kind, nodes)).map_err(argument)?;
+        if kind == Kind::Bjt && nodes.len() == 3 {
+            // The substrate that was left out is ground, as in a netlist.
+            nodes.push(0);
+        }
+        *device = built.add(Device::new(name, kind, &nodes)).map_err(argument)?;
         Ok(())
     })
 }
@@ -366,8 +370,12 @@ pub unsafe extern "C" fn sumac_circuit_device_control(
     control: u32,
 ) -> c_int {
     call(circuit, |c| {
-        c.device(control)?;
-        c.device(device)?.controls.push(control);
+        let other = c.device(control)?.name.clone();
+        let d = c.device(device)?;
+        if d.kind == Kind::Mutual && d.controls.contains(&control) {
+            return Err(argument(format!("'{}' couples '{other}' with itself", d.name)));
+        }
+        d.controls.push(control);
         Ok(())
     })
 }

@@ -279,6 +279,12 @@ pub trait DeviceBatch: Send + Sync {
         false
     }
 
+    /// Whether the derivative of a charge in this entry of the Jacobian is 0 in every instance and at
+    /// every voltage, because no charge connects the two unknowns.
+    fn never_stores(&self, _entry: usize) -> bool {
+        false
+    }
+
     /// Whether the device has states between which its equations jump.
     fn jumps(&self) -> Jumps {
         Jumps::Never

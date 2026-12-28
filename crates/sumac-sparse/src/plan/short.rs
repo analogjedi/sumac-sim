@@ -34,7 +34,7 @@ struct Row {
     end: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Short {
     /// Ends of what belongs to each stage, in the order in which they are solved: in `lower` and in `rows`.
     stages: Vec<(u32, u32)>,

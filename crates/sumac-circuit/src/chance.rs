@@ -137,7 +137,8 @@ impl Noise {
         }
     }
 
-    fn is_sampled(&self) -> bool {
+    /// Whether there is noise that has a new value after each `step`, not only one that changes levels.
+    pub(crate) fn is_sampled(&self) -> bool {
         self.rms > 0.0 || self.flicker_rms > 0.0
     }
 

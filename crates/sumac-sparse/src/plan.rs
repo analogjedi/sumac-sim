@@ -97,7 +97,7 @@ struct Stage {
 /// 4. the entries that couple a stage to later ones, by rows.
 ///
 /// The fields are private because the kernels trust them without checking.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Plan {
     /// Row and column of the original matrix at each place. Pivots are on the
     /// diagonal.
@@ -138,7 +138,7 @@ pub struct Plan {
 /// so if they vouch for an entry, it is all right. If they do not,
 /// [`Plan::first_unsafe`] looks at the whole column and [`Plan::renew`] remembers
 /// what is the largest now.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct References {
     /// Index in the matrix of the entry for each pivot's own column, by place, and
     /// for the columns to the right of each front, in the order of `Plan::cols`.
@@ -150,7 +150,7 @@ pub struct References {
 
 /// Scratch lists, kept to avoid allocating again. Indexed by pivot number
 /// except where noted.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Work {
     below: Vec<u32>,
     right: Vec<u32>,

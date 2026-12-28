@@ -16,6 +16,8 @@ pub(crate) struct Solver {
     pub settings: Settings,
     lu: Option<Lu<f64>>,
     signs: Signs,
+    /// What they were at the last [`Solver::mark`], if anything had been factored.
+    there: Option<Signs>,
 }
 
 /// The signs of all pivots.
@@ -68,8 +70,24 @@ pub(crate) struct Reference {
 }
 
 impl Solver {
+    /// What is factored from here on may belong to a proposal that is replaced.
+    pub fn mark(&mut self) {
+        if let Some(lu) = &mut self.lu {
+            lu.mark();
+        }
+        self.there = self.lu.is_some().then(|| self.signs.clone());
+    }
+    /// It does. Go back to the pivots of the last [`Solver::mark`]. Returns whether the factors are
+    /// those of that time as well.
+    pub fn recall(&mut self) -> bool {
+        self.signs = self.there.clone().unwrap_or_default();
+        if self.there.is_none() {
+            self.lu = None;
+        }
+        self.lu.as_mut().is_some_and(Lu::recall)
+    }
     pub fn new(pattern: &Pattern) -> Solver {
-        Solver { a: vec![0.0; pattern.nnz()], settings: Settings::default(), lu: None, signs: Signs::default() }
+        Solver { a: vec![0.0; pattern.nnz()], settings: Settings::default(), lu: None, signs: Signs::default(), there: None }
     }
 
     pub fn factor(&mut self, pattern: &Pattern) -> Result<(), LuError> {
@@ -163,7 +181,15 @@ pub(crate) fn counted<T: Scalar>(lu: &mut Lu<T>, stats: &mut Stats, solve: impl 
 
 /// Whether all of them are numbers. Written so that it takes many at a time.
 pub(crate) fn finite(x: &[f64]) -> bool {
-    x.iter().fold(true, |ok, v| ok & v.is_finite())
+    // 0 times a number is 0, and 0 times anything else is none, which stays in a sum.
+    let (eights, rest) = x.as_chunks::<8>();
+    let mut sums = [0.0; 8];
+    for eight in eights {
+        for (sum, v) in sums.iter_mut().zip(eight) {
+            *sum += 0.0 * v;
+        }
+    }
+    sums == [0.0; 8] && rest.iter().all(|v| v.is_finite())
 }
 
 /// Say which unknowns are to blame. `unknown` maps a row or column to its

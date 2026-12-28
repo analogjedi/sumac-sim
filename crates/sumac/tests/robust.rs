@@ -225,3 +225,34 @@ fn an_absurd_thread_count_is_an_error() {
     assert_eq!(e.kind, ErrorKind::Argument);
     assert!(e.to_string().contains("threads"), "{e}");
 }
+
+/// What grows without bound leaves the range of the numbers at last. The analysis stops before and names it.
+/// The first circuit is a capacitor on a negative resistance, which is at 1e200 V after 460.5 us. The second is
+/// a network whose rows went up and down by chance from 5e302 V on, to the end of the run and with exit code 0.
+#[test]
+fn what_grows_without_bound_is_a_stop_and_no_noise() {
+    let negative = "negative\nc1 a 0 1n ic=1\nr1 a 0 -1k\n.tran 1u 2m uic\n.end\n";
+    let network = "network\nr1 1 0 0.136624\nr2 2 1 246.239\nr3 3 0 43.3364\nr4 4 0 4.78043m\nrx2 4 3 1.72454\n\
+                   c0 2 1 0.307504p\nc1 2 0 1.14067p\nc2 1 3 2.41063n ic=-92\nvs in 0 24.24\nrs in 3 16.8176m\n\
+                   e0 1 x0 3 0 -3\nvx0 x0 3 1.89\n.tran 1p 50p uic\n.end\n";
+    for (deck, from, to) in [(negative, 460e-6, 470e-6), (network, 4e-12, 6e-12)] {
+        for reltol in [1e-3, 1e-4, 1e-6] {
+            let mut design = Design::parse(deck, std::path::Path::new("grows.cir"), &Default::default()).unwrap();
+            design.set_option("reltol", reltol).unwrap();
+            let said = design.run().unwrap().error().expect("an honest stop").to_string();
+            assert!(said.contains(" has reached "), "{reltol}: {said}");
+            let t: f64 = said.split("at t = ").nth(1).unwrap().split(' ').next().unwrap().parse().unwrap();
+            assert!((from..to).contains(&t), "{reltol}: {said}");
+        }
+    }
+}
+
+/// The size alone ends the run, so the message may not claim that something grows: here a source is that large.
+#[test]
+fn a_number_beyond_the_range_is_named_without_a_cause() {
+    let deck = "large\nv1 in 0 sin(0 1 1meg)\nb1 a 0 v=1e210*v(in)\nr1 a 0 1\nr2 in 0 1\n.tran 10n 3u\n.end\n";
+    let design = Design::parse(deck, std::path::Path::new("large.cir"), &Default::default()).unwrap();
+    let said = design.run().unwrap().error().expect("a stop").to_string();
+    assert!(said.contains("v(a) has reached 6.3e207 at t = 1e-9 s, and beyond 1e200 nothing is computed."), "{said}");
+    assert!(said.contains("If nothing in the circuit is meant to be that large, a loop has too much gain"), "{said}");
+}

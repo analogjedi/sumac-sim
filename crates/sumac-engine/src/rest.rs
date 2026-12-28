@@ -60,6 +60,7 @@ const ENOUGH: f64 = 1e12;
 const PER_DECADE: f64 = 1.0;
 const ARC: usize = 4;
 /// No pivot may turn by more than this between two samples, or there is one more between them.
+/// [`turn`] compares the two parts of a complex number for it, which are equal at this angle.
 const TURN: f64 = 0.25 * PI;
 /// So often is an interval halved: a decade then has shrunk to 2e-12, where double precision ends.
 const DEPTH: i32 = 40;
@@ -69,7 +70,10 @@ const DEPTH: i32 = 40;
 const BEND: f64 = 4.0;
 /// Two neighbours are factored again so many times until both have the same choice of pivots.
 const AGAIN: usize = 6;
-/// A sum of turns is a whole number of half turns to this, or something has gone wrong.
+/// A sum of turns is a whole number of half turns to this, or something has gone wrong. This limit alone
+/// is compared with a sum as [`turn`] gives it, which may lie on the other side of it than that of
+/// [`exact_turn`] if it is as near as [`margin`]. It keeps out what rounding has spoilt: the farthest
+/// from a whole number that a count of 18,000 random networks came was 0.002.
 const WHOLE: f64 = 0.01;
 /// The argument falls by at least this where a growing mode is looked for.
 const FALL: f64 = 0.05;
@@ -125,6 +129,16 @@ const IN_VAIN: usize = 3;
 const NAMING: usize = 100;
 /// If there is no count, modes are looked for in so many places where the argument fell.
 const TRIED: usize = 8;
+/// What is only compared with a limit is compared without its logarithm or its argument, unless it is
+/// nearer to the limit than this. One turn found in this way is off by a few units of rounding, 1e-15,
+/// and so is one computed from two arguments; the rest is room. For sums of them see [`margin`].
+const CLOSE: f64 = 1e-9;
+/// Pivots of a size between this and one over it can be multiplied and squared, with room to the ends
+/// of double precision at 1e-308 and 1e308. The others are looked at by their arguments and logarithms.
+const ORDINARY: f64 = 1e-70;
+/// [`rough_size`] is too large by at most this, and never too small. It takes `m` for `log2(1 + m)`,
+/// which is larger by up to 0.0861, and half of ln 2 times that is 0.0299.
+const ROUGHLY: f64 = 0.03;
 /// Units of rounding that each entry of the matrix may be off, in the test of whether rounding
 /// alone could have moved a mode across the contour.
 const ROUNDED: f64 = 16.0 * f64::EPSILON;
@@ -183,6 +197,50 @@ impl Linear<'_> {
             }
         }
         ROUNDED * sum
+    }
+}
+
+/// The entries of `G` or of `C` that are not zero, by columns.
+///
+/// Both matrices are real, so a product with a complex vector is two real ones. It has the bits of the
+/// product with the complex matrix `1 G + 0 C`: there the other parts are zeros, and adding a zero of
+/// either sign changes no sum that began with a positive zero.
+struct Entries {
+    /// Where each column ends.
+    ends: Vec<u32>,
+    of: Vec<(u32, f64)>,
+}
+
+impl Entries {
+    fn new(pattern: &Pattern, values: &[f64]) -> Entries {
+        let mut e = Entries { ends: Vec::with_capacity(pattern.n()), of: Vec::with_capacity(values.len()) };
+        for col in 0..pattern.n() {
+            let own = pattern.col(col);
+            let rows = &pattern.row_idx()[own.clone()];
+            e.of.extend(rows.iter().zip(&values[own]).filter(|v| *v.1 != 0.0).map(|(&row, &v)| (row, v)));
+            e.ends.push(e.of.len() as u32);
+        }
+        e
+    }
+    /// `y = A x`, or with the transposed matrix.
+    fn times(&self, transposed: bool, x: &[C64], y: &mut [C64]) {
+        let mut rest = self.of.as_slice();
+        let mut from = 0;
+        if !transposed {
+            y.fill(C64::ZERO);
+        }
+        for (col, &end) in self.ends.iter().enumerate() {
+            let (own, others) = rest.split_at((end - from) as usize);
+            (rest, from) = (others, end);
+            if transposed {
+                y[col] = own.iter().fold(C64::ZERO, |sum, &(row, v)| sum + x[row as usize] * v);
+            } else {
+                let x = x[col];
+                for &(row, v) in own {
+                    y[row as usize] += x * v;
+                }
+            }
+        }
     }
 }
 
@@ -309,9 +367,96 @@ struct Sample {
     t: f64,
     s: C64,
     choice: u64,
-    /// Argument of each pivot, and the logarithm of its size.
-    turns: Vec<f64>,
-    sizes: Vec<f64>,
+    /// One over each pivot, and roughly the logarithm of its size, see [`rough_size`].
+    pivots: Vec<C64>,
+    rough: Vec<f64>,
+}
+
+/// The logarithm of the size of a pivot, from one over it, with an error of [`ROUGHLY`] at most.
+/// The bits of a number, taken for an integer, are its logarithm to the base 2 with a straight line
+/// between the powers of 2. Only for a pivot that [`is_ordinary`].
+fn rough_size(p: C64) -> f64 {
+    const PER_UNIT: f64 = -0.5 * std::f64::consts::LN_2 / (1u64 << 52) as f64;
+    (p.norm_sq().to_bits() as i64 - (1023i64 << 52)) as f64 * PER_UNIT
+}
+
+fn is_ordinary(p: C64) -> bool {
+    let size = p.re.abs() + p.im.abs();
+    size > ORDINARY && size < 1.0 / ORDINARY
+}
+
+/// How far the sum of the arguments of all pivots turns between two samples of one choice, or nothing if
+/// one of them turns by more than [`TURN`]. Whether it does is decided as [`exact_turn`] decides it; the
+/// sum may differ from the one found there by [`margin`].
+fn turn(a: &Sample, b: &Sample) -> Option<f64> {
+    // A product of ratios, kept in the right half plane, and the half turns that this took out of it.
+    let (mut all, mut halves) = (C64::ONE, 0i64);
+    for (x, y) in a.pivots.iter().zip(&b.pivots) {
+        // One over the pivot turns the other way.
+        let one = *x * y.conj();
+        // Its argument is beyond a quarter of a half turn, on either side, where this is positive.
+        let (over, size) = (one.im.abs() - one.re, one.im.abs() + one.re.abs());
+        let is_clear = over.abs() > CLOSE * size && is_ordinary(*x) && is_ordinary(*y);
+        if !is_clear {
+            return exact_turn(a, b);
+        }
+        if over > 0.0 {
+            return None;
+        }
+        all = all * (one * (1.0 / size));
+        if all.re < 0.0 {
+            halves += if all.im >= 0.0 { 1 } else { -1 };
+            all = -all;
+        }
+        all = all * (1.0 / (all.re + all.im.abs()));
+    }
+    Some(halves as f64 * PI + all.arg())
+}
+
+/// How far the sums of [`turn`] and of [`exact_turn`] may lie apart with so many pivots. The latter is
+/// the larger part: each of its additions rounds a sum of up to a quarter of a half turn for each pivot
+/// by up to 1.1e-16 of it. The former is off by a few units of rounding for each, which [`CLOSE`]
+/// covers up to a million of them.
+fn margin(pivots: usize) -> f64 {
+    let n = pivots as f64;
+    CLOSE + 1e-16 * n * n
+}
+
+/// The same on the ray. The places where the sum falls or rises steeply are searched, and which of them
+/// are and in which order hangs on how far it turns there, to the last bit where two tanks are alike.
+/// So near and beyond these limits the sum is that of [`exact_turn`]. It is taken at once: the next
+/// sample may call for other pivots, and then these two can not be compared any more.
+fn turn_on_ray(a: &Sample, b: &Sample) -> Option<f64> {
+    let turned = turn(a, b)?;
+    let by = margin(a.pivots.len());
+    let may_fall = turned < by - FALL;
+    let may_rise = turned > FALL - by && turned > RISE * (b.t - a.t) - by;
+    if may_fall || may_rise {
+        exact_turn(a, b)
+    } else {
+        Some(turned)
+    }
+}
+
+/// How far the sum turns, or nothing, from the arguments of the pivots themselves.
+fn exact_turn(a: &Sample, b: &Sample) -> Option<f64> {
+    let (mut sum, mut most) = (0.0, 0.0);
+    for (x, y) in a.pivots.iter().zip(&b.pivots) {
+        let d = turn_of(*x, *y);
+        sum += d;
+        most = math::max(most, d.abs());
+    }
+    (most <= TURN).then_some(sum)
+}
+
+/// How far a pivot turns between two samples, from one over it in each.
+fn turn_of(x: C64, y: C64) -> f64 {
+    wrapped(-y.arg() - -x.arg())
+}
+
+/// The logarithm of the size of a pivot, from one over it.
+fn exact_size(p: C64) -> f64 {
+    -real::ln(p.abs())
 }
 
 /// The contour goes once around the right half plane, but only its upper half is walked: the
@@ -403,24 +548,26 @@ impl Walk<'_> {
             return None;
         }
         sample.choice = self.f.choice;
-        sample.turns.clear();
-        sample.sizes.clear();
+        sample.pivots.clear();
+        sample.rough.clear();
+        let mut good = true;
         for p in self.f.lu.as_ref()?.inverse_pivots() {
-            sample.turns.push(-p.arg());
-            sample.sizes.push(-real::ln(p.abs()));
+            good &= is_ordinary(p) || (p.arg().is_finite() && exact_size(p).is_finite());
+            sample.pivots.push(p);
+            sample.rough.push(rough_size(p));
         }
-        sample.turns.iter().chain(&sample.sizes).all(|v| v.is_finite()).then_some(())
+        good.then_some(())
     }
 
     fn sample(&self, piece: Piece, t: f64) -> Sample {
         // No choice of pivots has this number: it has not been taken yet.
-        Sample { t, s: self.place(piece, t), choice: u64::MAX, turns: Vec::new(), sizes: Vec::new() }
+        Sample { t, s: self.place(piece, t), choice: u64::MAX, pivots: Vec::new(), rough: Vec::new() }
     }
 
     /// Bring two neighbours to one choice of pivots.
     fn pair(&mut self, a: &mut Sample, b: &mut Sample) -> Option<()> {
         for s in [&mut *a, &mut *b] {
-            if s.choice != self.f.choice || s.turns.is_empty() {
+            if s.choice != self.f.choice || s.pivots.is_empty() {
                 self.take(s)?;
             }
         }
@@ -457,13 +604,7 @@ impl Walk<'_> {
                         }
                         return None;
                     }
-                    let (mut sum, mut most) = (0.0, 0.0);
-                    for (x, y) in a.turns.iter().zip(&b.turns) {
-                        let d = wrapped(y - x);
-                        sum += d;
-                        most = math::max(most, d.abs());
-                    }
-                    if most > TURN {
+                    let Some(sum) = (if let Piece::Ray = piece { turn_on_ray(a, b) } else { turn(a, b) }) else {
                         if b.t - a.t <= narrow {
                             self.dry = self.dry_place(&at[i], &at[i + 1]);
                             if let (Piece::Ray, None) = (piece, self.dry) {
@@ -473,7 +614,7 @@ impl Walk<'_> {
                         }
                         self.halve(piece, i, &mut at, &mut turned);
                         continue;
-                    }
+                    };
                     turned[i] = Some(sum);
                 }
                 i += 1;
@@ -497,9 +638,9 @@ impl Walk<'_> {
     /// Where the pivot that turns most between two neighbours is more than rounding, if it is not here.
     /// Beyond [`ENOUGH`] a pivot that cannot be followed is taken for that, whatever its size.
     fn dry_place(&self, a: &Sample, b: &Sample) -> Option<f64> {
-        let turn = |k: usize| wrapped(b.turns[k] - a.turns[k]).abs();
-        let most = (0..a.turns.len()).max_by(|&k, &l| turn(k).total_cmp(&turn(l)))?;
-        let pivot = real::exp(math::min(a.sizes[most], b.sizes[most]));
+        let turn = |k: usize| turn_of(a.pivots[k], b.pivots[k]).abs();
+        let most = (0..a.pivots.len()).max_by(|&k, &l| turn(k).total_cmp(&turn(l)))?;
+        let pivot = real::exp(math::min(exact_size(a.pivots[most]), exact_size(b.pivots[most])));
         let is_drowned = pivot < DROWNED * self.q.of.largest * b.s.abs();
         if is_drowned {
             return Some(pivot / (DRY * self.q.of.largest));
@@ -621,8 +762,17 @@ fn is_bent(four: &[Sample]) -> bool {
         return false;
     }
     let (before, own, after) = (a.t - p.t, b.t - a.t, n.t - b.t);
-    (0..a.sizes.len()).any(|k| {
-        let bend = (n.sizes[k] - b.sizes[k]) / after - (a.sizes[k] - p.sizes[k]) / before;
+    // Each difference of two rough sizes is off by no more than one of them.
+    let surely = BEND - CLOSE - ROUGHLY * own * (1.0 / after + 1.0 / before);
+    let (over_after, over_before) = (own / after, own / before);
+    (0..a.pivots.len()).any(|k| {
+        let rough = (n.rough[k] - b.rough[k]) * over_after - (a.rough[k] - p.rough[k]) * over_before;
+        let all = [p, a, b, n].map(|s| s.pivots[k]);
+        if rough.abs() < surely && all.iter().all(|p| is_ordinary(*p)) {
+            return false;
+        }
+        let [p, a, b, n] = all.map(exact_size);
+        let bend = (n - b) / after - (a - p) / before;
         (bend * own).abs() > BEND
     })
 }
@@ -674,6 +824,7 @@ fn nearest(of: Linear, f: &mut Factors, search: &Search) -> Option<Mode> {
     if !f.factor(of, search.from) {
         return None;
     }
+    let (g, c) = (Entries::new(of.pattern, of.g), Entries::new(of.pattern, of.c));
     let mut dice = Dice(SEED);
     // Without vectors to begin with, any currents are as good as others. Any voltages are not: 1000 F
     // that were charged to one of them outweigh what swings by 1e13, and the search settles for a mode
@@ -690,8 +841,11 @@ fn nearest(of: Linear, f: &mut Factors, search: &Search) -> Option<Mode> {
         for (x, transposed) in [(&mut v, false), (&mut w, true)] {
             if k == 0 && search.start.is_none() {
                 t.copy_from_slice(x);
+            } else if k > 0 && !transposed {
+                // `C v` is known from the round before.
+                t.copy_from_slice(&cv);
             } else {
-                of.apply(C64::ZERO, C64::ONE, transposed, x, &mut t);
+                c.times(transposed, x, &mut t);
             }
             f.solve(transposed, &mut t);
             for m in but {
@@ -709,8 +863,8 @@ fn nearest(of: Linear, f: &mut Factors, search: &Search) -> Option<Mode> {
             }
             x.iter_mut().zip(&t).for_each(|(x, t)| *x = *t * (1.0 / size));
         }
-        of.apply(C64::ONE, C64::ZERO, false, &v, &mut gv);
-        of.apply(C64::ZERO, C64::ONE, false, &v, &mut cv);
+        g.times(false, &v, &mut gv);
+        c.times(false, &v, &mut cv);
         let below = dot(&w, &cv);
         if below == C64::ZERO {
             continue;
@@ -738,7 +892,7 @@ fn nearest(of: Linear, f: &mut Factors, search: &Search) -> Option<Mode> {
         s.im = 0.0;
     }
     let (mut cw, one) = (vec![C64::ZERO; n], C64::ONE / below);
-    of.apply(C64::ZERO, C64::ONE, true, &w, &mut cw);
+    c.times(true, &w, &mut cw);
     cv.iter_mut().chain(&mut cw).for_each(|x| *x = *x * one);
     if s.im < 0.0 {
         s = s.conj();
@@ -770,6 +924,12 @@ impl<'a> Around<'a> {
     /// The logarithm of the size of the determinant at `s`.
     pub fn size(&mut self, s: C64) -> Option<f64> {
         self.f.lu = None;
+        self.size_again(s)
+    }
+
+    /// The same with the pivots of the last place, if they serve here: a fraction of the work where many
+    /// places are asked for one after the other.
+    pub fn size_again(&mut self, s: C64) -> Option<f64> {
         if !self.f.factor(self.of, s) {
             return None;
         }
@@ -1005,5 +1165,153 @@ impl Walk<'_> {
                 self.find(C64::new(self.q.least, (a * b).sqrt()), SHARP, all);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample(pivots: Vec<C64>, t: f64) -> Sample {
+        let rough = pivots.iter().map(|p| rough_size(*p)).collect();
+        Sample { t, s: C64::ZERO, choice: 0, pivots, rough }
+    }
+
+    /// The products with one real matrix have the bits of those with `1 G + 0 C`, zeros included.
+    #[test]
+    fn a_real_matrix_is_multiplied_without_its_zeros() {
+        let (n, mut dice) = (40, Dice(77));
+        let mut entries: Vec<(u32, u32)> = (0..n as u32).map(|k| (k, k)).collect();
+        for _ in 0..300 {
+            let mut some = || ((dice.next() + 0.5) * n as f64) as u32;
+            entries.push((some(), some()));
+        }
+        let (pattern, _) = Pattern::from_entries(n, &entries);
+        for _ in 0..50 {
+            let mut value = |scale: f64| {
+                let mut all: Vec<f64> = (0..pattern.nnz()).map(|k| [0.0, -0.0, scale, 1.0][k % 4] * dice.next()).collect();
+                // Of one column nothing is left.
+                pattern.col(5).for_each(|k| all[k] *= 0.0);
+                all
+            };
+            let (g, c) = (value(1e-3), value(1e-15));
+            let mut x = dice.vector(n);
+            x[3] = C64::new(-0.0, 0.0);
+            for (a, b, own) in [(C64::ONE, C64::ZERO, &g), (C64::ZERO, C64::ONE, &c)] {
+                for transposed in [false, true] {
+                    let mut expected = vec![C64::ZERO; n];
+                    for col in 0..n {
+                        for k in pattern.col(col) {
+                            let row = pattern.row_idx()[k] as usize;
+                            let m = a * g[k] + b * c[k];
+                            let (to, from) = if transposed { (col, row) } else { (row, col) };
+                            expected[to] += m * x[from];
+                        }
+                    }
+                    let mut y = vec![C64::ONE; n];
+                    Entries::new(&pattern, own).times(transposed, &x, &mut y);
+                    let bits = |v: &[C64]| v.iter().map(|v| (v.re.to_bits(), v.im.to_bits())).collect::<Vec<_>>();
+                    assert_eq!(bits(&y), bits(&expected));
+                }
+            }
+        }
+    }
+
+    /// Whether a pivot turns too far is decided as with the arguments themselves, also a rounding error
+    /// away from the limit, and the sum is the same however often it goes round.
+    #[test]
+    fn turns_are_compared_as_their_arguments_would_be() {
+        let mut dice = Dice(78);
+        let (mut far, mut round) = (0, 0.0);
+        for trial in 0..4000 {
+            let n = 1 + trial % 90;
+            // Some are at the limit but for this, some below it, and all of these on one side.
+            let off = [0.0, 1e-16, -1e-16, 1e-12, -1e-12, 1e-8, -1e-8, -0.01][trial % 8];
+            // In some trials the sizes go to the ends of double precision, and in some a product of two
+            // has only a few digits left, near 1e-317.
+            let (middle, width) = [(0.0, 1400.0), (-365.0, 5.0), (0.0, 120.0)][(trial % 9).min(2)];
+            let size = |d: &mut Dice| real::exp(middle + width * d.next());
+            let a: Vec<C64> = (0..n).map(|_| C64::polar(size(&mut dice), 6.3 * dice.next())).collect();
+            let b = a.iter().map(|x| {
+                let by = if dice.next() < -0.4 { TURN * (1.0 + off) } else { TURN * (dice.next() + 0.499) };
+                C64::polar(size(&mut dice), x.arg() - by)
+            });
+            let (a, b) = (sample(a.clone(), 0.0), sample(b.collect(), 1.0));
+            let (quick, exact) = (turn(&a, &b), exact_turn(&a, &b));
+            assert_eq!(quick.is_some(), exact.is_some(), "{trial}");
+            far += usize::from(exact.is_none());
+            if let (Some(q), Some(e)) = (quick, exact) {
+                assert!((q - e).abs() < 1e-13, "{q} {e}");
+                round = math::max(round, e);
+            }
+        }
+        assert!(far > 500 && round > 20.0, "{far} {round}");
+    }
+
+    /// The places to search, and their order, are those of the arguments themselves: also where two
+    /// tanks of the same kind turn by the same amount, and in intervals of any width.
+    #[test]
+    fn places_are_in_the_order_of_their_arguments() {
+        let mut dice = Dice(80);
+        let (mut falls, mut rises, mut plain) = (0, 0, 0);
+        for trial in 0..3000 {
+            let n = 1 + trial % 40;
+            let (mut t, mut at) = (0.0, vec![sample(vec![C64::ONE; n], 0.0)]);
+            for _ in 0..12 {
+                let width = [2.3, 2.3, 1e-3, 1e-11][((dice.next() + 0.5) * 4.0) as usize];
+                // Few different turns, so that many are equal but for rounding, some at a limit.
+                let all = [0.7, -0.7, FALL / n as f64, -FALL / n as f64, RISE * width / n as f64][((dice.next() + 0.5) * 5.0) as usize];
+                let turns = math::max(-0.7, math::min(0.7, all));
+                t += width;
+                let last = &at.last().unwrap().pivots;
+                let pivots = last.iter().map(|p| *p * C64::polar(1.0 + dice.next(), -turns)).collect();
+                at.push(sample(pivots, t));
+            }
+            for ends in at.windows(2) {
+                let (a, b) = (&ends[0], &ends[1]);
+                let (own, right) = (turn_on_ray(a, b).unwrap(), exact_turn(a, b).unwrap());
+                let is_fall = |turned: f64| turned < -FALL;
+                let is_rise = |turned: f64| turned > FALL && turned / (b.t - a.t) > RISE;
+                assert_eq!((is_fall(own), is_rise(own)), (is_fall(right), is_rise(right)), "{trial}");
+                if is_fall(right) || is_rise(right) {
+                    // The same to the last bit, so they are sorted the same.
+                    assert_eq!(own.to_bits(), right.to_bits(), "{trial}");
+                } else {
+                    assert!((own - right).abs() < margin(n), "{own} {right}");
+                    plain += 1;
+                }
+                falls += usize::from(is_fall(right));
+                rises += usize::from(is_rise(right));
+            }
+        }
+        assert!(falls > 3000 && rises > 3000 && plain > 3000, "{falls} {rises} {plain}");
+    }
+
+    /// The rough logarithm is within its bound, so a pivot whose size bends is never passed over.
+    #[test]
+    fn rough_sizes_find_every_bend() {
+        let mut dice = Dice(79);
+        for _ in 0..100_000 {
+            let p = C64::polar(real::exp(300.0 * dice.next()), 6.3 * dice.next());
+            let above = rough_size(p) - exact_size(p);
+            assert!((-1e-12..ROUGHLY - 1e-4).contains(&above), "{above}");
+        }
+        let mut bent = [0, 0];
+        for trial in 0..100_000 {
+            // Squares of the last two are no numbers any more.
+            let all = [1.0, 1e200, 1e-200][trial % 3];
+            let mut t = 0.0;
+            let four: [Sample; 4] = std::array::from_fn(|_| {
+                t += real::exp(6.0 * dice.next());
+                sample(vec![C64::polar(all * real::exp(8.0 * dice.next()), 1.0)], t)
+            });
+            let [p, a, b, n] = &four;
+            let size = |s: &Sample| exact_size(s.pivots[0]);
+            let bend = (size(n) - size(b)) / (n.t - b.t) - (size(a) - size(p)) / (a.t - p.t);
+            let expected = (bend * (b.t - a.t)).abs() > BEND;
+            assert_eq!(is_bent(&four), expected);
+            bent[usize::from(expected)] += 1;
+        }
+        assert!(bent.iter().all(|&n| n > 10_000), "{bent:?}");
     }
 }

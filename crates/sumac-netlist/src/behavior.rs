@@ -198,6 +198,66 @@ fn has_derivative(e: &Symbolic<'_>) -> bool {
     any(e, &|v| matches!(v, Var::Derivative(_)))
 }
 
+/// The same expression with the constant factors of a derivative inside it: `k*ddt(x)` becomes `ddt(k*x)`.
+/// A derivative is the voltage of a node, and is judged with the tolerance of a voltage. By itself it is
+/// volts per second, thousands of them at a node that is at rest but for a microvolt, and the factor is
+/// what makes a voltage of it.
+///
+/// A derivative that holds another one, at whatever depth, is left as written, with all that is in it and
+/// all that is before it. Its factor belongs to both: inside the inner one it would take that far below the
+/// tolerance of a voltage, and what the outer one makes of the error there is thousands of volts.
+fn factors_inside(e: Symbolic<'_>) -> Symbolic<'_> {
+    if !has_derivative(&e) {
+        return e;
+    }
+    let boxed = |e: Box<_>| Box::new(factors_inside(*e));
+    match e {
+        Expr::Bin(BinOp::Mul, a, b) if is_fixed(&a) => take_in(factors_inside(*b), &|e| Expr::bin(BinOp::Mul, (*a).clone(), e)),
+        Expr::Bin(op @ (BinOp::Mul | BinOp::Div), a, b) if is_fixed(&b) => {
+            take_in(factors_inside(*a), &|e| Expr::bin(op, e, (*b).clone()))
+        }
+        Expr::Bin(op, a, b) => Expr::Bin(op, boxed(a), boxed(b)),
+        Expr::Neg(a) => Expr::Neg(boxed(a)),
+        Expr::Not(a) => Expr::Not(boxed(a)),
+        Expr::If(c, a, b) => Expr::If(boxed(c), boxed(a), boxed(b)),
+        Expr::Call(f, args) => Expr::Call(f, args.into_iter().map(factors_inside).collect()),
+        Expr::Table(x, points) => Expr::Table(boxed(x), points),
+        Expr::Var(v) => Expr::Var(match v {
+            // An integral has a node of its own, and what is in it is an expression like any other.
+            Var::Integral { of, start } => Var::Integral { of: boxed(of), start },
+            Var::Pow(args) => Var::Pow(Box::new(args.map(factors_inside))),
+            Var::Table { x, points, extend } => Var::Table { x: boxed(x), points, extend },
+            v => v,
+        }),
+        Expr::Num(v) => Expr::Num(v),
+    }
+}
+
+/// `times` applied to `e`, inside the derivatives that are terms of it. Without one that takes it `e`
+/// stays in one piece, or its last bits would change for nothing.
+fn take_in<'d>(e: Symbolic<'d>, times: &impl Fn(Symbolic<'d>) -> Symbolic<'d>) -> Symbolic<'d> {
+    if !takes_factors(&e) {
+        return times(e);
+    }
+    let inside = |e: Box<_>| Box::new(take_in(*e, times));
+    match e {
+        Expr::Var(Var::Derivative(of)) => Expr::Var(Var::Derivative(Box::new(times(*of)))),
+        Expr::Neg(a) => Expr::Neg(inside(a)),
+        Expr::Bin(op, a, b) => Expr::Bin(op, inside(a), inside(b)),
+        e => times(e),
+    }
+}
+
+/// Whether some term is a derivative that holds no other one.
+fn takes_factors(e: &Symbolic<'_>) -> bool {
+    match e {
+        Expr::Var(Var::Derivative(of)) => !has_derivative(of),
+        Expr::Neg(a) => takes_factors(a),
+        Expr::Bin(BinOp::Add | BinOp::Sub, a, b) => takes_factors(a) || takes_factors(b),
+        _ => false,
+    }
+}
+
 /// Whether an expression has the same value throughout the simulation.
 fn is_fixed(e: &Symbolic<'_>) -> bool {
     !any(e, &|v| {
@@ -550,6 +610,13 @@ impl<'d> Elaborator<'d> {
             inner,
         };
 
+        // A charge is derived once more by its element, so a `ddt()` in it is the inner one of two and is
+        // left as written, like every derivative of a derivative.
+        let formula = match l.gives {
+            Gives::Charge => l.formula.expr.clone(),
+            _ => factors_inside(l.formula.expr.clone()),
+        };
+
         // The voltage across the element.
         let across = |low: &mut Lowering<'_, 'd>| {
             let mut v = |n: NodeId| match n {
@@ -560,12 +627,12 @@ impl<'d> Elaborator<'d> {
         };
         if let Some((states, own)) = transfer {
             let feedback: Vec<f64> = states.feedback.iter().map(|a| -a).collect();
-            let x = low.lower(&l.formula.expr)?;
+            let x = low.lower(&formula)?;
             let into = low.weighted(&own, &feedback, Some(x));
             let into = (into, std::mem::take(&mut low.inputs));
             let through = match states.through {
                 0.0 => None,
-                k => Some(times(low.lower(&l.formula.expr)?, k)),
+                k => Some(times(low.lower(&formula)?, k)),
             };
             let out = low.weighted(&own, &states.out, through);
             let inputs = low.inputs;
@@ -584,19 +651,19 @@ impl<'d> Elaborator<'d> {
         match l.gives {
             Gives::Voltage => {
                 single_voltage(e, own_copies)?;
-                let v = times(low.lower(&l.formula.expr)?, factor);
+                let v = times(low.lower(&formula)?, factor);
                 let inputs = low.inputs;
                 self.behavioral(e, e.name, Kind::BehavioralV, nodes, v, inputs)?;
                 Ok(())
             }
             Gives::Charge => {
-                let q = times(low.lower(&l.formula.expr)?, factor * m);
+                let q = times(low.lower(&formula)?, factor * m);
                 let inputs = low.inputs;
                 self.behavioral(e, e.name, Kind::BehavioralQ, nodes, q, inputs)?;
                 Ok(())
             }
             Gives::Resistance => {
-                let r = times(low.lower(&l.formula.expr)?, factor / m);
+                let r = times(low.lower(&formula)?, factor / m);
                 let i = Expr::bin(BinOp::Div, across(&mut low), r.clone());
                 let inputs = low.inputs;
                 if m == 0.0 {
@@ -608,7 +675,7 @@ impl<'d> Elaborator<'d> {
                 self.resistor_noise(e, l, id, r, m)
             }
             Gives::Current => {
-                let (rest, charge) = split(l.formula.expr.clone());
+                let (rest, charge) = split(formula);
                 let mut part = |of: Expr<Var<'d>>| -> Res<'d, _> {
                     let value = times(low.lower(&of)?, factor * m);
                     Ok((value, std::mem::take(&mut low.inputs)))
@@ -626,7 +693,7 @@ impl<'d> Elaborator<'d> {
                 Ok(())
             }
             Gives::Capacitance => {
-                let c = times(low.lower(&l.formula.expr)?, factor * m);
+                let c = times(low.lower(&formula)?, factor * m);
                 let inputs = low.inputs;
                 self.capacitance(e, nodes, c, inputs)
             }

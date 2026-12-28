@@ -48,6 +48,11 @@ impl History {
         self.len = self.len.min(n);
     }
 
+    /// So many count again, as before [`History::keep`]: nothing has been pushed since.
+    pub fn restore(&mut self, n: usize) {
+        self.len = n;
+    }
+
     /// Continue the polynomial through the last `order + 1` points to time `t`.
     pub fn predict(&self, order: usize, t: f64, out: &mut [f64]) {
         debug_assert!(order < self.len);

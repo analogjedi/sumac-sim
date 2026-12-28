@@ -9,7 +9,7 @@ decides. It needs Python 3.9 or later and a program to test, nothing else.
 fuzz.py run --exe PROGRAM --seeds 1:500 --out FOLDER        a campaign; the same call goes on with one that was cut off
         [--motifs LIST] [--relations LIST] [--kit] [--ngspice] [--jobs 3] [--timeout 60] [--quiet]
 fuzz.py show FOLDER                                         findings by relation, motif and kind, and the worst of each
-fuzz.py compare FOLDER [--write]                            a campaign against what the engine of the trunk did
+fuzz.py compare FOLDER [--write]                            a campaign against what the engine did when the list was written
 fuzz.py shrink FOLDER SEED RELATION [--budget 600]          the smallest deck that still fails, in FOLDER/shrunk
 fuzz.py replay DECK|SEED --exe PROGRAM --relation NAME      one relation on one deck
 fuzz.py deck SEED [--motifs LIST] [--kit]                   the deck of a seed
@@ -34,7 +34,7 @@ other rules than today's does not go on: numbers of two sets of rules are not to
 | `kinds.py` | which known kind of wrong result a finding looks like |
 | `shrink.py` | the shrinker |
 | `found/` | a shrunk deck for each known kind that the fuzzer met |
-| `seeds/` | the fixed campaign of `tools/check`, and what the engine of the trunk did with 1000 seeds |
+| `seeds/` | the fixed campaign of `tools/check`, and what the engine did with 1000 seeds when the list was written |
 | `test_fuzz.py` | planted defects; `SUMAC_FUZZ_EXE=PROGRAM python3 -B tests/fuzz/test_fuzz.py` |
 
 ## Tolerances
@@ -134,12 +134,13 @@ has made of the start. The finest run then says nothing of what a voltage is bef
 Otherwise the finding is weak and says "only the height of a peak differs". Where several quantities differ, the first
 that proves something is the one that is reported.
 
-**What that is worth.** The seeds 20001 to 23200 give 1005 findings with commit 4da1fd6, 298 of them of R1, R2, R3 and R5.
-Each of these 298 was held against something else, with the questions from above: is a recorded value or a charge wrong by
-more than the limit, or is a peak left out that has too much in it? The answer was yes every time: for 261 by ngspice, with
-steep edges in place of the jumps; for 28 by runs of the same program at a hundredth of the tolerance and a thousandth of
-the print step, and again with another integration method; and for 9 by a formula, by the charge that the recorded voltages
-ask for, or because a run had no end. Of 40 findings drawn at random from those of all relations, all 40 were real.
+**What that is worth.** The seeds 20001 to 23200 give 1005 findings with version 0.0.1, as it was on 24 December 2026, 298
+of them of R1, R2, R3 and R5. Each of these 298 was held against something else, with the questions from above: is a
+recorded value or a charge wrong by more than the limit, or is a peak left out that has too much in it? The answer was yes
+every time: for 261 by ngspice, with steep edges in place of the jumps; for 28 by runs of the same program at a hundredth of
+the tolerance and a thousandth of the print step, and again with another integration method; and for 9 by a formula, by the
+charge that the recorded voltages ask for, or because a run had no end. Of 40 findings drawn at random from those of all
+relations, all 40 were real.
 
 The rules were not always that good: 11 of 469 such findings were false with an early set, and one of 299 with a later one.
 They are the reason for most of the section "When there is no verdict". And an engine of another make brings out others.
@@ -212,7 +213,7 @@ twice more, with every such voltage one tolerance of `reltol` higher or lower in
 tolerances in a voltage, a run at `reltol` may end in either state: there is no verdict, whatever the finding was about. If
 they differ in currents alone, those are left out. A latch without a capacitor may take any of its solutions, as nothing in
 the deck says which; for the two runs it gets one that is loaded in a millionth of the run, and then the start decides.
-This has a price. With commit 4da1fd6 it took 32 findings of 3200 seeds away. 9 were false. The other 23 are errors that far
+This has a price. With version 0.0.1 it took 32 findings of 3200 seeds away. 9 were false. The other 23 are errors that far
 tighter runs confirm, in circuits that make more than 20 tolerances of one at the start.
 
 **R4 at nodes that no source holds.** The charge of a capacitor is computed from a voltage that is known to one tolerance
@@ -243,13 +244,13 @@ of a hundred. Another test gives ngspice one small deck for each of the newer el
 
 ## The fixed campaign
 
-`tools/check` runs the tests of the fuzzer and 240 seeds that the engine passes. A seed that fails there prints the
-command that shows the finding again. `seeds/expected.txt` lists what the engine of the trunk (commit 819ffde) did with the
-seeds 1 to 1000: 31 with a finding, each with the kind that it looks like, 3 that stopped, and 242 that came near a limit.
-Of the 31 findings 25 are among the 177 circuits that ask for `gear` or `trbdf2`, whose rows do not hold the charge, and 6
-among the other 823. (With commit 4da1fd6, before the steps were drawn, 199 had a finding and 19 stopped.)
-What is not listed is right with half of every limit to spare, so that another processor or system library does not
-change it; the 240 are the first of these. Another engine is held against the list with
+`tools/check` runs the tests of the fuzzer and 240 seeds that the engine passes. A seed that fails there prints the command
+that shows the finding again. `seeds/expected.txt` lists what an engine of 25 December 2026, between the versions 0.0.2 and
+0.0.5, did with the seeds 1 to 1000: 31 with a finding, each with the kind that it looks like, 3 that stopped, and 242 that
+came near a limit. Of the 31 findings 25 are among the 177 circuits that ask for `gear` or `trbdf2`, whose rows do not hold
+the charge, and 6 among the other 823. (With version 0.0.1, before the steps were drawn, 199 had a finding and 19 stopped.)
+What is not listed is right with half of every limit to spare, so that another processor or system library does not change
+it; the 240 are the first of these. Another engine is held against the list with
 
 ```text
 fuzz.py run --exe PROGRAM --seeds 1:1000 --out FOLDER
@@ -259,10 +260,10 @@ fuzz.py compare FOLDER
 which names every seed that got worse, with the command that shows it, and counts by kind which of the expected
 findings are still there. It exits with 1 if a seed got worse.
 
-The list belongs to the generator and to the rules it was written with, and `compare` and the fixed campaign refuse it
-after a change of either. Then run the seeds again with the engine of the trunk, look at what is new, and write the list
-with `fuzz.py compare FOLDER --write`. The same is due when a better engine has become the trunk: a finding that is gone
-stays allowed as long as it is listed.
+The list belongs to the generator and to the rules it was written with, and `compare` and the fixed campaign refuse it after
+a change of either. Then run the seeds again with the engine before your change, look at what is new, and write the list
+with `fuzz.py compare FOLDER --write`. The same is due when a better engine has been taken in: a finding that is gone stays
+allowed as long as it is listed.
 
 **Kinds.** `kinds.py` guesses from the elements around the quantity that a finding names; its table says what the names
 mean. The guess sorts hundreds of findings, so that those which look like none of the known kinds, marked `?`, stand
@@ -278,13 +279,13 @@ that joins a controlled source to the node that it looks at, which would make it
 looks harmless, read the original in `decks/` before calling the finding a false alarm: of 20 drawn at random, 5 had
 slid to a weaker effect while the original showed a real mistake. (That was before the shrinker looked at the kind.)
 
-`found/` holds decks that the fuzzer found with commit 4da1fd6, one for each known kind of defect, shrunk by the shrinker or
+`found/` holds decks that the fuzzer found with version 0.0.1, one for each known kind of defect, shrunk by the shrinker or
 by hand. The head of each has the right answer. `replay` shows whether a program still has the defect. `ringphase.cir`
 alone shows none by the engine's contract: the errors of right steps add up there. The seeds that the heads name are
 those of the generator with its first thirteen motifs, `ladder` to `microstep`, except in the decks `creep*.cir`. These are
 runs without an end, each for a reason of its own: a relay whose coil carries exactly the current at which it switches,
 a ring that dies by formula and not in the engine (`creep-ring.cir`), and the rounding of a capacitor's charge that passes
-for a current (`creep-noise.cir`); and three that commit 4da1fd6 passes, `creep-record.cir`, `creep-meter.cir` and
+for a current (`creep-noise.cir`); and three that version 0.0.1 passes, `creep-record.cir`, `creep-meter.cir` and
 `creep-accept.cir`, for the two experiments with new rules that were built on it.
 
 ## What it cannot tell
@@ -304,7 +305,7 @@ for a current (`creep-noise.cir`); and three that commit 4da1fd6 passes, `creep-
   `reltol`/10 and /100 disagree on a voltage, the rule is `no verdict`: the circuit may amplify errors. That hides a latch
   of SKY130 inverters let go near its balance, which decides 100 to 250 `reltol` too early. A high count of `no verdict` in
   `show` deserves a look.
-* **What every run misses.** Two switches that are closed together for 0.22 ps charge a node to 1.93 V. Commit 4da1fd6
+* **What every run misses.** Two switches that are closed together for 0.22 ps charge a node to 1.93 V. Version 0.0.1
   steps over that at every tolerance and every print step and leaves the node at 25 mV, so all relations hold (seeds 23194
   and 21160). R7 is no help, as it leaves out circuits with switches. An engine that does follow such an event may even
   get a finding for the last per cent that it is wrong, where the one that misses it gets none.

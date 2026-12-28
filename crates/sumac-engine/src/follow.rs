@@ -276,6 +276,9 @@ impl Follow {
         }
     }
 
+    pub fn solver(&mut self) -> &mut Solver {
+        &mut self.solver
+    }
     /// Follow the circuit from `x` to where it rests. `values.memory` holds the states
     /// of the devices.
     pub fn run(&mut self, core: &mut Core, held: Held<'_>, units: Units<'_>, x: &mut [f64]) -> Result<End, Error> {

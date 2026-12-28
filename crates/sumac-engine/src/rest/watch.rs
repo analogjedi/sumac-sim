@@ -63,6 +63,13 @@ const WHOLE: f64 = 5.0;
 /// line of 53 steps otherwise, too little work for a second question. It is not a simple fraction,
 /// so that a drive of whole periods is not always met in the same phase.
 const PART: f64 = 0.219;
+/// And one when a source comes to rest and does not move again. What it brought up is then what it
+/// will be, and what its last corner has excited is still there to grow from. Oscillators whose bias
+/// came up over a few steps of many periods each were flat lines otherwise. But that is a reason only
+/// so often in a run, and once more when the last source rests: a test bench may have hundreds of
+/// them. Together these questions may take [`FREE`] operations, too. The last edges of clocks do not
+/// count: they bring nothing new, and an adder of 1,000 transistors took 4 % more work.
+const RESTS: u32 = 4;
 /// As long as those together take no more operations than this in their factorizations, a few tenths
 /// of a second. Six questions made the run of a mesh of 10,000 nodes four times as long.
 const FREE: f64 = 2e8;
@@ -100,9 +107,13 @@ fn longest(rate: f64, w: f64, method: Integration, reltol: f64) -> f64 {
     math::min(slow, followed(reltol) / rate)
 }
 
-/// `factorization` is the work of one.
+/// `factorization` is the work of one. A step drawn with kept derivatives counts like any other. Else
+/// the questions would come later the less a step costs, and what an oscillation has to grow from is
+/// gone within a few of its time constants: a VCO whose bias comes up in 200 ns was asked about at
+/// 581 ns and stayed a flat line.
 fn work(s: &Stats, factorization: f64) -> f64 {
-    s.evaluations as f64 * EVALUATION + s.factorizations as f64 * factorization + s.solves as f64 * SOLUTION
+    let (evaluations, factorizations) = (s.evaluations + s.kept_slopes, s.factorizations + s.kept_slopes);
+    evaluations as f64 * EVALUATION + factorizations as f64 * factorization + s.solves as f64 * SOLUTION
 }
 
 /// A mode that is watched.
@@ -133,6 +144,8 @@ enum Due {
     Whole,
     /// A whole one that does not count for the share.
     Free,
+    /// One because a source has come to rest.
+    Rest,
     /// About the state that the run ends in.
     End,
 }
@@ -165,6 +178,13 @@ pub(crate) struct Watch {
     whole: Asked,
     short: Asked,
     due: Due,
+    /// The next corner of the sources, which of them have come to rest, and how often one that came to
+    /// rest was a reason to ask.
+    corner: f64,
+    resting: Vec<bool>,
+    rests: u32,
+    /// Operations of those questions.
+    at_rest: f64,
     /// Time of the last whole question.
     asked: f64,
     /// Time of the last committed point, and the longer one of the last two steps.
@@ -204,6 +224,10 @@ impl Watch {
             whole: Asked::default(),
             short: Asked::default(),
             due: Due::Nothing,
+            corner: 0.0,
+            resting: Vec::new(),
+            rests: 0,
+            at_rest: 0.0,
             asked: 0.0,
             time: 0.0,
             step: 0.0,
@@ -219,6 +243,7 @@ impl Watch {
     /// At time 0. `rests`: the circuit is at its operating point, and nothing moves unless a source
     /// does.
     pub fn start(&mut self, core: &mut Core, s: &mut Stepper, rests: bool) -> Result<(), Error> {
+        (self.corner, self.resting) = (s.corner(), s.resting(&core.drive, self.stop).collect());
         let mut modes = self.ask_all(core, s, self.stop)?;
         let held = self.hold(core, s).map(|(h, k)| (h, &self.watched[k].mode));
         if !rests {
@@ -255,18 +280,37 @@ impl Watch {
         let kept = if waits { whole.cost } else { 0.0 };
         // Where one had no answer, the next would only cost as much.
         let may_ask = !self.warned && self.free + self.operations <= FREE;
+        let comes_to_rest = self.comes_to_rest(core, s);
         self.due = if s.time >= self.stop {
             if self.told || !may_ask { Due::Nothing } else { Due::End }
         } else if s.time - self.asked >= PART * self.stop && may_ask {
             Due::Free
         } else if waits && whole.cost <= left {
             Due::Whole
+        } else if comes_to_rest && !self.warned && self.at_rest + self.operations <= FREE {
+            Due::Rest
         } else if !self.watched.is_empty() && self.done - short.at >= RATIO * short.cost && short.cost + kept <= left {
             Due::Short
         } else {
             Due::Nothing
         };
         let _ = self.look(core, s);
+    }
+
+    /// Whether a source has come to rest at the committed point, and that is a reason to ask.
+    fn comes_to_rest(&mut self, core: &Core, s: &Stepper) -> bool {
+        // Only at a corner can a source come to rest.
+        if std::mem::replace(&mut self.corner, s.corner()) == self.corner {
+            return false;
+        }
+        let mut comes = false;
+        for (rested, rests) in self.resting.iter_mut().zip(s.resting(&core.drive, self.stop)) {
+            comes |= rests && !*rested;
+            *rested = rests;
+        }
+        let counts = comes && (self.rests < RESTS || self.resting.iter().all(|&r| r));
+        self.rests += u32::from(counts);
+        counts
     }
 
     /// Ask what is due at the committed point.
@@ -291,6 +335,14 @@ impl Watch {
             Due::Free => {
                 self.ask_all(core, s, self.stop - s.time)?;
                 self.free += self.operations;
+            }
+            Due::Rest => {
+                // None of the others comes later for it: a bias that goes on settling after its source
+                // rests makes something grow only then.
+                let others = (self.whole, self.short.at, self.asked);
+                self.ask_all(core, s, self.stop - s.time)?;
+                (self.whole, self.short.at, self.asked) = others;
+                self.at_rest += self.operations;
             }
             Due::End => {
                 // What would grow by e in a time as long as the run.
@@ -336,6 +388,11 @@ impl Watch {
         self.at.take(&core.eq, &mut core.pool, s.committed(), &self.drive, s.memory(), s.time, Hold::Switches, core.opt.gmin);
     }
 
+    /// Tell what a question took that began when the factors had been used so often.
+    fn count(&self, core: &mut Core, before: (usize, usize)) {
+        core.stats.question_factorizations += (self.factors.factorizations - before.0) as u64;
+        core.stats.question_solves += (self.factors.solutions - before.1) as u64;
+    }
     /// What a question took that began when the factors had been used so often.
     fn asked(&self, before: (usize, usize)) -> Asked {
         let factorizations = (self.factors.factorizations - before.0) as f64;
@@ -386,6 +443,7 @@ impl Watch {
             self.operations = PARTS * size.operations * self.factors.factorizations as f64;
         }
         self.whole = self.asked(before);
+        self.count(core, before);
         self.short.at = self.done;
         self.asked = s.time;
         // That it leaves something out is no reason not to ask again.
@@ -434,6 +492,21 @@ impl Watch {
         }
         self.watch_these(watched);
         self.short = self.asked(before);
+        self.count(core, before);
         lost
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// When a question is due must not depend on whether the steps keep their derivatives.
+    #[test]
+    fn a_step_with_kept_derivatives_counts_like_any_other() {
+        let taken = Stats { evaluations: 100, factorizations: 130, solves: 800, ..Stats::default() };
+        let kept = Stats { evaluations: 40, factorizations: 70, checks: 60, kept_slopes: 60, ..taken };
+        assert_eq!(work(&taken, FACTORIZATION), work(&kept, FACTORIZATION));
+        assert_eq!(work(&taken, 50.0), work(&kept, 50.0));
     }
 }

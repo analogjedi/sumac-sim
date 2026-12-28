@@ -458,6 +458,67 @@ fn derivatives_are_tried_before_new_ones_are_taken() {
     assert!(each < 1.8, "{each} evaluations with derivatives a step");
 }
 
+/// A damped tank with a diode as clamp, driven by a pulse of 100 kHz: between the edges nothing but the
+/// longest step holds its steps, and no device moves. There the derivatives of the step before draw
+/// the next one. With new ones for each step it takes 1.02 evaluations with derivatives and 1.79
+/// factorizations a step.
+#[test]
+fn a_quiet_circuit_keeps_its_derivatives() {
+    // With new derivatives for each step it takes as many.
+    const STEPS: u64 = 10_741;
+    let run = try_run(
+        "seven parts: a pulse into a damped tank with a clamp
+v1 in 0 pulse(0 5 0 10n 10n 5u 10u)
+r1 in a 50
+l1 a b 10u
+c1 b 0 1n
+r2 b 0 2k
+d1 0 b dx
+c2 a 0 10p
+.model dx d(is=1e-12 n=1.2 rs=0.05 cjo=20p)
+.tran 20n 200u
+.end
+",
+    );
+    let work = run.stats.analyses[0].work;
+    let each = |count: u64| count as f64 / work.accepted as f64;
+    assert!(work.accepted.abs_diff(STEPS) <= STEPS / 100, "{work:?}");
+    assert!(each(work.evaluations) < 0.6 && each(work.factorizations) < 1.4, "{work:?}");
+}
+
+/// Between the edges of its clock a charge pump draws microamperes through diodes with a large storage
+/// time, and amperes in the edges. A tolerance of the latter hides any error of the former. With the
+/// capacitances of the step before, a few hundredths of a bend length away, every second step had a
+/// current that was 4 % too small. How far a point is from the line between its neighbours shows it.
+#[test]
+fn kept_derivatives_do_not_shake_a_small_current() {
+    let p = run("pump
+vdd d 0 2.364
+vck k 0 pulse(0 2.364 5.2959e-08 1.478e-12 1.478e-12 5.29578e-08 1.05919e-07)
+vn kn 0 pulse(2.364 0 5.2959e-08 1.478e-12 1.478e-12 5.29578e-08 1.05919e-07)
+.model dm d(is=6.18e-16 n=2 tt=5.56e-08)
+d0 d x0 dm
+c0 k x0 2.035e-12
+d1 x0 x1 dm
+c1 kn x1 2.035e-12
+do x1 out dm
+co out 0 5.341e-12
+ro out 0 6.826e+06
+.tran 2.11837e-09 1.27102e-06
+.end
+");
+    for name in ["i(vdd)", "i(vck)"] {
+        // Well within the half period that begins at 318 ns.
+        let near: Vec<_> = points(&p, name).into_iter().filter(|p| p.0 > 3.2e-7 && p.0 < 3.6e-7).collect();
+        let off = |w: &[(f64, f64)]| {
+            let part = (w[1].0 - w[0].0) / (w[2].0 - w[0].0);
+            (w[1].1 / (w[0].1 + part * (w[2].1 - w[0].1)) - 1.0).abs()
+        };
+        let worst = near.windows(3).map(off).fold(0.0, f64::max);
+        assert!(near.len() > 15 && worst < 1e-3, "{name}: {worst} off the line, {} points", near.len());
+    }
+}
+
 /// The largest error of a current between the edges of a clock, in units of what it may be: 20 `reltol`
 /// of 1 mA and a quarter of the current itself. The circuit is a voltage doubler as in the family
 /// `pump` of tests/families: a clock of 5 V and 100 kHz behind 1 nF, a diode from 5 V to `top` and one

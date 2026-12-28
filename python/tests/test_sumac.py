@@ -315,6 +315,74 @@ class Mistakes(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.seed(-1)
 
+    def test_none_is_no_node_unless_it_means_left_out(self):
+        c = low_pass()
+        m, q = c.model("m", "nmos"), c.model("q", "npn")
+        with self.assertRaisesRegex(ValueError, r"^'m1': None is no name of a node \(node 4 of 4\)$"):
+            c.MOSFET("m1", "in", "out", "0", None, m)
+        for wrong in (
+            lambda: c.R("r2", "in", None, 1e3),
+            lambda: c.E("e1", "x", "0", None, "0", 2.0),
+            lambda: c.node(None),
+            lambda: c.ic(None, 1.0),
+            lambda: c.nodeset(None, 1.0),
+            lambda: c.noise(None, "v1", "dec", 1, 1.0, 2.0),
+        ):
+            with self.assertRaisesRegex(ValueError, "None is no name of a node"):
+                wrong()
+        # Nothing of what was refused is in the circuit, and a node may have a number for a name.
+        c.BJT("q1", "out", "in", 0, q, substrate=None, thermal=None)
+        c.R("r3", "in", 7, 1e3)
+        c.op()
+        self.assertEqual(c.run()["op"].signals, ["v(in)", "v(out)", "v(7)", "i(v1)"])
+
+    def test_a_substrate_that_is_left_out_is_ground(self):
+        def current(**how):
+            c = sumac.Circuit()
+            c.V("v1", "c", "0", dc=1.0)
+            c.V("v2", "b", "0", dc=0.6)
+            c.BJT("q1", "c", "b", "0", c.model("q", "npn", level=how.pop("level")), **how)
+            c.op()
+            return c.run()["op"]["i(v1)"][0]
+
+        for level in (1, 4):
+            self.assertLess(current(level=level), -1e-7)
+            self.assertEqual(current(level=level), current(level=level, substrate="0"))
+
+    def test_a_coil_is_not_coupled_with_itself(self):
+        c = low_pass()
+        c.L("l1", "out", "0", 1e-6)
+        with self.assertRaisesRegex(sumac.SumacError, "^'k1' couples 'l1' with itself$"):
+            c.K("k1", "l1", "l1", 0.5)
+
+    def test_what_is_refused_leaves_nothing_in_the_circuit(self):
+        c = low_pass()
+        c.L("l1", "out", "0", 1e-6)
+        c.L("l2", "out", "0", 1e-6)
+        q = c.model("q", "npn")
+        for refused, said in (
+            (lambda: c.K("K1", "L1", "l1", 0.5), "^'k1' couples 'l1' with itself$"),
+            (lambda: c.K("k1", "l1", "l3", 0.5), "no device 'l3'"),
+            (lambda: c.K("k1", "l1", "l2", "0.5"), "^'k1': k is a number, not '0.5'$"),
+            (lambda: c.F("f1", "x", "0", "v9", 1.0), "no device 'v9'"),
+            (lambda: c.R("r2", "x", "0", "1k"), "^'r2': r is a number, not '1k'$"),
+            (lambda: c.R("r1", "x", "0", 1e3), "'r1' is defined twice"),
+            (lambda: c.BJT("q1", "x", "y", "0", q + 1), "^there is no model number 1$"),
+            (lambda: c.V("v2", "x", "0", dc=1.0, sin=(0, 1, 1e3), exp=(0, 1, 0, 1, 2, 1)), "one waveform"),
+            (lambda: c.V("v2", "x", "0", pulse=(0, 1, 0, 0, 0)), "rise and fall times"),
+            (lambda: c.I("i2", "x", "0", pwl=[(1, 0), (0, 1)]), None),
+            (lambda: c.I("i2", "x", "0", dc=math.inf), "finite"),
+            (lambda: c.model("q2", "npn", bf="100"), "^'q2': bf is a number, not '100'$"),
+        ):
+            with self.assertRaisesRegex((sumac.SumacError, ValueError, TypeError), said or ""):
+                refused()
+        c.K("k1", "l1", "l2", 0.5)
+        c.BJT("q1", "out", "in", "0", c.model("q2", "npn"))
+        c.V("v2", "a", "0", dc=1.0)
+        c.I("i2", "a", "0", dc=1.0)
+        c.op()
+        self.assertEqual(c.run()["op"].signals, ["v(in)", "v(out)", "v(a)", "i(v1)", "i(l1)", "i(l2)", "i(v2)"])
+
     def test_advancing_to_a_time_that_is_not_a_number(self):
         sim = low_pass().simulation()
         sim.start(1e-7, 1e-6)

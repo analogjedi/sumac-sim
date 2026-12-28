@@ -7,7 +7,7 @@
 //! are the same before and after. docs/architecture.md has the rule.
 mod tools;
 
-use sumac::{Design, LoadOptions, Plot, Run};
+use sumac::{Design, LoadOptions, Plot, Run, TranSpec};
 use std::path::{Path, PathBuf};
 
 fn deck(name: &str) -> String {
@@ -284,6 +284,8 @@ fn a_charge_that_no_step_is_short_enough_to_hold_is_reported() {
         let told: Vec<_> = run.warnings.iter().filter(|w| w.contains("not held")).collect();
         let unheld = run.stats.analyses[0].work.unheld;
         assert!((unheld == 0, told.is_empty()) == (held, held), "{ohms}: {unheld} times, {told:?}");
+        // What that means for whoever reads the rows.
+        assert!(told.iter().all(|w| w.contains("Do not read the peaks of currents of sources around such times")), "{told:?}");
         assert!(told.iter().all(|w| w.contains("v(y)") && w.contains("tolerances")), "{told:?}");
         let y = run.plots[0].signal("v(y)").unwrap();
         assert!((y[y.len() - 1] - 1.0).abs() < 1e-3, "{ohms}: ends at {} V", y[y.len() - 1]);
@@ -514,4 +516,25 @@ fn a_loop_without_an_operating_point_starts_from_given_values() {
     // On average 12 V times the duty cycle, which is 0.1 (5 - v) + 0.45: 6 V + 5.4 V over 2.2.
     let end = o[o.len() - 1];
     assert!((end - 11.4 / 2.2).abs() < 0.05, "v(o) ends at {end} V");
+}
+
+/// Where a step cannot be drawn, the error of a gate's current went on from step to step with alternating
+/// sign. All longer steps were refused for it, and the run came to a halt. Here it is a behavioural source
+/// that keeps the steps from being drawn. What follows such a step is the same in every circuit.
+#[test]
+fn a_current_that_alternates_does_not_hold_the_steps() {
+    let text = deck("undrawn_steps_ring.cir");
+    for (reltol, most) in [("1e-3", 3000), ("1e-4", 8000)] {
+        let text = text.replace("\n.end", &format!("\n.options reltol={reltol}\n.end"));
+        let mut s = Design::parse(&text, Path::new("test.cir"), &LoadOptions::default()).unwrap().simulation().unwrap();
+        let stop = 7.122e-7;
+        s.start(&TranSpec { step: 4.748e-9, stop, max_step: None, uic: false }).unwrap();
+        let mut steps = 0;
+        while s.time().unwrap() < stop {
+            s.propose(stop).unwrap();
+            s.commit(false).unwrap();
+            steps += 1;
+            assert!(steps < most, "{reltol}: {steps} steps to {:e} s", s.time().unwrap());
+        }
+    }
 }

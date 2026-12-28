@@ -171,6 +171,12 @@ impl Stepper {
     /// Whether `x1` is a solution. The devices have just been evaluated there, not at
     /// limited voltages; `dx` is the correction that is left and `update` its size.
     pub(super) fn accepts(&mut self, core: &mut Core, alpha: f64, update: f64, by: Basis) -> bool {
+        let passed = self.passes(core, alpha, update, by);
+        core.stats.tested += 1;
+        core.stats.passed += u64::from(passed);
+        passed
+    }
+    fn passes(&mut self, core: &mut Core, alpha: f64, update: f64, by: Basis) -> bool {
         let settled = settled(&core.opt);
         (update <= settled || by.fresh && by.stalled && self.rounding_made(core, alpha))
             && (!self.aimed || update <= EXACTLY * settled || update > 0.5 * by.last)

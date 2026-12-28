@@ -179,16 +179,14 @@ impl<T: Scalar> Lu<T> {
         self.scaling.lost() as f64 * T::ALLOW * largest
     }
 
-    /// Find out what is missing from each equation, and whether that is little
-    /// enough.
-    fn is_good(&mut self, transpose: bool) -> bool {
+    /// Whether what is missing from each equation is little enough.
+    fn is_good(&self, transpose: bool) -> bool {
         let extra = self.allowance();
-        let missing = &mut self.missing;
         if transpose {
             let rows = Transposed { pattern: self.sym.pattern(), order: self.plan.order() };
-            rows.residual(&self.matrix, &self.x, &self.rhs, missing, extra)
+            rows.hold(&self.matrix, &self.x, &self.rhs, extra)
         } else {
-            self.rows.check(&self.matrix, &self.x, &self.rhs, missing, &mut self.doubt, extra)
+            self.rows.check(&self.matrix, &self.x, &self.rhs, extra)
         }
     }
 
@@ -204,9 +202,10 @@ impl<T: Scalar> Lu<T> {
     }
 
     /// Solve for what is missing and add the result, until the solution is good or
-    /// that stops helping. Returns the same as [`Lu::worst`].
+    /// that stops helping. Returns the same as [`Lu::worst`], with place 0 if it is good.
     fn improve(&mut self, transpose: bool) -> (usize, f64) {
-        let mut worst = self.worst(transpose);
+        // Nearly always the first correction makes it good, and nobody asks how bad it was.
+        let mut worst = None;
         for _ in 0..MOST_STEPS {
             // `x` becomes the correction, and `best` keeps the solution so far.
             std::mem::swap(&mut self.x, &mut self.best);
@@ -218,19 +217,29 @@ impl<T: Scalar> Lu<T> {
             }
             self.substitute(transpose);
             self.x.iter_mut().zip(&self.best).for_each(|(d, &x)| *d = x + *d);
+            // Whatever was wrong before, this is a proof.
+            if self.is_good(transpose) {
+                return (0, 0.0);
+            }
             let next = self.worst(transpose);
-            // False if either is not a number.
-            if !(next.1 < worst.1) {
+            let before = worst.unwrap_or_else(|| {
                 std::mem::swap(&mut self.x, &mut self.best);
+                let before = self.worst(transpose);
+                std::mem::swap(&mut self.x, &mut self.best);
+                before
+            });
+            // False if either is not a number.
+            if !(next.1 < before.1) {
+                std::mem::swap(&mut self.x, &mut self.best);
+                worst = Some(before);
                 break;
             }
-            let slow = next.1 > 0.5 * worst.1;
-            worst = next;
-            if worst.1 <= Self::LIMIT || slow {
+            worst = Some(next);
+            if next.1 > 0.5 * before.1 {
                 break;
             }
         }
-        worst
+        worst.expect("at least one correction was tried")
     }
 
     /// One more correction when [`Lu::improve`] and [`Lu::settle`] have not made the

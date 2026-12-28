@@ -219,6 +219,85 @@ fn the_derivative_of_a_sine() {
     assert!(off(plot, "e", second) < 1e-2 * W * W, "{:e}", off(plot, "e", second) / W / W);
 }
 
+/// A constant factor of a derivative counts as written inside it, however it is written: the voltage of its
+/// node is then in volts, as its tolerance is.
+#[test]
+fn a_factor_of_a_derivative_belongs_inside() {
+    let bits = |v: &str| {
+        let run = run(&format!("{SINE}.param k=0.25m\nr1 1 2 1k\nc2 2 0 .1u\nb1 a 0 v={v}\n.tran 10u 2m"));
+        ["time", "a", "b1#ddt1"].map(|s| run.plots[0].signal(s).unwrap().iter().map(|v| v.to_bits()).collect::<Vec<_>>())
+    };
+    let inside = bits("ddt(k*v(2))");
+    assert!(inside == bits("k*ddt(v(2))"));
+    let both = bits("-ddt(k*v(2)*2/4)+ddt(k*v(1)*2/4)");
+    assert!(both == bits("(-(k*ddt(v(2)))+k*ddt(v(1)))*2/4"));
+    // What is no term of it stays as it is.
+    assert!(bits("tanh(ddt(k*v(2)))+k*v(1)") == bits("tanh(k*ddt(v(2)))+k*v(1)"));
+}
+
+/// The collector of a transistor at its bias moves by nanovolts while the operating point settles, which
+/// is hundreds of volts per second. This stopped after 3 fs with "time step too small" at every `reltol`.
+#[test]
+fn the_derivative_of_a_quiet_node_with_a_factor() {
+    let deck = "vdd vdd 0 5\nr3 vdd n3 2k\nq3 n3 b3 0 0 nf\nrb3 n3 b3 100k\n\
+        .model nf npn level=4 rcx=9 rci=35 vo=1.3 gamm=2e-12 hrcf=1 rbx=22 rbi=55 re=2.5 is=3e-17 nf=1.004 nr=1.01 fc=0.85\n\
+        + cbeo=1e-15 cje=1.4e-14 pe=0.85 me=0.32 cbco=5e-16 cjc=7e-15 pc=0.65 mc=0.36 cjep=4e-15 cjcp=1e-14 ibei=3e-19\n\
+        + iben=1e-16 nen=1.9 ibci=1e-18 vef=55 ver=4.5 ikf=7e-3 ikr=6e-4 tf=2.2e-12 qtf=0.05 xtf=7 vtf=1.6 itf=0.02 tr=3e-10\n\
+        c4 n3 0 2p\nb4 n4 0 v=1n*ddt(v(n3))\n.tran 4n 1u";
+    for reltol in ["1e-2", "1e-3", "1e-5"] {
+        let run = run(&format!("{deck}\n.options reltol={reltol}"));
+        let v = run.plots[0].signal("n4").unwrap();
+        assert!(v.len() < 300 && v.iter().all(|v| v.abs() < 1e-5), "{reltol}: {} rows", v.len());
+    }
+}
+
+/// A factor before a derivative of a derivative stays where it is written. With it inside both, the inner
+/// node was nanovolts, and the error 3.7 % at a `reltol` of 1e-3 and still 0.7 % at 1e-5.
+#[test]
+fn a_scaled_second_derivative_follows_reltol() {
+    const W6: f64 = 2e6 * PI;
+    for (reltol, most) in [("1e-3", 1.6e-2), ("1e-4", 4.5e-3), ("1e-5", 1.4e-3)] {
+        let run = run(&format!(
+            "v1 x 0 sin(0 1 1meg)\nb1 y 0 v=2.533029591e-14*ddt(ddt(v(x)))\nb2 z 0 v=ddt(2.533029591e-14*ddt(v(x)))\n\
+             .tran 0.1u 5u\n.options reltol={reltol}"
+        ));
+        let plot = &run.plots[0];
+        for name in ["y", "z"] {
+            let error = off(plot, name, |t| if t > 0.2e-6 { -(W6 * t).sin() } else { f64::NAN });
+            assert!(error < most, "{name} at {reltol}: {error:e}");
+        }
+        // The inner node has what is written there, the bare first derivative.
+        assert!(off(plot, "b1#ddt2", |t| if t > 0.0 { W6 * (W6 * t).cos() } else { f64::NAN }) < 2.0 * most * W6);
+    }
+}
+
+/// A single derivative beside such a one still takes its factor. With the factor of the second one inside
+/// as well this gave spikes of 69 kV at a `reltol` of 1e-5, without a word.
+#[test]
+fn a_second_derivative_beside_a_first_one_has_no_spikes() {
+    let run = run("v1 x 0 sin(0 1 1meg)\nb1 y 0 v=2.533029591e-14*ddt(ddt(v(x)))+1.591549431e-07*ddt(v(x))+v(x)\nr1 y 0 1\n\
+                   .tran 0.1u 5u\n.options reltol=1e-5");
+    let plot = &run.plots[0];
+    assert!(plot.signal("y").unwrap().len() < 100_000);
+    // The first derivative has a step at 0, so the second is a peak there.
+    let error = off(plot, "y", |t| if t > 20e-9 { (2e6 * PI * t).cos() } else { f64::NAN });
+    assert!(error < 1e-3, "{error:e}");
+}
+
+/// A charge is derived once more by its element, so a derivative in it is the inner one of two and keeps
+/// what is written. With the factor inside it this was 3.7 % off at a `reltol` of 1e-3, 1.5 % at 1e-4 and 0.7 % at 1e-5.
+#[test]
+fn a_derivative_in_a_charge_is_taken_as_written() {
+    const W6: f64 = 2e6 * PI;
+    for (reltol, most) in [("1e-3", 1.6e-2), ("1e-4", 4.5e-3), ("1e-5", 1.4e-3)] {
+        let run = run(&format!(
+            "v1 x 0 sin(0 1 1meg)\nc1 0 y q=2.533029591e-14*ddt(v(x))\nr1 y 0 1\n.tran 0.1u 5u\n.options reltol={reltol}"
+        ));
+        let error = off(&run.plots[0], "y", |t| if t > 0.2e-6 { -(W6 * t).sin() } else { f64::NAN });
+        assert!(error < most, "at {reltol}: {error:e}");
+    }
+}
+
 /// Beside a jump, the node that jumps is named, not the derivative of something that goes on evenly.
 #[test]
 fn a_derivative_does_not_jump_with_another_node() {

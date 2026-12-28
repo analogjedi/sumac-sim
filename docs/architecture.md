@@ -136,8 +136,11 @@ is never stopped. Counts and simulated time decide, never a clock, so that a bus
 stops a run where an idle one does. A program that proposes and commits the steps itself
 is not stopped.
 
-A number that is not finite ends in a step that is repeated or in an error that names
-the device or the node. It is never a result, and never a panic.
+A number that is not finite ends in a step that is repeated or in an error that names the device or
+the node. It is never a result, and never a panic. Before the range ends the sums of a step do, so an
+unknown beyond 1e200 ends the run with its name (`RUNAWAY`): of one network 1e294 V was right, and from
+5e302 V on its rows went up and down by chance. The size alone is looked at. That something grows without
+bound is the usual reason and not the only one, so the message does not claim it.
 
 ## The engine's contract
 
@@ -322,7 +325,7 @@ Measured, not proven:
   step of an edge is within 0.51, 0.12 and 0.14 tolerances at `reltol` 1e-4, 1e-5 and 1e-6, and 95
   of 100 points are within 0.1 tolerances at 1e-3; behind a source with an expression within 2.4.
 - The area under the straight lines between the rows of a source's current is the charge that it
-  has delivered: the worst of 32 sources in eight circuits is 0.083 % off at `reltol` 1e-3 and
+  has delivered: the worst of 30 sources in eight circuits is 0.083 % off at `reltol` 1e-3 and
   0.013 % at 1e-4. That holds for a stretch of 64 steps or more, and was measured for whole periods
   of 20 steps or more. Over fewer steps the area may be off by several `reltol` of what flows in
   them: a half period of a sine in 10 steps by 0.8 % at 1e-3, as without the rows. A current that
@@ -469,6 +472,20 @@ All this speaks for the circuits in the families and no others. These limits are
   instead of 3.9 million. At 1e-5 no first step is short enough for the voltages and long enough for
   the current, and the run still has no end in practice. So has a pump of 5 V transistors that conduct
   into their wells, whose voltages themselves take part. 20 ohm in the way of the source help.
+- **Rule 3 is broken where a wide SKY130 5 V p-channel transistor turns on while its body diode carries
+  the current of a coil**, as at the end of the dead time of a synchronous boost. The engine crosses
+  what the model does there within femtoseconds by jumps whose charge no node holds, and the current of
+  the gate driver's supply then has rows of thousands of amperes, with exit code 0 and two warnings that
+  do not say so: in 21 of 40 random boosts, up to 29,000 A where at most 0.9 A are right. The means over
+  whole periods hold. Other such circuits crawl without an end. 50 pF from the switched node and the
+  output to ground cured all 40. A run must either follow this or stop, and today it does neither.
+- **At a very tight tolerance a circuit of many flip-flops may not go on.** Of three PLLs with
+  flip-flops of SKY130 gates two end at a `reltol` of 1e-6, and one is still at 1.5 us of its 5 us after
+  200 s: 393,000 of its 454,000 points lie within one nanosecond there. At 1e-5 it takes 11 s. This breaks
+  rule 4, though not in the families.
+- **The residue from which an oscillation grows is not kept to a tolerance** when it is smaller than
+  `vntol`. The swing of a Colpitts oscillator of a bipolar transistor became visible at 541 to 560 ns at
+  `reltol` 1e-3 to 1e-6, and with steps held to 5 ps at 587 to 598 ns.
 - A behavioural source that rounds its input to levels makes two steps for every level that
   is larger than a tolerance, however little that means for anything else.
 - A comparator without any delay that drives transistors chatters where its own edge couples
@@ -700,7 +717,12 @@ over the last whole periods: it adds up the errors of thousands of steps, and sh
 ## Transient analysis
 
 A step is **proposed**, may be inspected, and is then **committed** or replaced by a
-shorter proposal. Nothing of a proposal is visible until it is committed.
+shorter proposal. Nothing of a proposal is visible until it is committed, and nothing remains of
+one that is replaced: whoever steps by hand may look as often and as far ahead as he likes, and what he
+commits has the bits of a run that never looked. Only the counts of the statistics tell. What a proposal
+changes on its way it gives back (`Stepper::discard`), down to the pivots that it chose for its matrices and to the
+point from which it went back to the beginning of a jump. A limit may come so soon that no jump that begins at the
+committed point can be over by then. The circuit waits there as it is, and the jump begins that much later.
 
 1. Predict the solution from the last three points.
 2. Evaluate all devices there and solve for the correction. Derivatives are taken anew,
@@ -807,12 +829,27 @@ With Gear's formula and TR-BDF2 the rates of the charges are looked at for ringi
 step. If four in a row show it, they are replaced by the slopes of the parabola through the
 last three charges.
 
-Unknowns inside devices are eliminated before the matrix is factored, exactly.
+Unknowns inside devices are eliminated before the matrix is factored, exactly. For the two patterns that
+the transistors of the SkyWater and GF180MCU kits have, but for those of SkyWater for 16 V and for radio
+frequencies, the plan of that elimination is compiled into the program (`fixed.rs`). A batch takes it only if
+the plan made at run time is the same one, and no number changes. A device says with `never_stores` which
+entries of its Jacobian never have a capacitance, and the compiled sums leave these out.
 
-A step solves its linear equations about seven times. With a handful of devices the work is not in the
+A step solves its linear equations about eight times. With a handful of devices the work is not in the
 numbers but in getting to them, so circuits of up to 128 matrix entries in devices, and matrices of up to 64
-rows without larger fronts, have the places of these numbers in plain lists (`few.rs`, `plan/short.rs`). The
+rows without larger fronts, have the places of these numbers in plain lists (`few.rs`, `plan/short.rs`): the
+sums of currents and charges over the equations, the matrices of the devices and their elimination, and the
+substitution. What is zero whatever the voltages are, such as the charge of a resistor, is in no list. The
 operations and their order are those of the kernels for large circuits, and tests hold both to the same bits.
+In circuits with more entries the blocks are ahead: the lists took 2 to 30 % more instructions on nine of them.
+
+Every solution is put back into its equations, and counts only if what is missing from each is within 253 units
+of rounding of the sum of the magnitudes of its terms. This cost four times as much as the substitution. So the
+first look takes a lower bound of that sum which is there anyway: the largest value of what is left on the way
+through the equation (`verify.rs`). If what is missing is small beside this, it is small beside the sum, and
+that is a proof. Where the bound is not enough the whole test decides, so the answers are the same. After a
+correction the first question is again whether the solution is good. How bad it was before is asked only if it is
+not.
 
 Steps end at corners of source waveforms. Expressions that contain the time are bounded
 over the coming step by interval arithmetic, so that no pulse passes unseen between two
@@ -894,6 +931,9 @@ two parts.
   pivot turns by more than 45 degrees, or where its size bends as by two resonances. Two
   samples are compared only if they have the same choice of pivots. The contour leans to the
   right by a billionth of the frequency, because a tank without loss lies on the axis itself.
+  The matrices are real, so the products with them are. And a turn or a size that is only compared
+  is compared, not computed: within a margin that covers the rounding of both ways the argument
+  itself is computed, so every such decision is the one that the arguments give.
   At 1e15 rad/s 47 uF beside a node count for 5e10 S. Were they added to what a megohm to ground
   conducts, the sign of that pivot would be as good as thrown. So the matrices are put together
   in other unknowns: where a linear capacitor of 100 pF or more links two nodes, one of them
@@ -952,6 +992,24 @@ cannot be found again, because its circuit has changed too much from one step to
 modes are asked for at once, up to eight times in a run. The bias of an oscillator that comes up
 within 100 ps does that, and a fifth of the run later nothing would be left to grow from.
 
+When the next question is due hangs on the work of the run. A step drawn with kept derivatives
+counts there as if it had taken new ones: else the questions come later the less a step costs, and a
+VCO whose bias comes up in 200 ns stayed a flat line.
+
+By its work alone a run would still ask too late where a bias comes up over a few steps of many
+periods each. So a whole question is also asked at the corner after which a source does not move any
+more. What it brought up is then what it will be, and what the corner has excited is still there.
+Four such corners of a run count, and the one after which all sources rest. The last edge of a clock
+does not. These questions have an allowance of 2e8 operations of their own, and no other question
+comes later for them. Of 60 random bipolar LC oscillators that are switched on like this, with steps
+of 20 to 100 periods, 5 swung without this rule and all 60 do with it, also beside a clock or a sine
+that goes on. Straight lines whose last points only repeat a value rest where that value begins
+(`Wave::stays`). The rule knows independent sources only and counts five corners in all: with a bias
+from a B source with `time` in it 11 of the 60 swing, and 12 when five other sources have come to
+rest before. It does not help one that is switched on in bursts: of the same 60, 5 swing in the
+first burst. Nor does a source count that is controlled from outside, because it may move at any
+time.
+
 What this does not do: disturb a circuit. One that starts at an unstable operating point stays
 there, which is the exact solution, and a note says so.
 
@@ -988,6 +1046,22 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
   With VBIC transistors as the diodes, with and without a thermal node, it is 4, and 5 with an
   eighth. In 700 random circuits of VBIC transistors, 451 of them with self-heating, the rms
   errors with a half and with an eighth are the same within 1 % in the mean.
+- After a step whose error was below 0.03, where 1.5 passes, and while no device is further than a
+  25th of its bend length from where its derivatives were taken, the next step is first drawn with the
+  derivatives and the factors at hand. The devices are evaluated at its end by values, and it has to
+  pass the same test of a point. It counts only if these derivatives have foretold the current of
+  every source over the step to `reltol` of what flows there now, if its own error is below 0.03
+  again, that of a current that breaks included, if the way to the drawn state stays within the 25th,
+  and if nothing grows. Else the derivatives are taken where the look ahead led, and the step is drawn as if this had
+  not been tried. So the kept derivatives never shorten a step, nor keep the next one from growing.
+  They may be off by 8 %, and a current that is drawn with a capacitance is off by as much. Its error
+  is judged by the largest there has been, so without the first of these conditions every second step
+  between the edges of a pump's clock had a current 4 % off. That an error found with them is not
+  wrong by a factor of 50 is measured and not proven. Between events this halves the evaluations with derivatives.
+  A circuit with a gate of levels 1 to 3 keeps none (`Equations::counts_along`): what such a gate stores
+  is counted along the way of a step, so its capacitances belong to that way and not to the place where
+  it ends. Of 100 random switched capacitors at 1e-3 the largest error was at least doubled in six, up to 16 %
+  of the range, with all derivatives kept, and in seven, up to 18 %, with only those of short ways.
 - The movement is an estimate of the error. Its size counts, for the voltages and, with a smaller
   weight, for the currents of sources. The scale of such a current is the largest it has had, but
   not in a jump or at the start, where it is as large as the moment is short; or, if that is more,
@@ -1004,6 +1078,11 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
 - Which of these terms was the largest is counted for every step, and so is what set the length of the
   step (`error_term` and `set_by` of `Stats`, which `--stats` writes; the manual says what they
   mean). Whoever adds a term or a limit gives it a name there, or the count puts it down to another.
+- So is what each solution and each matrix was for (`solves_for` and `factorizations_for`). Whoever
+  adds a solution names it with a `SolveFor`; the names add up to `solves`, and a test says so. These
+  are numbers that are added up and nothing else. No clock is read where the kind of the work changes:
+  in a step of a small circuit it changes about 110 times, and reading a counter of
+  the processor so often made a step look 2.4 times as expensive as it is.
 - A first step of two stages is drawn in the same way. Its currents are judged, too, which the
   voltages do not do: a clamp holds them.
 - A mode that grows is followed up to 0.6 of its time constants in a step at a `reltol` of 1e-3,
@@ -1015,6 +1094,14 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
   devices held. Its rates are those of the state it ends in.
 - A step with a past that cannot be drawn has a corner inside that nobody announced. Its
   voltages are right. What follows starts afresh, and says what flows at that corner.
+- A step that begins with the rates of the one before, because longer ones with a past have failed twice,
+  is drawn as well. If that fails, for whatever reason and in whatever circuit, its rates may alternate:
+  an error in those that it began with is in them with the other sign, however short it is. So the next
+  one takes two stages, which do not ask for them. Before that was so, each step of a switched capacitor
+  beside a behavioural source, whose equation rounding did not let come out, passed a gate current that
+  was 4 % off on to the next, all with a past were refused for it, and the steps shrank to the resolution
+  of time. The rule asks for no such source: it moves some steps of a flyback converter and of a half
+  bridge that have none, without harm.
 - A charge that contains the time itself, as that of a capacitor whose value is an expression
   of the time, moves without any voltage, and the straight lines know nothing of it. A circuit
   with such a capacitor is not drawn at all.
@@ -1037,7 +1124,7 @@ flows. The mean current of a source over a drawn step is known: the drawing says
 charges have moved, and that much has flowed. So every source has an account of what the lines
 have missed in the last 64 steps or so. When that comes to more than `reltol` of what the source has
 delivered in them, the step gets a row within that holds its own part. With both kinds a buck
-converter has 21 % more rows than points at `reltol` 1e-3 and 38 % at 1e-4.
+converter has 20 % more rows than points at `reltol` 1e-3 and 40 % at 1e-4.
 
 - In a smooth step the row stands in the middle and lies a third farther from the line than the
   curve does. In a first step after a corner it stands where the first of the two stages has

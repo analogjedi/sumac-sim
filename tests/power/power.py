@@ -286,7 +286,7 @@ def main():
     p.add_argument("-j", type=int, default=4)
     p.add_argument("--only", default="")
     p.add_argument("--limit", type=float, default=60.0, help="seconds for one run")
-    p.add_argument("--work", help="folder for the runs; a temporary one otherwise")
+    p.add_argument("--work", help="folder for the runs, made if it is not there; a temporary one otherwise")
     a = p.parse_args()
     program = os.path.abspath(a.program)
     table, wanted = references(), expected()
@@ -298,6 +298,8 @@ def main():
         if left:
             print("left out, no SkyWater kit:", ", ".join(left))
     worse, counts = 0, {}
+    if a.work:
+        os.makedirs(a.work, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=a.work) as work, concurrent.futures.ThreadPoolExecutor(a.j) as pool:
 
         def one(job):

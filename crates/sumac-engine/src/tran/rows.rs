@@ -38,7 +38,7 @@ use super::{greater, Course, Proposal, Stepper, GAMMA, ROUNDED_CHARGE};
 use crate::equations::Values;
 use crate::reduced::Reduced;
 use crate::solver::Solver;
-use crate::Core;
+use crate::{Core, FactorFor, SolveFor};
 use sumac_device::Unknown;
 
 // No result hangs on the exact value of what follows. The settings of tests/families come out the
@@ -137,6 +137,13 @@ impl Account {
         }
         tell
     }
+}
+
+/// The rows that are not complete before the next step.
+#[derive(Default)]
+pub(super) struct HeldRows {
+    waiting: Option<Row>,
+    jump: Option<Vec<Row>>,
 }
 
 #[derive(Default)]
@@ -366,6 +373,15 @@ impl Stepper {
     pub(super) fn drop_row(&mut self) {
         if let Some(rows) = &mut self.rows {
             (rows.waiting, rows.jump) = (None, None);
+        }
+    }
+    /// What [`Stepper::drop_row`] drops, to be given to [`Stepper::hold_rows`] if that was for nothing.
+    pub(super) fn held_rows(&self) -> HeldRows {
+        self.rows.as_ref().map_or_else(HeldRows::default, |rows| HeldRows { waiting: rows.waiting.clone(), jump: rows.jump.clone() })
+    }
+    pub(super) fn hold_rows(&mut self, held: HeldRows) {
+        if let Some(rows) = &mut self.rows {
+            (rows.waiting, rows.jump) = (held.waiting, held.jump);
         }
     }
     /// The same point again, at a later time of the same instant.
@@ -802,6 +818,7 @@ impl Beyond {
     /// a finite answer.
     fn look(&mut self, core: &mut Core, values: &mut Values, length: f64, rate: &[f64]) -> bool {
         core.stats.factorizations += 1;
+        core.stats.factorizations_for[FactorFor::After as usize] += 1;
         let Beyond { reduced, solver, rhs, waves, right, slope, moved, rate: after } = self;
         if !reduced.matrix(&core.eq, values, 1.0 / length, &mut solver.a, &mut core.pool) || solver.factor(&reduced.pattern).is_err() {
             return false;
@@ -809,6 +826,7 @@ impl Beyond {
         for (right, (rate, wave)) in right.iter_mut().zip(rate.iter().zip(waves.iter())) {
             *right = rate / length - wave;
         }
+        core.stats.solves_for[SolveFor::After as usize] += 1;
         if !solve_with(core, reduced, solver, rhs, right, slope) {
             return false;
         }
@@ -816,6 +834,7 @@ impl Beyond {
         for (right, rate) in right.iter_mut().zip(rate) {
             *right = rate - *right;
         }
+        core.stats.solves_for[SolveFor::After as usize] += 1;
         if !solve_with(core, reduced, solver, rhs, right, moved) || !is_known(core, reduced, solver, right, moved) {
             return false;
         }

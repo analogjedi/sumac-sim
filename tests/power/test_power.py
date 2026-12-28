@@ -2,11 +2,15 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """The references obey laws that no simulator has a part in, and the judge sees what is wrong."""
+import contextlib
+import io
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import power  # noqa: E402
@@ -84,6 +88,24 @@ class Seconds(unittest.TestCase):
 
     def test_those_of_ngspice_from_what_it_prints(self):
         self.assertEqual(self.seconds("ngspice", "echo 'Total analysis time (seconds) = 0.0625'"), (0.0625, 2))
+
+
+class Commands(unittest.TestCase):
+    """What a newcomer types."""
+
+    def test_the_folder_for_the_runs_is_made(self):
+        with tempfile.TemporaryDirectory() as folder:
+            work = os.path.join(folder, "new", "one")
+            words = ["power.py", "--only", "no circuit has this name", "--work", work, "sumac"]
+            with unittest.mock.patch.object(sys, "argv", words), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(power.main(), 0)
+            self.assertTrue(os.path.isdir(work))
+
+    def test_the_comparison_of_vbic_says_what_it_wants(self):
+        script = os.path.join(power.HERE, "..", "vbic", "vbic.py")
+        for words, what in (([], "name the program of ngspice 47"), (["--ngspice", "/no/such"], "there is no program /no/such")):
+            ran = subprocess.run([sys.executable, "-B", script, *words, "sumac"], capture_output=True, text=True)
+            self.assertEqual((ran.returncode, ran.stdout), (77, f"skipped: it needs ngspice; {what}: --ngspice PROGRAM\n"))
 
 
 if __name__ == "__main__":

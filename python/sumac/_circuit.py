@@ -5,10 +5,11 @@
 
 import ctypes
 import math
+import operator
 import os
 
 from ._control import Progress, run_interruptible
-from ._errors import BY_STATUS, SumacError, InternalError, StateError
+from ._errors import ArgumentError, BY_STATUS, SumacError, InternalError, StateError
 from ._handle import Handle, doubles, encode
 from ._lib import PROGRESS, lib
 from ._outcome import Outcome
@@ -29,6 +30,16 @@ def _count(value, what):
     return value
 
 
+def _numbers(name, params):
+    """Parameters as C takes them. A value that is no number is refused here."""
+    for key, value in params.items():
+        try:
+            ctypes.c_double(value)
+        except TypeError:
+            raise TypeError(f"'{name}': {key} is a number, not {value!r}") from None
+    return [(encode(key), value) for key, value in params.items()]
+
+
 class Circuit:
     """A circuit and the settings chosen for it.
 
@@ -46,6 +57,10 @@ class Circuit:
         self._handle = Handle(pointer, "circuit")
         #: Warnings of the last run.
         self.warnings = []
+        #: How many models it has. Their numbers begin at 0.
+        self._models = 0
+        #: The names of the elements that were added here.
+        self._names = set()
         if title is not None:
             self._call(lib.sumac_circuit_set_title, encode(title))
 
@@ -92,6 +107,8 @@ class Circuit:
     # ---- elements
 
     def node(self, name):
+        if name is None:
+            raise ValueError("None is no name of a node")
         n = ctypes.c_uint32()
         self._call(lib.sumac_circuit_node, encode(name), n)
         return n.value
@@ -105,21 +122,36 @@ class Circuit:
         m = ctypes.c_uint32()
         if kind not in _MODELS:
             raise ValueError(f"unknown model kind '{kind}'; known: {', '.join(_MODELS)}")
+        params = _numbers(name, params)
         self._call(lib.sumac_circuit_add_model, encode(name), _MODELS[kind], m)
-        for key, value in params.items():
-            self._call(lib.sumac_circuit_model_param, m.value, encode(key), value)
+        for key, value in params:
+            self._call(lib.sumac_circuit_model_param, m.value, key, value)
+        self._models = m.value + 1
         return m.value
 
     def _add(self, name, kind, nodes, params, model=None, controls=()):
-        ids = (ctypes.c_uint32 * len(nodes))(*[self.node(str(n)) for n in nodes])
-        controls = [self.device(c) for c in controls]
+        """The library cannot take an element out again. So all that it could refuse of this one
+        after the first call is looked at before."""
+        if None in nodes:
+            raise ValueError(f"'{name}': None is no name of a node (node {nodes.index(None) + 1} of {len(nodes)})")
+        params = _numbers(name, params)
+        numbers = [self.device(c) for c in controls]
+        if kind == _K and numbers[0] == numbers[1]:
+            raise ArgumentError(f"'{name}' couples '{controls[0]}' with itself".lower())
+        if model is not None and not 0 <= operator.index(model) < self._models:
+            raise ArgumentError(f"there is no model number {model}")
+        if str(name).lower() in self._names:
+            # The library says so below, and makes no nodes for it.
+            nodes = ["0"] * len(nodes)
+        ids = (ctypes.c_uint32 * len(nodes))(*[self.node(n) for n in nodes])
         d = ctypes.c_uint32()
         self._call(lib.sumac_circuit_add_device, encode(name), kind, ids, len(nodes), d)
-        for key, value in params.items():
-            self._call(lib.sumac_circuit_device_param, d.value, encode(key), value)
+        self._names.add(str(name).lower())
+        for key, value in params:
+            self._call(lib.sumac_circuit_device_param, d.value, key, value)
         if model is not None:
             self._call(lib.sumac_circuit_device_model, d.value, model)
-        for c in controls:
+        for c in numbers:
             self._call(lib.sumac_circuit_device_control, d.value, c)
         return d.value
 
@@ -151,7 +183,8 @@ class Circuit:
         return self._add(name, _D, [anode, cathode], params, model=model)
 
     def BJT(self, name, c, b, e, model, substrate=None, thermal=None, **params):
-        """``thermal`` is the node whose value is the rise of the temperature, for a VBIC model."""
+        """A ``substrate`` that is left out, or None, is ground. ``thermal`` is the node whose value
+        is the rise of the temperature, for a VBIC model."""
         nodes = [c, b, e] if substrate is None else [c, b, e, substrate]
         if thermal is not None:
             nodes = [c, b, e, "0" if substrate is None else substrate, thermal]
@@ -165,7 +198,7 @@ class Circuit:
 
     def V(self, name, p, n, dc=None, **source):
         """A voltage source; see ``I`` for the keywords."""
-        return self._source(self._add(name, _V, [p, n], {}), dc, **source)
+        return self._source(name, _V, [p, n], dc, **source)
 
     def I(self, name, p, n, dc=None, ac=None, pulse=None, sin=None, exp=None, pwl=None):
         """A current source. ``ac`` is a magnitude or (magnitude, degrees);
@@ -173,35 +206,39 @@ class Circuit:
         ``sin`` is (offset, amplitude, frequency[, delay, damping, degrees]);
         ``exp`` is (v1, v2, rise_delay, rise_tau, fall_delay, fall_tau);
         ``pwl`` is a list of (time, value)."""
-        return self._source(self._add(name, _I, [p, n], {}), dc, ac, pulse, sin, exp, pwl)
+        return self._source(name, _I, [p, n], dc, ac, pulse, sin, exp, pwl)
 
-    def _source(self, d, dc=None, ac=None, pulse=None, sin=None, exp=None, pwl=None):
+    def _source(self, name, kind, nodes, dc=None, ac=None, pulse=None, sin=None, exp=None, pwl=None):
         if sum(w is not None for w in (pulse, sin, exp, pwl)) > 1:
             raise ValueError("a source has one waveform")
+        calls = []
         if pulse is not None:
-            values = tuple(pulse) + (0.0,) * (8 - len(pulse))
-            self._call(lib.sumac_circuit_source_pulse, d, *values)
+            calls.append((lib.sumac_circuit_source_pulse, *pulse, *(0.0,) * (8 - len(pulse))))
         if sin is not None:
-            values = tuple(sin) + (0.0,) * (6 - len(sin))
-            self._call(lib.sumac_circuit_source_sin, d, *values)
+            calls.append((lib.sumac_circuit_source_sin, *sin, *(0.0,) * (6 - len(sin))))
         if exp is not None:
-            self._call(lib.sumac_circuit_source_exp, d, *exp)
+            calls.append((lib.sumac_circuit_source_exp, *exp))
         if pwl is not None:
             times, n = doubles(t for t, _ in pwl)
             values, _ = doubles(v for _, v in pwl)
-            self._call(lib.sumac_circuit_source_pwl, d, times, values, n, 0.0)
+            calls.append((lib.sumac_circuit_source_pwl, times, values, n, 0.0))
         if dc is not None:
-            self._call(lib.sumac_circuit_source_dc, d, dc)
+            calls.append((lib.sumac_circuit_source_dc, dc))
         if ac is not None:
             magnitude, phase = ac if isinstance(ac, (tuple, list)) else (ac, 0.0)
-            self._call(lib.sumac_circuit_source_ac, d, magnitude, phase)
+            calls.append((lib.sumac_circuit_source_ac, magnitude, phase))
+        # First in a circuit that is thrown away: what the library refuses is then not in this one.
+        for circuit in (Circuit(), self):
+            d = circuit._add(name, kind, nodes, {})
+            for function, *values in calls:
+                circuit._call(function, d, *values)
         return d
 
     def ic(self, node, volts):
-        self._call(lib.sumac_circuit_set_ic, self.node(str(node)), volts)
+        self._call(lib.sumac_circuit_set_ic, self.node(node), volts)
 
     def nodeset(self, node, volts):
-        self._call(lib.sumac_circuit_set_nodeset, self.node(str(node)), volts)
+        self._call(lib.sumac_circuit_set_nodeset, self.node(node), volts)
 
     # ---- analyses
 
@@ -229,7 +266,7 @@ class Circuit:
         ``source``. Gives a "noise" plot and a "noise_total" plot."""
         if scale not in _SCALES:
             raise ValueError("scale is 'lin', 'dec' or 'oct'")
-        nodes = self.node(str(output)), self.node(str(reference))
+        nodes = self.node(output), self.node(reference)
         points = _count(points, "points")
         self._call(lib.sumac_circuit_add_noise, *nodes, encode(source), _SCALES[scale], points, start, stop)
 

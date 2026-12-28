@@ -179,6 +179,9 @@ fn settings_override_the_circuit() {
         let e = d.set_option(name, value).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Argument, "{name}={value}");
     }
+    let said = d.set_option("method", 7.0).unwrap_err().to_string();
+    assert_eq!(said, "option 'method' is 0 (trapezoidal), 1 (Gear) or 2 (TR-BDF2)");
+    d.set_option("method", 2.0).unwrap();
     d.set_param("w", 1.0).unwrap();
     assert!(d.run().unwrap_err().to_string().contains("'w'"));
 }

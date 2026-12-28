@@ -18,7 +18,7 @@ use crate::models;
 use crate::scope::{Context, Scope};
 use crate::step::Swept;
 use crate::suggest::did_you_mean;
-use sumac_circuit::ModelKind;
+use sumac_circuit::{Circuit, ModelKind};
 use std::cell::{Cell, RefCell};
 use std::fmt;
 use std::str::FromStr;
@@ -112,6 +112,20 @@ impl FromStr for Target {
         }
         Ok(Target::Device { name: name.into(), param: param.map(str::to_string) })
     }
+}
+
+/// The better answer where `text` was refused because a device like this has no value of its own: that
+/// `circuit` has none of this name.
+pub fn no_such_device(circuit: &Circuit, text: &str) -> Option<String> {
+    let text = text.trim().to_ascii_lowercase();
+    let name = plain_name(&text);
+    let refused = !text.contains(['[', '(', '@', ' ']) && first_letter(name) != 'x' && !elements::has_value(first_letter(name));
+    // One element may have become several devices, each with a mark after its name.
+    let is = |full: &str| full.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('#'));
+    if !refused || circuit.devices.iter().any(|d| is(&d.name)) {
+        return None;
+    }
+    analysis::unknown::<()>(circuit, "", name, false).err().map(|fault| fault.message)
 }
 
 /// `x1.r1` for what ngspice calls `r.x1.r1`.

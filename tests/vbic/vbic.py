@@ -295,7 +295,8 @@ def main():
     parser.add_argument("program", type=Path)
     args = parser.parse_args()
     if not args.ngspice or not Path(args.ngspice).exists():
-        print("skipped: it needs ngspice")
+        there = f"there is no program {args.ngspice}" if args.ngspice else "name the program of ngspice 47"
+        print(f"skipped: it needs ngspice; {there}: --ngspice PROGRAM")
         return 77
     args.work.mkdir(parents=True, exist_ok=True)
     chosen = [c for c in cases() if args.only in c.name]

@@ -45,10 +45,10 @@
 
 use super::newton::{Of, Signed};
 use super::point::{settled, Basis, BEND, REACH, SAME};
-use super::{greater, loose, Attempt, Formula, Setting, Stepper, MISSED, REJECT};
+use super::{greater, loose, Attempt, Formula, Setting, Stepper, MISSED, QUIET, REJECT};
 use crate::equations::{Equations, Hold, Mode, Values, Way};
 use crate::solver::{finite, Reference};
-use crate::{Core, Error, ErrorTerm};
+use crate::{Core, Error, ErrorTerm, FactorFor, SolveFor};
 use sumac_device::Limiting;
 
 /// Part of the distance between prediction and solution that counts as error. The error of
@@ -244,6 +244,10 @@ impl Breaks {
     fn alike(&self) -> bool {
         (self.now / self.last - 1.0).abs() < ALIKE
     }
+    /// The present attempts were for nothing.
+    pub(super) fn forget(&mut self) {
+        self.now = 0.0;
+    }
     /// A step of length `h` has been accepted.
     pub(super) fn commit(&mut self, h: f64) {
         if self.now <= REJECT || !self.alike() {
@@ -324,12 +328,12 @@ impl Stepper {
 
     /// The rule and its drawing in one iteration of Newton's method.
     fn together(&mut self, core: &mut Core, t1: f64, s: Setting, guess: Guess, d: &mut Drawing) -> Result<Drawn, Error> {
-        let n = core.eq.len();
         let (h, h_before) = (t1 - self.from(), self.from() - self.history.time(1));
         let alpha = 2.0 / h;
         let linear = core.eq.sys.batches.is_empty();
-        for u in 0..n {
-            d.rule[u] = -alpha * self.q0[u] - self.rate0[u];
+        // Slices of one length spare a check at every access, here and below.
+        for (rule, (q0, rate0)) in d.rule.iter_mut().zip(self.q0.iter().zip(&self.rate0)) {
+            *rule = -alpha * q0 - rate0;
         }
         self.known.copy_from_slice(&d.rule);
         core.drive.at(t1, &mut self.drive);
@@ -346,6 +350,12 @@ impl Stepper {
                 self.x1.copy_from_slice(&self.predicted);
             } else if !self.look_from_committed(core, t1, alpha) {
                 return Ok(Drawn::No);
+            }
+            if self.may_keep_slopes(&core.eq) {
+                if let Some(done) = self.with_kept_slopes(core, t1, h, h_before, s, d)? {
+                    return Ok(done);
+                }
+                self.known.copy_from_slice(&d.rule);
             }
         }
         let mut full = !linear;
@@ -399,7 +409,10 @@ impl Stepper {
                 self.close_in(core, t1, alpha, update, if far { BEND } else { REACH })?
             };
             match found {
-                Found::Yes => return self.arrived(core, t1, alpha, s, guess, error, d),
+                Found::Yes => {
+                    let broken = self.broken(core, h, d);
+                    return self.arrived(core, t1, alpha, s, guess, (error, broken), d);
+                }
                 Found::Elsewhere => {}
                 Found::No => return Ok(Drawn::No),
             }
@@ -408,6 +421,84 @@ impl Stepper {
             full = true;
         }
         Ok(Drawn::No)
+    }
+
+    /// Whether the step may first be drawn at `x1` with the derivatives and the factors at hand. Next
+    /// to where they were taken they are as good as new ([`SAME`]). But what is wrong with them does not
+    /// get smaller with the step, as every other error does. So they are used only where no error has
+    /// a say in the length of the step: not behind a step with an error of [`QUIET`] or more, nor once
+    /// a longer step has failed. Tried behind any step they are refused more often, which costs up to 5 %
+    /// more work. A step that is solved to rounding needs new ones anyway, and those of a device that
+    /// contains the time get old without any voltage. Those of a gate that counts its charge along the way
+    /// belong to that way: they are a mean of the capacitances from its beginning to its end, and the next
+    /// way begins at the end. Next to a corner of a clock that spoils the current of its source, by up to
+    /// 18 % of its range in one row, even where only those of a short way are kept.
+    fn may_keep_slopes(&self, eq: &Equations) -> bool {
+        self.quiet
+            && !self.retry
+            && !self.aimed
+            && !self.acts_by_itself
+            && !eq.sys.batches.is_empty()
+            && !eq.counts_along()
+            && self.close_to_slopes(eq)
+    }
+
+    /// Whether the kept derivatives have foretold the current of every source over this step to `reltol`
+    /// of what flows in it now: `dx` is the first correction after the look ahead. The drawing takes a
+    /// current from the capacitances at hand, and what is wrong with them goes into it in full. Its error
+    /// is judged by the largest current there has been, so none shows between the edges of a clock, where
+    /// microamperes flow after amperes. There every other step had a current that was 4 % off. What the
+    /// capacitances miss at the end of a step is at most twice what they miss on average along the way,
+    /// if they change in one direction, and the rates of the rule show just that twice.
+    fn currents_foretold(&self, eq: &Equations, reltol: f64) -> bool {
+        self.sources.iter().all(|(u, _)| {
+            let u = *u as usize;
+            let missed = self.ahead.curve_next[u] + self.dx[u];
+            missed.abs() <= reltol * (self.x1[u] + self.dx[u]).abs() + eq.least[u]
+        })
+    }
+
+    /// The end of a step of length `h`, drawn with kept derivatives, with the devices evaluated at
+    /// `x1` by values. It has to pass the test of a point like any other. The derivatives may make
+    /// neither this step nor the next one shorter: if they miss a current, or give an error of [`QUIET`]
+    /// or more, or something that grows, or if the point is not the end, there is no result, and with `x1` where it
+    /// was the step is to be drawn as if this had not been tried.
+    fn with_kept_slopes(&mut self, core: &mut Core, t1: f64, h: f64, h_before: f64, s: Setting, d: &mut Drawing) -> Result<Option<Drawn>, Error> {
+        let alpha = 2.0 / h;
+        core.cancel.check()?;
+        if !finite(&self.x1) || self.evaluate(core, t1, alpha, false, Limiting::On) {
+            // New derivatives would not help: the values are none, or those of another state.
+            return Ok(Some(Drawn::No));
+        }
+        if !self.back(core, Of::Residual) || self.largest_update(&core.eq, &core.opt) > NEAR {
+            return Ok(None);
+        }
+        if !self.currents_foretold(&core.eq, core.opt.reltol) {
+            return Ok(None);
+        }
+        let Some((error, _)) = self.draw(core, t1, h, h_before, alpha, d)?.filter(|(error, _)| *error < QUIET) else { return Ok(None) };
+        let update = self.largest_update(&core.eq, &core.opt);
+        // A factor of `e^(2 SAME)` is what they may be off by.
+        let by = Basis { fresh: false, near: false, ahead: false, missed: 2.0 * SAME, last: f64::INFINITY, stalled: false };
+        if !self.accepts(core, alpha, update, by) {
+            // The way to the drawn state may be short of them as well.
+            d.end.copy_from_slice(&self.x1);
+            if !matches!(self.close_in(core, t1, alpha, update, SAME)?, Found::Yes) {
+                self.x1.copy_from_slice(&d.end);
+                return Ok(None);
+            }
+        }
+        let broken = self.broken(core, h, d);
+        if broken >= QUIET {
+            return Ok(None);
+        }
+        Ok(match self.arrived(core, t1, alpha, s, Guess::Ahead, (error, broken), d)? {
+            Drawn::Yes(Attempt::Unstable) => None,
+            done => {
+                core.stats.kept_slopes += 1;
+                Some(done)
+            }
+        })
     }
 
     /// On the straight lines of the devices around `x1`, where they were evaluated, find the
@@ -423,8 +514,8 @@ impl Stepper {
         d.step.copy_from_slice(&self.dx);
         d.left.copy_from_slice(&self.residual);
         core.eq.charges_after(&mut self.values, &d.step, &mut self.q1, &mut core.pool);
-        for u in 0..n {
-            self.rate1[u] = alpha * self.q1[u] + d.rule[u];
+        for (rate, (q1, rule)) in self.rate1.iter_mut().zip(self.q1.iter().zip(&d.rule)) {
+            *rate = alpha * q1 + rule;
         }
         if !self.pull(core, t1, h, d) {
             return Ok(None);
@@ -439,16 +530,18 @@ impl Stepper {
         }
         // What the rule leaves out shows in the rates of the last three points.
         let scale = 2.0 / (h + h_before);
+        let (rate1, rate0, before, right) = (&self.rate1[..n], &self.rate0[..n], &self.rate_before[..n], &mut d.right[..n]);
         for u in 1..n {
-            d.right[u] = scale * ((self.rate1[u] - self.rate0[u]) / h - (self.rate0[u] - self.rate_before[u]) / h_before);
+            right[u] = scale * ((rate1[u] - rate0[u]) / h - (rate0[u] - before[u]) / h_before);
         }
-        if !self.solve(core, &d.right, &mut d.third) {
+        if !self.solve(core, &d.right, &mut d.third, SolveFor::Third) {
             return Ok(None);
         }
         let part = self.kept(h_before / h);
+        let (moved, third, apart, over) = (&d.moved[..n], &d.third[..n], &mut d.apart[..n], &mut d.over[..n]);
         for u in 0..n {
-            d.apart[u] = d.moved[u] + 0.25 * h * h * d.third[u];
-            d.over[u] = d.moved[u] / 3.0 + part * d.apart[u];
+            apart[u] = moved[u] + 0.25 * h * h * third[u];
+            over[u] = moved[u] / 3.0 + part * apart[u];
         }
         if !self.pass_on(core, alpha, d) {
             return Ok(None);
@@ -461,10 +554,17 @@ impl Stepper {
         d.count(ErrorTerm::CurrentsOver, amps);
         let volts = greater(undrawn, volts);
         let error = greater(error, greater(volts, amps));
+        let (step, moved, over, dx) = (&d.step[..n], &d.moved[..n], &d.over[..n], &mut self.dx[..n]);
         for u in 1..n {
-            self.dx[u] = d.step[u] + d.moved[u] - d.over[u];
-            self.known[u] = d.rate[u] + d.over_charge[u] - alpha * self.q1[u];
-            self.residual[u] = d.left[u] - d.rule[u] + self.known[u];
+            dx[u] = step[u] + moved[u] - over[u];
+        }
+        let (rate, over, q1, known) = (&d.rate[..n], &d.over_charge[..n], &self.q1[..n], &mut self.known[..n]);
+        for u in 1..n {
+            known[u] = rate[u] + over[u] - alpha * q1[u];
+        }
+        let (left, rule, residual) = (&d.left[..n], &d.rule[..n], &mut self.residual[..n]);
+        for u in 1..n {
+            residual[u] = left[u] - rule[u] + known[u];
         }
         // The charges at hand belong to the solution of the rule.
         self.moved = false;
@@ -527,7 +627,7 @@ impl Stepper {
     fn pass_on(&mut self, core: &mut Core, alpha: f64, d: &mut Drawing) -> bool {
         self.store(core, &d.over, &mut d.over_charge);
         d.over_charge.iter_mut().for_each(|c| *c *= alpha);
-        self.solve(core, &d.over_charge, &mut d.over)
+        self.solve(core, &d.over_charge, &mut d.over, SolveFor::Back)
     }
 
     /// The error of a step of length `h`, just drawn, if a source's current breaks within it.
@@ -544,23 +644,26 @@ impl Stepper {
     /// the state moves that has them. Returns false if there is no finite result.
     fn pull(&mut self, core: &mut Core, t1: f64, h: f64, d: &mut Drawing) -> bool {
         self.slopes_in_time(core, t1, 0.5 * h, &mut d.waves);
-        for u in 1..self.x1.len() {
-            d.right[u] = 2.0 * (self.q1[u] - self.q0[u]) / (h * h) - d.waves[u];
+        let n = self.x1.len();
+        let (q1, q0, waves, right) = (&self.q1[..n], &self.q0[..n], &d.waves[..n], &mut d.right[..n]);
+        for u in 1..n {
+            right[u] = 2.0 * (q1[u] - q0[u]) / (h * h) - waves[u];
         }
-        if !self.solve(core, &d.right, &mut d.slope) {
+        if !self.solve(core, &d.right, &mut d.slope, SolveFor::Slope) {
             return false;
         }
         self.store(core, &d.slope, &mut d.rate);
-        for u in 1..self.x1.len() {
-            d.right[u] = self.rate1[u] - d.rate[u];
+        let (rate1, rate, right) = (&self.rate1[..n], &d.rate[..n], &mut d.right[..n]);
+        for u in 1..n {
+            right[u] = rate1[u] - rate[u];
         }
-        self.solve(core, &d.right, &mut d.moved)
+        self.solve(core, &d.right, &mut d.moved, SolveFor::Moved)
     }
 
-    /// `x1` is the end of the step. What is left to be asked is whether anything breaks in it.
+    /// `x1` is the end of the step, with this error and that of a current that breaks in it. What is
+    /// left to be asked is whether anything grows.
     #[allow(clippy::too_many_arguments)]
-    fn arrived(&mut self, core: &mut Core, t1: f64, alpha: f64, s: Setting, guess: Guess, error: f64, d: &mut Drawing) -> Result<Drawn, Error> {
-        let broken = self.broken(core, t1 - self.from(), d);
+    fn arrived(&mut self, core: &mut Core, t1: f64, alpha: f64, s: Setting, guess: Guess, (error, broken): (f64, f64), d: &mut Drawing) -> Result<Drawn, Error> {
         if broken > REJECT {
             return Ok(Drawn::Yes(Attempt::Broken { error: broken }));
         }
@@ -585,6 +688,7 @@ impl Stepper {
         if self.slopes_id == 0 || h <= self.growth.clear && self.as_when_asked(&core.eq) {
             return Ok(h);
         }
+        core.stats.growth_asked += 1;
         let mut g = std::mem::take(&mut self.growth_next);
         g.id = self.slopes_id;
         g.at.clone_from(&self.slopes_at);
@@ -639,7 +743,7 @@ impl Stepper {
         let Some(signs) = self.signs.take() else { return Ok(true) };
         let alpha = followed(core.opt.reltol) * 2.0 / h;
         let known = harmless.as_ref().filter(|known| known.short == signs.short).unwrap_or(&signs);
-        let checked = match self.factor(core, alpha)? {
+        let checked = match self.factor_for(core, alpha, FactorFor::Growth)? {
             true => self.check_signs(core, alpha, Some(known))?,
             // Something grows at just this rate.
             false => Signed::Wrong,
@@ -715,7 +819,8 @@ impl Stepper {
 
     /// One stage of the rule from the rates at the committed point, for where no point before it
     /// tells anything: after a jump, or where two longer steps have failed. The change of the
-    /// rates counts as error in full, so that what settles after a jump is followed.
+    /// rates counts as error in full, so that what settles after a jump is followed. If the end cannot
+    /// be drawn, the next step does not begin with its rates: see [`Proposal::may_ring`].
     pub(super) fn from_rates(&mut self, core: &mut Core, t1: f64, h: f64, s: Setting) -> Result<Attempt, Error> {
         self.is_drawn = false;
         let alpha = 2.0 / h;
@@ -809,7 +914,7 @@ impl Stepper {
                 // as much at most.
                 self.store(core, &d.before.estimate, &mut d.right);
                 d.right.iter_mut().for_each(|c| *c *= alpha);
-                if !self.solve(core, &d.right, &mut d.over) {
+                if !self.solve(core, &d.right, &mut d.over, SolveFor::Estimate) {
                     break;
                 }
                 // Where no step is shorter it stands if the voltages are right. In its place a jump would
@@ -930,4 +1035,281 @@ pub(super) fn look_aside(core: &mut Core, x: &[f64], drive: &[f64], t: f64, besi
 /// loses in the fourth order of the step.
 fn kept(r: f64) -> f64 {
     (1.0 + r) / (3.0 + 6.0 * r + 2.0 * r * r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SAME;
+    use crate::{Simulator, TranSpec};
+    use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, Source, Wave, GROUND};
+
+    fn pulse(high: f64, delay: f64, rise: f64, fall: f64, width: f64, period: f64) -> Source {
+        Source::wave(Wave::Pulse { v1: 0.0, v2: high, delay, rise, fall, width, period, cycles: 0.0 })
+    }
+    fn model(c: &mut Circuit, kind: ModelKind, card: &[(&str, f64)]) -> sumac_circuit::ModelId {
+        let mut params = Params::default();
+        card.iter().for_each(|(name, value)| params.set(name, *value));
+        c.add_model(ModelCard { name: format!("{kind:?}"), kind, params })
+    }
+    fn begun(c: Circuit, step: f64, stop: f64) -> Simulator {
+        let mut sim = Simulator::new(c, &sumac_models::builders()).unwrap();
+        sim.start_transient(&TranSpec { step, stop, max_step: None, uic: false }).unwrap();
+        sim
+    }
+
+    /// A pulse on three resistors in a row with a capacitor behind each, and diodes from a supply of 3.3 V
+    /// (`s`) or from one of the nodes to another.
+    fn line(input: Source, r: [f64; 3], farad: [f64; 3], diodes: &[(&str, &str)], step: f64) -> Simulator {
+        let mut c = Circuit::new("");
+        let diode = model(&mut c, ModelKind::D, &[("is", 1e-14), ("n", 1.1), ("rs", 1.0), ("cjo", 2e-12)]);
+        let (a, s) = (c.node("a"), c.node("s"));
+        c.add(Device::new("v1", Kind::VSource, &[a, GROUND]).with_source(input)).unwrap();
+        c.add(Device::new("vdd", Kind::VSource, &[s, GROUND]).with_source(Source::dc(3.3))).unwrap();
+        for (k, names) in ["a", "b", "c", "d"].windows(2).enumerate() {
+            let (from, to) = (c.node(names[0]), c.node(names[1]));
+            c.add(Device::new(format!("r{k}"), Kind::Resistor, &[from, to]).with("r", r[k])).unwrap();
+            c.add(Device::new(format!("c{k}"), Kind::Capacitor, &[to, GROUND]).with("c", farad[k])).unwrap();
+        }
+        for (k, (from, to)) in diodes.iter().enumerate() {
+            let (from, to) = (c.node(from), c.node(to));
+            c.add(Device::new(format!("d{k}"), Kind::Diode, &[from, to]).with_model(diode)).unwrap();
+        }
+        begun(c, step, 30e-6)
+    }
+
+    /// Without a quiet step before it every drawn step takes derivatives. Each step of three circuits that
+    /// has one before it is proposed twice, with new derivatives and with those of the step before. Either
+    /// the latter do, and both ends agree, or they do not, and the step is to the last bit the one that
+    /// new derivatives give.
+    #[test]
+    fn derivatives_are_not_kept_after_a_step_that_was_not_quiet() {
+        // One of these is refused for its error and three for a current that breaks in the step, ...
+        let breaks = line(
+            pulse(5.0, 4.39e-8, 7.14e-8, 6.15e-9, 2.69e-6, 7.47e-6),
+            [4.25e3, 4.48e3, 9.59e3],
+            [9.6e-10, 1.75e-11, 2.4e-11],
+            &[("s", "d")],
+            6.49e-8,
+        );
+        // ... four of these for an error that would pass, but not without a say, ...
+        let errs = line(
+            pulse(5.0, 1.1e-8, 6.18e-8, 1.74e-9, 1.38e-6, 8.69e-6),
+            [387.0, 568.0, 610.0],
+            [2.1e-12, 1.72e-11, 8.02e-10],
+            &[("d", "0")],
+            1.59e-8,
+        );
+        // ... and one of these because the way to the drawn state leads too far.
+        let far = line(
+            pulse(3.3, 3.26e-8, 3.62e-8, 1.44e-8, 4.44e-6, 6.36e-6),
+            [272.0, 53.9, 1.42e3],
+            [7.95e-12, 2.47e-10, 6.08e-11],
+            &[("0", "c"), ("d", "b")],
+            8.69e-8,
+        );
+        for (mut sim, at_least) in [(breaks, 4), (errs, 4), (far, 1)] {
+            let (mut kept, mut refused, mut loud) = (0, 0, 0);
+            while sim.stepper().time < 30e-6 {
+                let quiet = std::mem::replace(&mut sim.stepper.as_mut().unwrap().quiet, false);
+                let propose = |sim: &mut Simulator| {
+                    let before = sim.stats();
+                    sim.propose(30e-6).unwrap();
+                    let s = sim.stepper();
+                    let bits = |x: &[f64]| x.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+                    let p = s.proposal.as_ref().unwrap();
+                    let end = (p.time.to_bits(), p.next_h.to_bits(), bits(&s.x1), bits(&s.q1), bits(&s.rate1), s.values.limit.clone());
+                    let after = sim.stats();
+                    let taken = after.evaluations - before.evaluations;
+                    assert_eq!(after.kept_slopes - before.kept_slopes, u64::from(taken == 0), "t = {}", s.time);
+                    (end, s.x1.clone(), after.evaluations - before.evaluations, after.checks - before.checks)
+                };
+                let (anew, x, taken, looks) = propose(&mut sim);
+                assert!(taken > 0, "t = {}: no derivatives were taken", sim.stepper().time);
+                if quiet {
+                    sim.stepper.as_mut().unwrap().quiet = true;
+                    let (end, there, taken, looks_now) = propose(&mut sim);
+                    if taken > 0 {
+                        // A look with the old ones is one by values.
+                        refused += usize::from(looks_now > looks);
+                        assert!(end == anew, "t = {}: what was refused has left a trace", sim.stepper().time);
+                    } else {
+                        kept += 1;
+                        assert_eq!((end.0, end.1), (anew.0, anew.1), "the kept derivatives had a say in the length");
+                        let s = sim.stepper();
+                        assert!(s.proposal.as_ref().unwrap().quiet && s.close_to_slopes(&sim.core.eq), "t = {}", s.time);
+                        let off = s.worst(&sim.core.eq, &sim.core.opt, |u| there[u] - x[u]);
+                        assert!(off < 0.1, "t = {}: {off}", s.time);
+                    }
+                } else {
+                    loud += 1;
+                }
+                let p = sim.stepper().proposal.as_ref().unwrap();
+                assert!(!p.quiet || p.next_by != crate::SetBy::Error && p.points > 1, "an error had a say in what follows");
+                sim.commit(false);
+            }
+            assert!(kept > 50 && refused >= at_least && loud > 20, "{kept} kept, {refused} refused, {loud} not quiet");
+        }
+    }
+
+    /// Each of the conditions, at a point of a circuit at which all are met.
+    #[test]
+    fn derivatives_are_kept_next_to_where_they_were_taken_only() {
+        let mut sim = line(pulse(5.0, 1e-8, 1e-8, 1e-8, 2e-6, 1e-3), [1e3; 3], [1e-11; 3], &[("d", "s")], 5e-8);
+        while !sim.stepper().quiet {
+            sim.propose(30e-6).unwrap();
+            sim.commit(false);
+        }
+        let Simulator { core, stepper, .. } = &mut sim;
+        let (eq, s) = (&core.eq, stepper.as_mut().unwrap());
+        s.x1.copy_from_slice(&s.slopes_at);
+        assert!(s.may_keep_slopes(eq));
+        for (quiet, retry, aimed, acts) in [
+            (false, false, false, false),
+            (true, true, false, false),
+            (true, false, true, false),
+            (true, false, false, true),
+        ] {
+            (s.quiet, s.retry, s.aimed, s.acts_by_itself) = (quiet, retry, aimed, acts);
+            assert!(!s.may_keep_slopes(eq), "{quiet} {retry} {aimed} {acts}");
+        }
+        (s.quiet, s.retry, s.aimed, s.acts_by_itself) = (true, false, false, false);
+        let u = (1..eq.len()).find(|&u| eq.bend[u].is_finite()).unwrap();
+        s.x1[u] = s.slopes_at[u] + 0.9 * SAME * eq.bend[u];
+        assert!(s.may_keep_slopes(eq));
+        s.x1[u] = s.slopes_at[u] + 1.1 * SAME * eq.bend[u];
+        assert!(!s.may_keep_slopes(eq));
+    }
+
+    /// Two transistors of this level that pass charge from a sine to a capacitor and on to another, with
+    /// clocks on their gates.
+    fn switched_capacitor(level: f64, oxide: bool) -> Simulator {
+        let mut c = Circuit::new("");
+        let card = [
+            ("level", level), ("vto", 0.7), ("kp", 2e-5), ("gamma", 0.3), ("phi", 0.65), ("tox", 1e-8), ("cgso", 6e-11), ("cgdo", 7e-11),
+            ("cgbo", 1e-10), ("cj", 1e-4), ("pb", 0.8), ("nsub", 1e16),
+        ];
+        let card: Vec<_> = card.into_iter().filter(|&(name, _)| oxide || name != "tox").collect();
+        let gate = model(&mut c, ModelKind::Nmos, &card);
+        let [i, a, b, on, off] = ["i", "a", "b", "on", "off"].map(|n| c.node(n));
+        let sine = Wave::Sin { offset: 1.5, amplitude: 0.75, freq: 2e5, delay: 0.0, damping: 0.0, phase: 0.0 };
+        let clock = |v1: f64, v2: f64| Wave::Pulse { v1, v2, delay: 3e-8, rise: 3e-9, fall: 3e-9, width: 2.67e-7, period: 5.4e-7, cycles: 0.0 };
+        for (name, node, wave) in [("vi", i, sine), ("va", on, clock(0.0, 5.0)), ("vb", off, clock(5.0, 0.0))] {
+            c.add(Device::new(name, Kind::VSource, &[node, GROUND]).with_source(Source::wave(wave))).unwrap();
+        }
+        for (name, nodes) in [("m1", [i, on, a, GROUND]), ("m2", [a, off, b, GROUND])] {
+            let m = Device::new(name, Kind::Mosfet, &nodes).with_model(gate);
+            c.add([("w", 1.2e-4), ("l", 1e-6), ("ad", 2.5e-10), ("as", 2.5e-10)].into_iter().fold(m, |m, (name, value)| m.with(name, value))).unwrap();
+        }
+        for (name, node, farad) in [("c1", a, 8.5e-12), ("c2", b, 6e-11)] {
+            c.add(Device::new(name, Kind::Capacitor, &[node, GROUND]).with("c", farad)).unwrap();
+        }
+        c.add(Device::new("r2", Kind::Resistor, &[b, GROUND]).with("r", 4e5)).unwrap();
+        begun(c, 2.7e-8, 8e-6)
+    }
+
+    /// The gates of levels 1 to 3 have no charge that is a function of the voltages, only what has flowed
+    /// along the way of the step. Its derivatives are not those of the next step, even where that begins, so
+    /// a step takes its own. A card of level 1 without an oxide has no such gates, and the same circuit keeps
+    /// them.
+    #[test]
+    fn the_derivatives_of_a_gate_that_counts_along_the_way_are_not_kept() {
+        for (level, oxide) in [(1.0, true), (2.0, true), (3.0, true), (1.0, false)] {
+            let mut sim = switched_capacitor(level, oxide);
+            let mut met = 0;
+            while sim.stepper().time < 8e-6 {
+                let s = sim.stepper();
+                met += usize::from(s.quiet && !s.retry && !s.aimed && s.close_to_slopes(&sim.core.eq));
+                sim.propose(8e-6).unwrap();
+                sim.commit(false);
+            }
+            let kept = sim.stats().kept_slopes;
+            assert!(met >= 5, "level {level}: only {met} times all else is met");
+            assert_eq!(kept > 0, !oxide, "level {level}, with an oxide: {oxide}, {kept} kept");
+        }
+    }
+
+    /// The temperature of a transistor that heats itself is an unknown like the voltages, and its bend
+    /// length is some kelvins. Derivatives are as good as new next to where they were taken in that measure,
+    /// not in one of volts.
+    #[test]
+    fn a_temperature_may_move_by_its_own_measure() {
+        let mut c = Circuit::new("");
+        let card = [("level", 4.0), ("is", 1e-17), ("rth", 300.0), ("cth", 1e-10), ("cje", 4e-14), ("cjc", 2e-14), ("tf", 1e-11)];
+        let transistor = model(&mut c, ModelKind::Npn, &card);
+        let [s, i, b, col, warm] = ["s", "i", "b", "c", "dt"].map(|n| c.node(n));
+        c.add(Device::new("vcc", Kind::VSource, &[s, GROUND]).with_source(Source::dc(3.0))).unwrap();
+        c.add(Device::new("vi", Kind::VSource, &[i, GROUND]).with_source(pulse(0.9, 1e-8, 1e-8, 1e-8, 2e-7, 1e-3))).unwrap();
+        c.add(Device::new("rb", Kind::Resistor, &[i, b]).with("r", 500.0)).unwrap();
+        c.add(Device::new("rc", Kind::Resistor, &[s, col]).with("r", 1e3)).unwrap();
+        c.add(Device::new("c1", Kind::Capacitor, &[col, GROUND]).with("c", 1e-12)).unwrap();
+        c.add(Device::new("q1", Kind::Bjt, &[col, b, GROUND, GROUND, warm]).with_model(transistor)).unwrap();
+        let mut sim = begun(c, 5e-9, 1e-6);
+        while !(sim.stepper().quiet && sim.stepper().time > 1e-7) {
+            sim.propose(1e-6).unwrap();
+            sim.commit(false);
+        }
+        let Simulator { core, stepper, .. } = &mut sim;
+        let (eq, s, warm) = (&core.eq, stepper.as_mut().unwrap(), warm as usize);
+        assert!(eq.bend[warm] > 1.0, "{} K", eq.bend[warm]);
+        assert!(s.committed()[warm] > 0.01, "it is warm: {} K", s.committed()[warm]);
+        s.x1.copy_from_slice(&s.slopes_at);
+        for (kelvin, may) in [(0.9 * SAME * eq.bend[warm], true), (1.1 * SAME * eq.bend[warm], false)] {
+            s.x1[warm] = s.slopes_at[warm] + kelvin;
+            assert_eq!(s.may_keep_slopes(eq), may, "{kelvin} K");
+        }
+    }
+
+    /// What the kept derivatives miss of a source's current over a step, by the look ahead and by the first
+    /// correction together, may be `reltol` of the current that flows there now, and no more: whatever has
+    /// flowed there before.
+    #[test]
+    fn kept_derivatives_have_to_foretell_the_current_of_every_source() {
+        let mut sim = line(pulse(5.0, 1e-8, 1e-8, 1e-8, 2e-6, 1e-3), [1e3; 3], [1e-11; 3], &[("d", "s")], 5e-8);
+        sim.propose(30e-6).unwrap();
+        let Simulator { core, stepper, .. } = &mut sim;
+        let (eq, reltol, s) = (&core.eq, core.opt.reltol, stepper.as_mut().unwrap());
+        assert_eq!(s.sources.len(), 2);
+        for k in 0..s.sources.len() {
+            let u = s.sources[k].0 as usize;
+            s.size[u] = 1.0;
+            for flows in [-3e-6, 2e-3] {
+                for (part, off) in [(0.9, true), (1.1, false), (-0.9, true), (-1.1, false)] {
+                    let missed = part * (reltol * f64::abs(flows) + eq.least[u]);
+                    s.dx.fill(0.0);
+                    s.ahead.curve_next.fill(0.0);
+                    // They count together, and the current is that behind the correction.
+                    (s.ahead.curve_next[u], s.dx[u]) = (3.0 * missed, -2.0 * missed);
+                    s.x1[u] = flows - s.dx[u];
+                    assert_eq!(s.currents_foretold(eq, reltol), off, "source {k}, {flows} A, {part}");
+                }
+            }
+            s.dx.fill(0.0);
+            s.ahead.curve_next.fill(0.0);
+        }
+    }
+
+    /// Derivatives belong to the state that a device was in.
+    #[test]
+    fn a_step_in_which_a_switch_changes_is_not_quiet() {
+        let mut c = Circuit::new("");
+        let switch = model(&mut c, ModelKind::Sw, &[("vt", 1.5), ("vh", 0.4), ("ron", 10.0), ("roff", 1e7)]);
+        let [a, b, s] = ["a", "b", "s"].map(|n| c.node(n));
+        c.add(Device::new("v1", Kind::VSource, &[a, GROUND]).with_source(pulse(3.0, 1e-7, 1e-6, 1e-6, 1e-6, 4e-6))).unwrap();
+        c.add(Device::new("v2", Kind::VSource, &[s, GROUND]).with_source(Source::dc(1.0))).unwrap();
+        c.add(Device::new("s1", Kind::Switch, &[s, b, a, GROUND]).with_model(switch)).unwrap();
+        c.add(Device::new("r1", Kind::Resistor, &[b, GROUND]).with("r", 1e3)).unwrap();
+        c.add(Device::new("c1", Kind::Capacitor, &[b, GROUND]).with("c", 1e-11)).unwrap();
+        let mut sim = begun(c, 5e-8, 1e-5);
+        let (mut changes, mut quiet) = (0, 0);
+        while sim.stepper().time < 1e-5 {
+            sim.propose(1e-5).unwrap();
+            let s = sim.stepper();
+            let changed = s.values.new_memory != s.values.memory;
+            assert!(!(changed && s.proposal.as_ref().unwrap().quiet), "t = {}", s.time);
+            changes += usize::from(changed);
+            quiet += usize::from(s.proposal.as_ref().unwrap().quiet);
+            sim.commit(false);
+        }
+        assert!(changes >= 4 && quiet > 20, "{changes} changes, {quiet} quiet steps");
+    }
 }

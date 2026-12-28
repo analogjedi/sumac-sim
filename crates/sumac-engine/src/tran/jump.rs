@@ -23,6 +23,7 @@
 
 use super::event::{EXACT, FOUND, NOTHING_SHORTER};
 use super::newton::Of;
+use super::rows::HeldRows;
 use super::{greater, largest, Attempt, Setting, Stepper, CASCADE, STARTING};
 use crate::equations::{Hold, Mode, Values, Way};
 use crate::follow::{End, Follow, Held, Span, Units, JUMP};
@@ -125,7 +126,23 @@ struct Meanwhile {
     late: f64,
 }
 
+/// The committed point and what belongs to it, before a proposal went back to where the crossing
+/// that ended there had begun. A proposal that is replaced gives it back.
+pub(super) struct TakenBack {
+    time: f64,
+    x: Vec<f64>,
+    points: usize,
+    q0: Vec<f64>,
+    memory: Vec<f64>,
+    jumps: bool,
+    slopes_known: bool,
+    departure: Option<Departure>,
+    gone_back: bool,
+    rows: HeldRows,
+}
+
 /// Where a jump began, and how it was crossed.
+#[derive(Clone)]
 pub(super) struct Departure {
     time: f64,
     x: Vec<f64>,
@@ -239,6 +256,10 @@ impl Stepper {
         };
         // One that had to be taken back was too short.
         Quickness { next, usual, first: None, last: None, moved: false, coil: f64::INFINITY, as_it_is: self.gone_back, ahead: false }
+    }
+    /// No crossing takes longer than this.
+    pub(super) fn longest_crossing(&self) -> f64 {
+        LONGEST * self.usual_length(self.instant(self.from()))
     }
     fn usual_length(&self, shortest: f64) -> f64 {
         greater(ACROSS * self.long, shortest)
@@ -485,10 +506,24 @@ impl Stepper {
     /// No step leads on from where the last crossing has ended, or it has no end. Go back to
     /// where it began, to cross the jump in the next longer time.
     pub(super) fn go_back(&mut self) -> bool {
+        if !self.may_last_longer() && self.gone_back {
+            return false;
+        }
+        if self.taken_back.is_none() {
+            self.taken_back = Some(Box::new(TakenBack {
+                time: self.from(),
+                x: self.history.newest().to_vec(),
+                points: self.history.len(),
+                q0: self.q0.clone(),
+                memory: self.values.memory.clone(),
+                jumps: self.jumps,
+                slopes_known: self.slopes_known,
+                departure: self.departure.clone(),
+                gone_back: self.gone_back,
+                rows: self.held_rows(),
+            }));
+        }
         if !self.may_last_longer() {
-            if self.gone_back {
-                return false;
-            }
             let usual = self.usual_length(self.instant(self.time));
             self.depart(usual, LONGEST * usual, false);
         }
@@ -510,6 +545,33 @@ impl Stepper {
             self.drop_row();
         }
         true
+    }
+    /// Forget the present proposal, if there is one. What it has taken back of the result is part of it
+    /// again: the next proposal finds everything as this one did.
+    pub fn discard(&mut self) {
+        self.proposal = None;
+        (self.leap, self.refusals) = self.leap_kept;
+        self.breaks.forget();
+        if std::mem::take(&mut self.inner.written) {
+            std::mem::swap(&mut self.inner.x, &mut self.inner.x_kept);
+        }
+        if self.tried {
+            if self.solver.recall() {
+                (self.factored, self.recalled) = (None, self.factored_there);
+            } else if self.factored != self.factored_there {
+                self.factored = None;
+            }
+            self.counted = self.factored_there;
+            self.follow = self.follow.take().filter(|_| self.followed);
+            self.follow.iter_mut().for_each(|f| _ = f.solver().recall());
+        }
+        let Some(was) = self.taken_back.take() else { return };
+        self.history.replace(was.time, &was.x);
+        self.history.restore(was.points);
+        (self.q0, self.values.memory) = (was.q0, was.memory);
+        (self.jumps, self.slopes_known) = (was.jumps, was.slopes_known);
+        (self.departure, self.gone_back) = (was.departure, was.gone_back);
+        self.hold_rows(was.rows);
     }
     fn may_last_longer(&self) -> bool {
         self.departure.as_ref().is_some_and(|d| d.length < d.longest)

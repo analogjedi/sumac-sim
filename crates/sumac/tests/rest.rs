@@ -554,6 +554,68 @@ fn a_mode_that_leaps_is_looked_for_at_once() {
     assert!(swing(&run.plots[0], "v(a)", 1.5e-6, 2e-6) > 1.9);
 }
 
+/// Two bipolar transistors across two tanks of 75 MHz, whose bias comes up over a few steps of 20
+/// periods each. With steps of 50 ps at a reltol of 1e-6 it swings by 0.1752 V.
+fn switched_on(bias: &str) -> String {
+    format!(
+        "pair\n.model q npn(is=1e-16 bf=100 tf=0.13n cje=5f cjc=3f)\nvcc s 0 2\nl1 s a 2.09u\nr1 s a 8.9k\nc1 a 0 2p\n\
+         l2 s b 2.12u\nr2 s b 8.9k\nc2 b 0 2p\nq1 a b e q\nq2 b a e q\nib e 0 {bias}\n.tran 0.25u 38u\n"
+    )
+}
+
+/// The questions that are due by the work of the run come when nothing is left to grow from, and the
+/// oscillator is a flat line. So one is asked when a source comes to rest, also if another one never
+/// does.
+#[test]
+fn it_is_asked_what_grows_when_a_source_comes_to_rest() {
+    let once = "pulse(3.2u 32u 2.4u 2.4u 1n 1 2)";
+    let sine = format!("{once}\nvk k 0 sin(0 1 200k)\nrk k 0 1k");
+    let clock = format!("{once}\nvk k 0 pulse(0 1 0 12n 12n 0.8u 1.8u)\nrk k 0 1k");
+    for bias in [once, &sine, &clock] {
+        let run = design(&switched_on(bias)).run().unwrap();
+        assert!(run.error().is_none() && run.warnings.is_empty(), "{:?}", run.warnings);
+        assert!(run.notes.iter().any(|n| n.starts_with("t = 4.80 us: an oscillation at 73.36 MHz")), "{bias}: {:?}", run.notes);
+        let swings = swing(&run.plots[0], "v(a)", 13e-6, 16e-6);
+        assert!((swings / 0.1752 - 1.0).abs() < 0.01, "{bias}: {swings} V");
+    }
+}
+
+/// Straight lines that end with a point which only repeats the value before it have come to rest where
+/// that value begins, not at the last corner that they name.
+#[test]
+fn a_bias_that_is_held_by_one_more_point_has_come_to_rest() {
+    for held in ["34.2u 32u", "20u 32u 34.2u 32u", "100u 32u"] {
+        let run = design(&switched_on(&format!("pwl(0 3.2u 2.4u 3.2u 4.8u 32u {held})"))).run().unwrap();
+        assert!(run.error().is_none() && run.warnings.is_empty(), "{:?}", run.warnings);
+        assert!(run.notes.iter().any(|n| n.starts_with("t = 4.80 us: an oscillation at 73.36 MHz")), "{held}: {:?}", run.notes);
+        let swings = swing(&run.plots[0], "v(a)", 13e-6, 16e-6);
+        assert!((swings / 0.1752 - 1.0).abs() < 0.01, "{held}: {swings} V");
+    }
+}
+
+/// Forty sources come to rest one after the other: that is a reason to ask four times, and once more
+/// for the last. A clock brings nothing new with its last edge, nor does a source of random values, and a
+/// sine that has begun never rests.
+#[test]
+fn sources_that_come_to_rest_do_not_ask_without_end() {
+    let questions = |sources: &str| {
+        let run = design(&format!("bits\n{sources}\n.tran 1u 100u\n")).run().unwrap();
+        assert!(run.error().is_none() && run.warnings.is_empty() && run.notes.is_empty(), "{:?} {:?}", run.warnings, run.notes);
+        run.stats.analyses[0].work.questions
+    };
+    let part = |k: usize, wave: &str| format!("v{k} n{k} 0 {wave}\nr{k} n{k} m{k} 1k\nc{k} m{k} 0 1n\n");
+    let bits: String = (0..40).map(|k| part(k, &format!("pwl(0 0 {}u 0 {}.1u 1)", k + 1, k + 1))).collect();
+    let clocks: String = (0..40).map(|k| part(k, &format!("pulse(0 1 {}n 10n 10n 2u 40u)", 10 * k))).collect();
+    let sines: String = (0..40).map(|k| part(k, &format!("sin(0 1 100k {}u)", k + 1))).collect();
+    let (bits, clocks, sines) = (questions(&bits), questions(&clocks), questions(&sines));
+    // The last values of these begin one after the other, too.
+    let random: String = (0..40).map(|k| part(k, &format!("trrandom(2 {}.{}u 0 1 0)", 30 + k / 4, 25 * (k % 4)))).collect();
+    let random = questions(&random);
+    assert!(bits <= clocks + 5 && bits > clocks, "{bits} and {clocks}");
+    assert!(sines == clocks, "{sines} and {clocks}");
+    assert!(random == clocks, "{random} and {clocks}");
+}
+
 /// A tank between `a` and `b` that is loaded with 10 kohm from `b` to `c`, and gets `g` from what drives it.
 /// The rate of growth is `(g - 1e-4) / 2 C`.
 fn tank(fast: bool, [a, b, c]: [&str; 3], g: f64) -> (String, f64, f64) {

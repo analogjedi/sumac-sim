@@ -228,3 +228,38 @@ fn repeated_runs_agree_to_the_last_bit() {
         }
     });
 }
+
+/// Matrices that are factored for nothing leave no trace once [`Lu::recall`] was called: what comes
+/// after has the bits it would have had without them.
+#[test]
+fn what_is_recalled_leaves_no_trace() {
+    let mut r = Rng(29);
+    let mut recalled = 0;
+    for _ in 0..40 {
+        let circuit = random_circuit(40, &mut r);
+        let (p, slot) = circuit.pattern();
+        let mut values = circuit.load(&p, &slot, |s| s.value);
+        let Ok(sym) = Symbolic::analyze(&p, Some(&values), &Settings::default()).map(Arc::new) else { continue };
+        let (mut plain, mut looked) = (Lu::new(sym.clone()), Lu::new(sym));
+        let b: Vec<f64> = right_hand_side(p.n(), &mut r);
+        for step in 0..30 {
+            for v in &mut values {
+                *v *= r.decades(-0.4, 0.4);
+            }
+            looked.mark();
+            for _ in 0..step % 4 {
+                let other: Vec<f64> = values.iter().map(|v| v * r.decades(-6.0, 6.0)).collect();
+                let _ = looked.refactor(&other);
+            }
+            recalled += usize::from(looked.recall());
+            let done = [&mut plain, &mut looked].map(|lu| {
+                let mut x = b.clone();
+                lu.refactor(&values).ok()?;
+                lu.solve(&mut x);
+                Some(x.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+            });
+            assert_eq!(done[0], done[1], "step {step}");
+        }
+    }
+    assert!(recalled > 0);
+}

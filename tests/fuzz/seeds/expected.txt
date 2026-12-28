@@ -1,4 +1,4 @@
-# What the seeds of the fixed campaign did with the engine that was the trunk's when this was written.  tools/check runs
+# What the seeds of the fixed campaign did with the engine when this was written.  tools/check runs
 # those that are not listed: they are right, with half of every limit to spare.
 #
 #   R2:caploop   the relation R2 is violated, and the finding looks like the known kind caploop (kinds.py)

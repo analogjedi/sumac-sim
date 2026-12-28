@@ -4,8 +4,8 @@
 * fuzz seed 23083 (microstep), by hand from the run with the ammeter of R5
 * R0 (run) is violated: no end: within 512 MB of record at reltol 0.0001 and print step 1e-07
 * or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
-* The program is the experiment with the rules for the record (branch define/record), also with the amendment B4' of the attack
-* on it; the engine of commit 4da1fd6 passes.
+* The program is the experiment with the rules for the record (in no version), also with an amendment for
+* such charges; version 0.0.1 passes.
 * A supply of 610 V, an ammeter, 35 uF, and behind them a source that goes up by 100 uV.  Right, by formula: i(v1) = 3.5e-5 F *
 * 100 V/s = 3.5 mA from 1 us to 2 us, and 0 before and after.  The program comes to 291.6 ns, where nothing happens, and goes on
 * from there in steps of 1e-18 s.  The last digit of 610 V is 1.1e-13 V, which on 35 uF is 4e-18 C, and the area test takes that

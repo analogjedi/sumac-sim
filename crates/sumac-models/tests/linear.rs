@@ -200,6 +200,17 @@ fn mistakes_name_the_culprit() {
     assert_eq!(of(on(Resistor).with("l", 1e-6), r(&[("rsh", 1.0), ("dlr", 1e-7)])), None);
 }
 
+/// A coil has no coupling with itself: its flux would be counted twice, and at DC it would be open.
+#[test]
+fn a_coil_is_not_coupled_with_itself() {
+    let mut c = Circuit::new("");
+    let node = c.node("a");
+    let coil = c.add(Device::new("l1", Kind::Inductor, &[node, 0]).with("l", 1e-6)).unwrap();
+    c.add(Device::new("k1", Kind::Mutual, &[]).with("k", 0.5).with_controls(&[coil, coil])).unwrap();
+    let said = lower(&c, &sumac_models::builders()).err().map(|e| e.to_string());
+    assert_eq!(said.as_deref(), Some("k1: couples 'l1' with itself"));
+}
+
 /// Each coupling is within -1 and 1, but the coils cannot have them all.
 #[test]
 fn coils_are_coupled_as_coils_can_be() {

@@ -4,8 +4,8 @@
 * fuzz seed 20668 (pump,caploop), shrunk for R0
 * R0 (run) is violated: no end: within 60 s at reltol 0.0001 and print step 3e-09
 * or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
-* The program is the experiment with the rules for the acceptance of a point, as amended (the branch define/accept and the
-* attack on it); the engine of commit 4da1fd6 passes.
+* The program is the experiment with the rules for the acceptance of a point, as amended, which is
+* in no version; version 0.0.1 passes.
 * A source jumps by 6 V at 100 ns and pushes a node with a diode's junction capacitance beyond its supply.  Right, by
 * formula: v(n3) = 6 V + x, where the charge that leaves C1 is that of the junction, 1e-8 (6 - x) = 2 * 1.1e-10 (sqrt(1 + x) - 1),
 * so x = 5.96394 V, and nothing but a leakage of 1e-11 A flows afterwards.  The program has that voltage and then goes on in

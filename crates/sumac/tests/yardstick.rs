@@ -2,10 +2,11 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! What a run says about the length of its steps: `set_by` and `error_term` in the file of `--stats`.
+//! What a run says about the length of its steps and about the work in them: `set_by`, `error_term` and the
+//! counts beside them in the file of `--stats`.
 
 use sumac::{Design, LoadOptions, Run};
-use sumac_engine::{ErrorTerm, SetBy, Stats};
+use sumac_engine::{ErrorTerm, FactorFor, SetBy, SolveFor, Stats};
 use std::path::Path;
 
 fn run(deck: &str) -> Run {
@@ -79,6 +80,62 @@ fn the_reason_is_the_right_one() {
     assert!(by(&w, SetBy::Jump) > 0 && by(&w, SetBy::Settling) > 0, "{w:?}");
 }
 
+/// A rectifier: five solutions for each point of a nonlinear circuit, and what it stores besides.
+const BENT: &str = "bent\nv1 a 0 sin(0 5 50k)\nd1 a b d\nr1 b 0 1k\nc1 b 0 10n\n.model d d(is=1e-14 cjo=10p tt=5n)\n\
+                    .tran 0.2u 100u\n";
+
+/// Every solution and every matrix has one reason, so the reasons add up to the whole.
+#[test]
+fn each_solution_and_matrix_is_counted_once() {
+    for deck in [PULSES, TANK, WAVE, TIME, GROWS, SAW, JUMPS, BENT] {
+        for method in ["trap", "gear", "trbdf2"] {
+            let run = run(&format!("{deck}.options method={method}\n"));
+            let work = run.stats.analyses[0].work;
+            let what = format!("{} {method}: {work:?}", &deck[..5]);
+            assert_eq!(work.solves_for.iter().sum::<u64>(), work.solves, "{what}");
+            assert_eq!(work.factorizations_for.iter().sum::<u64>(), work.factorizations, "{what}");
+            // A step ends only at a point that has passed. Where all lines are straight, one solution
+            // is the point, and there is nothing to test.
+            let straight = [PULSES, TANK, WAVE, GROWS].contains(&deck);
+            assert!(work.passed <= work.tested && (work.tested == 0) == straight, "{what}");
+            assert!(straight || work.accepted <= work.passed, "{what}");
+            let rows = run.plots.iter().map(|p| p.points() as u64).sum::<u64>();
+            assert_eq!(1 + work.accepted + work.rows_after + work.rows_within, rows, "{what}");
+        }
+    }
+}
+
+/// Circuits in which it is known what is solved.
+#[test]
+fn the_work_has_the_right_names() {
+    let work = |deck: &str| run(deck).stats.analyses[0].work;
+    let solved = |w: &Stats, s: SolveFor| w.solves_for[s as usize];
+    let factored = |w: &Stats, f: FactorFor| w.factorizations_for[f as usize];
+
+    // Straight lines everywhere: one matrix but for the ends of the run, and one solution of each kind
+    // for a step.
+    let w = work("rest\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1n\n.tran 1u 500u\n");
+    for kind in [SolveFor::Correction, SolveFor::Slope, SolveFor::Moved, SolveFor::Third, SolveFor::Back] {
+        assert!(solved(&w, kind).abs_diff(w.accepted) <= 5, "{kind:?}: {w:?}");
+    }
+    assert!(solved(&w, SolveFor::Ahead) == 0 && w.factorizations < 20, "{w:?}");
+    // What bends takes new derivatives, and a correction for each.
+    let w = work(BENT);
+    assert!(factored(&w, FactorFor::Derivatives) > w.accepted / 2, "{w:?}");
+    assert!(solved(&w, SolveFor::Correction) > w.accepted, "{w:?}");
+    assert!(w.growth_asked > 0 && factored(&w, FactorFor::Growth) >= w.growth_asked / 2, "{w:?}");
+    // Corners, and the state just after them.
+    let w = work(PULSES);
+    assert!(solved(&w, SolveFor::After) > 20 && factored(&w, FactorFor::After) > 10, "{w:?}");
+    assert!(solved(&w, SolveFor::Estimate) > 20, "{w:?}");
+    // The current of a source jumps at each corner if it drives a capacitor.
+    let w = work(&PULSES.replace("c1 b", "c1 a"));
+    assert!(w.rows_after > 20, "{w:?}");
+    // What asks whether a state lasts works with numbers of its own.
+    let w = work(GROWS);
+    assert!(w.questions + w.short_questions > 0 && w.question_factorizations > 0, "{w:?}");
+}
+
 /// The file has the counts by name, and only where there are steps.
 #[test]
 fn the_file_names_the_counts() {
@@ -90,7 +147,20 @@ fn the_file_names_the_counts() {
         let all: Vec<_> = names.iter().zip(n).map(|(name, n)| format!("\"{name}\":{n}")).collect();
         format!("{{{}}}", all.join(","))
     };
-    for (key, counts) in [("set_by", object(&SetBy::NAMES, &work.set_by)), ("error_term", object(&ErrorTerm::NAMES, &work.error_term))] {
+    for (key, counts) in [
+        ("set_by", object(&SetBy::NAMES, &work.set_by)),
+        ("error_term", object(&ErrorTerm::NAMES, &work.error_term)),
+        ("solves_for", object(&SolveFor::NAMES, &work.solves_for)),
+        ("factorizations_for", object(&FactorFor::NAMES, &work.factorizations_for)),
+        ("tested", work.tested.to_string()),
+        ("passed", work.passed.to_string()),
+        ("kept_slopes", work.kept_slopes.to_string()),
+        ("growth_asked", work.growth_asked.to_string()),
+        ("rows_after", work.rows_after.to_string()),
+        ("rows_within", work.rows_within.to_string()),
+        ("question_factorizations", work.question_factorizations.to_string()),
+        ("question_solves", work.question_solves.to_string()),
+    ] {
         assert_eq!(json.matches(&format!("\"{key}\":")).count(), 1, "{json}");
         assert!(json.contains(&format!("\"{key}\":{counts}")), "{json}");
     }

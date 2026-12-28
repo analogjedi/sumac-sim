@@ -94,7 +94,7 @@ uint32_t sumac_api_version(void);
 #define SUMAC_RESISTOR 0   /* p n; params r tc1 tc2 */
 #define SUMAC_CAPACITOR 1  /* p n; params c tc1 tc2 ic */
 #define SUMAC_INDUCTOR 2   /* p n; params l tc1 tc2 ic */
-#define SUMAC_MUTUAL 3     /* no nodes; two inductors as controls; param k */
+#define SUMAC_MUTUAL 3     /* no nodes; two different inductors as controls; param k */
 #define SUMAC_VSOURCE 4    /* p n */
 #define SUMAC_ISOURCE 5    /* p n; current flows from p through the source to n */
 #define SUMAC_VCVS 6       /* p n cp cn; param gain */
@@ -102,7 +102,7 @@ uint32_t sumac_api_version(void);
 #define SUMAC_CCCS 8       /* p n; a voltage source as control; param gain */
 #define SUMAC_CCVS 9       /* p n; a voltage source as control; param gain */
 #define SUMAC_DIODE 10     /* anode cathode */
-#define SUMAC_BJT 11       /* c b e [s [dt]]; dt, for VBIC only, is the rise of its temperature */
+#define SUMAC_BJT 11       /* c b e [s [dt]]; s left out is ground; dt, for VBIC only, is the rise of its temperature */
 #define SUMAC_MOSFET 12    /* d g s b; d g s for a VDMOS */
 #define SUMAC_SWITCH 13    /* p n cp cn, or p n with a voltage source as control */
 
@@ -150,7 +150,8 @@ int sumac_circuit_set_seed(sumac_circuit *circuit, uint64_t seed);
  * when the circuit is used. */
 int sumac_circuit_set_param(sumac_circuit *circuit, const char *name, double value);
 /* reltol vntol abstol chgtol gmin trtol tnom itl1 itl2 itl4 threads method
- * (0 trapezoidal, 1 Gear), temp, seed. At most 256 threads. */
+ * (0 trapezoidal, 1 Gear, 2 TR-BDF2), stability (0, 1 or 2, as in a netlist),
+ * temp, seed. At most 256 threads. */
 int sumac_circuit_set_option(sumac_circuit *circuit, const char *name, double value);
 /* After loading: a number in the place of the one in the netlist. "r1", "v1" and
  * "x1.c2" are the value of a device, "m1[w]" is a parameter of one, "rm(tc1)" a
@@ -550,7 +551,9 @@ int sumac_sim_values(sumac_sim *sim, const double **values, size_t *count);
 int sumac_sim_value(sumac_sim *sim, size_t signal, double *value);
 
 /* Solve a step ending at limit or earlier, never past the stop time. Replaces
- * an earlier proposal. *time is where it ends. */
+ * an earlier proposal, of which nothing remains but the counts of the
+ * statistics. A limit so close that a jump that begins here cannot be over by
+ * then is reached with the circuit as it is. *time is where it ends. */
 int sumac_sim_propose(sumac_sim *sim, double limit, double *time);
 /* End of the proposed step and all signals there; valid as for values. */
 int sumac_sim_proposed_values(sumac_sim *sim, double *time, const double **values, size_t *count);

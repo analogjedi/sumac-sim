@@ -444,6 +444,93 @@ fn a_triple_pole_is_listed_three_times() {
     assert!(found.iter().all(|s| (*s - C64::from(-1e6)).abs() < 1e-4 * 1e6), "{found:?}");
 }
 
+/// Isolated stages one behind the other, each with a gain, a pole of its own at `-1e9 / c` rad/s, and with
+/// `lead` a zero there instead, where the poles lie far apart.
+fn chain(sizes: &[f64], gain: f64, lead: bool) -> String {
+    let stage = |(k, c): (usize, &f64)| {
+        let i = k + 1;
+        if lead {
+            format!("e{i} m{i} 0 n{k} 0 {gain}\nr{i} m{i} n{i} 1k\nc{i} m{i} n{i} {c}p\nrq{i} n{i} 0 {}\n", 1000.0 / (3 + 2 * k) as f64)
+        } else {
+            format!("g{i} n{i} 0 n{k} 0 {}\nr{i} n{i} 0 1k\nc{i} n{i} 0 {c}p\n", gain / 1e3)
+        }
+    };
+    let what = if lead { "zer" } else { "pol" };
+    format!("v1 n0 0 1\n{}.pz n0 0 n{} 0 vol {what}", sizes.iter().enumerate().map(stage).collect::<String>(), sizes.len())
+}
+
+/// `n` capacitors, each larger than the one before by this part of the first.
+fn graded(n: usize, by: f64) -> Vec<f64> {
+    (1..=n).map(|k| 1.0 + by * k as f64).collect()
+}
+
+/// What the manual promises for every list: right to a thousandth. In the wrong ones that were listed once,
+/// equal and unequal stages were up to 28 % off.
+#[test]
+fn poles_and_zeros_that_are_listed_are_right() {
+    for (sizes, part) in [
+        (graded(2, 0.0), 1e-7), (graded(3, 0.0), 1e-4), (graded(4, 0.0), 1e-3), (graded(4, 1e-3), 1e-9), (graded(6, 0.01), 1e-9),
+        (graded(12, 0.05), 1e-9), (graded(15, 0.1), 1e-9),
+    ] {
+        for (gain, lead) in [(1.0, false), (10.0, false), (100.0, false), (10.0, true)] {
+            let deck = chain(&sizes, gain, lead);
+            let found = places(&run(&deck).plots[0], if lead { "zero" } else { "pole" });
+            assert_eq!(found.len(), sizes.len());
+            for c in &sizes {
+                let wanted = C64::from(-1e9 / c);
+                assert!(found.iter().any(|s| (*s - wanted).abs() < part * 1e9), "{wanted:?} in {found:?}\n{deck}");
+            }
+            for s in &found {
+                assert!(sizes.iter().any(|c| (*s - C64::from(-1e9 / c)).abs() < part * 1e9), "{s:?}\n{deck}");
+            }
+        }
+    }
+}
+
+/// The other side: the equations do not say where they are, so there is no list.
+#[test]
+fn poles_and_zeros_that_rounding_hides_are_refused() {
+    for sizes in [graded(8, 0.0), graded(12, 0.0), graded(20, 0.0), graded(25, 0.0), graded(8, 1e-3), graded(12, 0.01), graded(20, 0.05)] {
+        for (gain, lead) in [(1.0, false), (10.0, false), (10.0, true)] {
+            let e = refused(&chain(&sizes, gain, lead));
+            let what = if lead { "zeros" } else { "poles" };
+            assert!(e.contains(&format!("'.pz': rounding hides where the {what} near (-")) && e.contains("and more than 0.1 % is not listed"), "{sizes:?}: {e}");
+        }
+    }
+    // One stage of five a little slower: listed once with 0.112 % at the farthest.
+    let e = refused(&chain(&[1.0, 1.0, 1.001, 1.0, 1.0], 10.0, false));
+    assert!(e.contains(": 5 lie there together"), "{e}");
+    // The place, how many and how far: 22 % was the farthest from -1e9 rad/s.
+    let e = refused(&chain(&graded(20, 0.0), 10.0, false));
+    assert!(e.contains("near (-1.0") && e.contains(": 20 lie there together, any of them may be off by 3"), "{e}");
+}
+
+/// Many frequencies in one place that do not depend on each other are known as well as one alone.
+#[test]
+fn an_array_of_equal_cells_keeps_its_poles() {
+    for by in [0.0, 5e-8, 1e-5] {
+        let cells: String = (0..64).map(|k| format!("r{k} a b{k} 1k\nc{k} b{k} 0 {}p\n", 1.0 + by * k as f64)).collect();
+        let run = run(&format!("v1 a 0 1\n{cells}.pz a 0 b3 0 vol pz"));
+        let (poles, zeros) = (places(&run.plots[0], "pole"), places(&run.plots[0], "zero"));
+        assert_eq!((poles.len(), zeros.len()), (64, 63));
+        for (k, s) in poles.iter().rev().enumerate() {
+            let wanted = -1e9 / (1.0 + by * k as f64);
+            assert!((*s - C64::from(wanted)).abs() < 1e-9 * 1e9, "{s:?} instead of {wanted:e}");
+        }
+    }
+}
+
+/// Ten nodes that leak 1e-12 S behind 1e-2 S: what they discharge with is known to a millionth and no better,
+/// and close to it a pivot is exactly zero. Still they are listed.
+#[test]
+fn slow_nodes_behind_small_resistors_are_listed() {
+    let nodes: String = (0..10).map(|k| format!("ra{k} a{k} b{k} 100\nca{k} a{k} 0 10f\ncb{k} b{k} 0 10f\nrb{k} b{k} 0 1t\n")).collect();
+    let run = run(&format!("v1 in 0 1\nr1 in out 1k\nc1 out 0 1p\n{nodes}.pz in 0 out 0 vol pol"));
+    let poles = places(&run.plots[0], "pole");
+    assert_eq!(poles.len(), 21);
+    assert!(poles[..10].iter().all(|s| (*s - C64::from(-50.0)).abs() < 1e-3 * 50.0), "{poles:?}");
+}
+
 /// Rule 4.21: what the output does not see is a pole of the circuit all the same, and a zero.
 #[test]
 fn a_pole_that_the_output_does_not_see_is_listed_twice() {

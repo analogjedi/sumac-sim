@@ -4,7 +4,7 @@
 * fuzz seed 21910 (clamp,breaker), shrunk for R0
 * R0 (run) is violated: no end: within 60 s at reltol 0.001 and print step 2e-05
 * or: tests/fuzz/fuzz.py replay DECK --exe PROGRAM --relation R0
-* The program is the experiment with the rules for the record (branch define/record); the engine of commit 4da1fd6 passes.
+* The program is the experiment with the rules for the record (in no version); version 0.0.1 passes.
 * A steady voltage and a current with edges.  Right, by formula: i(v1) is the current of I1 at every moment, 0 or -1 mA and
 * a straight line between them.  The program takes the same step from 350.01 us to 350.010018 us again and again.  That edge
 * lasts 18 ps, which is as long as the shortest step that the area test asks for, a millionth of the longest, and longer

@@ -9,6 +9,7 @@
 //! that the output does not move. Both come from dense matrices first, see [`pencil`], and then each
 //! is looked for once more in the sparse ones, as the question what grows does it: see [`crate::rest`].
 
+mod determined;
 mod pencil;
 
 use crate::ac::SmallSignal;
@@ -18,6 +19,7 @@ use crate::{Cancel, Error, Simulator};
 use sumac_circuit::{Kind, NodeId};
 use sumac_num::{real, C64};
 use sumac_sparse::Pattern;
+use determined::Unknown;
 use pencil::{natural_frequencies, Dense, Trouble};
 
 /// Dense matrices of this size are the largest: poles and zeros take 40 seconds, and the time grows
@@ -52,6 +54,10 @@ const UNSEEN: f64 = 1e-30;
 const BEYOND: f64 = 10.0;
 const ASIDE: (f64, f64) = (0.6, 0.8);
 const COMPLETE: f64 = 1e-3;
+/// No frequency is listed that may be off by more than this part of its size. Rounding leaves 1e-8 of a
+/// pair in one place, 1e-5 of three and a few 1e-4 of four, as it is the `m`-th root of rounding for `m`.
+/// The manual states this number.
+const DETERMINED: f64 = 1e-3;
 /// Those that differ in size by less than this are of one size, and the real part orders them.
 const EQUAL: f64 = 1e-9;
 
@@ -76,6 +82,19 @@ fn is_complete(place: &mut Around, ends: [C64; 2], found: &[C64]) -> bool {
 /// A number for a message.
 fn short(x: f64) -> String {
     if x == 0.0 { "0".into() } else { format!("{x:.3e}") }
+}
+
+/// What is said instead of a list.
+fn undetermined(what: &str, unknown: &Unknown) -> String {
+    let Unknown { around, together, by } = unknown;
+    let percent = if *by < 1.0 { format!("{:.2} %", 100.0 * by) } else { "100 % and more".into() };
+    let how_many = if *together == 1 { "one lies there, and it".into() } else { format!("{together} lie there together, any of them") };
+    format!(
+        "'.pz': rounding hides where the {what} near ({}, {}) rad/s are: {how_many} may be off by {percent}, \
+         and more than {} % is not listed. It is the circuit that does this, as a rule with five or more equal or nearly equal stages \
+         one behind the other, each isolated from the next. Fewer stages at a time are listed",
+        short(around.re), short(around.im), 100.0 * DETERMINED
+    )
 }
 
 /// The equations as a list of entries `(row, column, g, c)`, unknowns counted from zero.
@@ -126,7 +145,8 @@ impl Equations {
     }
 
     /// Every finite `s` at which the equations are singular, in the order in which they are listed.
-    fn singular(&self, cancel: &Cancel) -> Result<Result<Vec<C64>, Trouble>, Error> {
+    /// `what` they are called in a message.
+    fn singular(&self, what: &str, cancel: &Cancel) -> Result<Result<Vec<C64>, Trouble>, Error> {
         let (pattern, g, c) = self.sparse();
         let dense = |of: &[f64]| {
             let mut a = Dense::zero(self.n);
@@ -174,6 +194,9 @@ impl Equations {
         }
         if !is_complete(&mut place, ends, &found) {
             return Err(Error::Request("'.pz': rounding hides some of the natural frequencies".into()));
+        }
+        if let Some(unknown) = determined::worst(&mut place, &found, ends[1], DETERMINED, cancel)? {
+            return Err(Error::Request(undetermined(what, &unknown)));
         }
         found.sort_by(|a, b| a.abs().total_cmp(&b.abs()));
         let mut rest = &mut found[..];
@@ -245,7 +268,7 @@ impl Simulator {
             Trouble::Endless => Error::Request(format!("'.pz': the eigenvalues of {} unknowns could not be found", eq.core.eq.len() - 1)),
         };
         self.core.cancel.check()?;
-        let found = if poles { eq.singular(&self.core.cancel)?.map_err(|t| none(self, t))? } else { Vec::new() };
+        let found = if poles { eq.singular("poles", &self.core.cancel)?.map_err(|t| none(self, t))? } else { Vec::new() };
         self.core.cancel.check()?;
         if !zeros {
             return Ok((found, Vec::new()));
@@ -254,10 +277,10 @@ impl Simulator {
         let mut all = Equations { n: eq.n + 1, entries: eq.entries.clone() };
         input.iter().for_each(|&(row, sign)| all.add(row, more, sign));
         [(place(of.output.0), 1.0), (place(of.output.1), -1.0)].iter().for_each(|&(col, sign)| all.add(more, col, sign));
-        match all.singular(&self.core.cancel)? {
+        match all.singular("zeros", &self.core.cancel)? {
             Ok(zeros) => Ok((found, zeros)),
             // Unless the circuit itself is to blame.
-            Err(Trouble::Singular) if poles || !matches!(eq.singular(&self.core.cancel)?, Err(Trouble::Singular)) => {
+            Err(Trouble::Singular) if poles || !matches!(eq.singular("poles", &self.core.cancel)?, Err(Trouble::Singular)) => {
                 let name = |node: NodeId| self.circuit.node_name(node);
                 let what = if of.output.1 == 0 { name(of.output.0).to_string() } else { format!("{},{}", name(of.output.0), name(of.output.1)) };
                 Err(Error::Request(format!("'.pz': v({what}) does not depend on the input")))
@@ -280,7 +303,7 @@ mod tests {
             (0, 0, 5e-4, 1e-11), (0, 1, 1e-77, 0.0), (1, 0, g, -tiny), (1, 1, 10.0, 1e-87), (1, 2, 0.0, -tiny),
             (2, 0, 0.0, -tiny), (2, 1, -1e-3, 0.0), (2, 2, g, 5e-15 + tiny),
         ];
-        let found = Equations { n: 3, entries }.singular(&Cancel::new()).unwrap().unwrap();
+        let found = Equations { n: 3, entries }.singular("poles", &Cancel::new()).unwrap().unwrap();
         assert!(found.len() == 2, "{found:?}");
         for (found, wanted) in found.iter().zip([-5e7, -2e12]) {
             assert!((*found - C64::new(wanted, 0.0)).abs() < 1e-9 * -wanted, "{found:?}");
@@ -295,7 +318,7 @@ mod tests {
         let entries = slow.iter().zip(0..).map(|(&g, k)| (k, k, g, 1.0)).collect();
         let equations = Equations { n: 3, entries };
         let all: Vec<C64> = slow.iter().map(|g| C64::new(-g, 0.0)).collect();
-        assert!(matches!(equations.singular(&Cancel::new()), Ok(Ok(found)) if found.len() == 3));
+        assert!(matches!(equations.singular("poles", &Cancel::new()), Ok(Ok(found)) if found.len() == 3));
         let (pattern, g, c) = equations.sparse();
         let mut place = Around::new(&pattern, &g, &c);
         let ends = [0.1, 1e10].map(|r| C64::new(ASIDE.0 * r, ASIDE.1 * r));

@@ -112,7 +112,7 @@ mod suggest;
 mod text;
 mod warnings;
 
-pub use alter::{Change, Target};
+pub use alter::{no_such_device, Change, Target};
 pub use analysis::{analysis, left_out, saves, takes_a_meter};
 pub use block::BlockLine;
 pub use number::{number, show};

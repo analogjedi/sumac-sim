@@ -23,7 +23,7 @@ is wrong although no step is: the errors of right steps add up, and the engine
 promises nothing for their sum.
 
 `compare` holds a campaign against seeds/expected.txt, which says what each seed
-of the fixed campaign did with the engine of the trunk, and exits with 1 if a
+of the fixed campaign did with the engine when it was written, and exits with 1 if a
 seed that passed does not any more.  With --write it writes that file.
 
 The relations are described in README.md; R0 is the run itself: it ends within
@@ -57,7 +57,7 @@ EXPECTED = Path(__file__).resolve().parent / "seeds/expected.txt"
 
 
 HEAD = """\
-# What the seeds of the fixed campaign did with the engine that was the trunk's when this was written.  tools/check runs
+# What the seeds of the fixed campaign did with the engine when this was written.  tools/check runs
 # those that are not listed: they are right, with half of every limit to spare.
 #
 #   R2:caploop   the relation R2 is violated, and the finding looks like the known kind caploop (kinds.py)
@@ -267,7 +267,7 @@ def expected():
     last, made, rules = re.search(r"^# seeds 1:(\d+), generator (\w+), rules (\d+)$", text, re.M).groups()
     if (made, int(rules)) != (generate.digest(), RULES):
         sys.exit(f"fuzz.py: {EXPECTED} was written for another generator or other rules.  Run its seeds, 1:{last}, with the "
-                 "engine of the trunk, look at what is new, and write it again with 'fuzz.py compare FOLDER --write'")
+                 "engine before your change, look at what is new, and write it again with 'fuzz.py compare FOLDER --write'")
     return int(last), {int(seed): what for seed, what in (x.split(None, 1) for x in text.splitlines() if x[:1].isdigit())}
 
 

@@ -65,6 +65,9 @@ impl DeviceBatch for Open {
     fn depends_on_x_only(&self) -> bool {
         self.batch.depends_on_x_only()
     }
+    fn never_stores(&self, entry: usize) -> bool {
+        self.batch.never_stores(entry)
+    }
     fn jumps(&self) -> Jumps {
         self.batch.jumps()
     }

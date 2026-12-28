@@ -383,6 +383,9 @@ fn other(c: &Circuit, id: DeviceId, s: &mut System) -> Result<(), BuildError> {
             let [] = nodes(d)?;
             let k = need(d, "k")?;
             let [a, b] = d.controls[..] else { return Err(error(d, "needs two inductors")) };
+            if a == b {
+                return Err(error(d, format!("couples '{}' with itself", c.devices[a as usize].name)));
+            }
             let l = |id: DeviceId| -> Result<f64, BuildError> {
                 let ind = &c.devices[id as usize];
                 if ind.kind != Kind::Inductor {

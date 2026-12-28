@@ -281,6 +281,10 @@ impl DeviceBatch for Switches {
         EvalFlags { limited }
     }
 
+    fn never_stores(&self, _: usize) -> bool {
+        true
+    }
+
     fn jumps(&self) -> Jumps {
         Jumps::Always
     }

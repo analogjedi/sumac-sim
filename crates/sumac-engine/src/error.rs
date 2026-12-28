@@ -34,6 +34,9 @@ pub enum Error {
     /// Where the equations have no continuous solution, the circuit oscillates without any
     /// time passing: nothing in the loop stores charge.
     NoRest { time: f64, unknown: String },
+    /// An unknown is larger than anything is computed with. Whether something grows without bound or the
+    /// circuit has such numbers in it is not known.
+    RunsAway { time: f64, unknown: String, value: f64 },
     /// Infinity or not-a-number in the equation of this unknown, and the device
     /// that returned it, if it was one.
     NotFinite { unknown: String, device: Option<String> },
@@ -100,6 +103,12 @@ impl fmt::Display for Error {
                 f,
                 "the circuit finds no rest at t = {time:e} s and oscillates without any time passing; moving most: {unknown}. \
                  Nothing that stores charge gives it a frequency: a small capacitor there would"
+            ),
+            Error::RunsAway { time, unknown, value } => write!(
+                f,
+                "{unknown} has reached {value:.1e} at t = {time:e} s, and beyond 1e200 nothing is computed. If nothing in the \
+                 circuit is meant to be that large, a loop has too much gain, or a resistance or a capacitance is negative \
+                 in all"
             ),
             Error::NotFinite { unknown, device: Some(d) } => write!(f, "{d} returned an invalid number at {unknown}"),
             Error::NotFinite { unknown, device: None } => write!(f, "a number at {unknown} is too large or undefined"),

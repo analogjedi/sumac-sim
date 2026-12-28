@@ -38,7 +38,8 @@ struct Builder {
 
 impl DeviceBuilder for Builder {
     fn claims(&self, c: &Circuit, dev: DeviceId) -> bool {
-        c.devices[dev as usize].kind == Kind::Diode
+        let d = &c.devices[dev as usize];
+        d.kind == Kind::Diode && (d.name == "along") <= self.along
     }
     fn build(&self, c: &Circuit, devs: &[DeviceId], sys: &mut System) -> Result<(), BuildError> {
         let topology = Topology {
@@ -105,7 +106,9 @@ impl DeviceBatch for Capacitors {
     }
 }
 
-/// A source, 1 kohm, one capacitor to ground, 5 kohm, another one to ground, and one between the two.
+/// A source, 1 kohm, one capacitor to ground, 5 kohm, another one to ground, and one between the two. And
+/// one that is short-circuited and always counts along the way: no derivatives are kept beside such a
+/// one, so the steps are the same whatever the others know.
 fn network(source: Source, along: bool, threads: usize) -> Simulator {
     let mut c = Circuit::new("");
     let [s, a, b] = ["s", "a", "b"].map(|n| c.node(n));
@@ -117,8 +120,9 @@ fn network(source: Source, along: bool, threads: usize) -> Simulator {
     for (name, nodes) in [("d1", [a, GROUND]), ("d2", [b, GROUND]), ("d3", [a, b])] {
         c.add(Device::new(name, Kind::Diode, &nodes).with_model(model)).unwrap();
     }
-    let own = Builder { along };
-    let mut builders: Vec<&dyn DeviceBuilder> = vec![&own];
+    c.add(Device::new("along", Kind::Diode, &[s, s]).with_model(model)).unwrap();
+    let (own, short) = (Builder { along }, Builder { along: true });
+    let mut builders: Vec<&dyn DeviceBuilder> = vec![&own, &short];
     builders.extend(sumac_models::builders());
     Simulator::new(c, &builders).unwrap()
 }

@@ -9,7 +9,7 @@ use crate::signals::{check_transient, Record};
 use crate::{builders, Control, Design, Error, ErrorKind, Inputs, Progress, TranSpec};
 use sumac_circuit::{longest_step, Analysis, Circuit, DeviceId, NodeId, Output, Sweep, SweepList, SweepScale, SweepTarget, GROUND};
 use sumac_device::{System, Unknown, UnknownKind};
-use sumac_engine::{By, Cancel, ErrorTerm, Mark, Remark, Sensitivity, SetBy, Simulator};
+use sumac_engine::{By, Cancel, ErrorTerm, FactorFor, Mark, Remark, Sensitivity, SetBy, Simulator, SolveFor};
 use sumac_num::{math, real};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
@@ -45,8 +45,14 @@ impl Stats {
         let one = |r: &Report| {
             // Only a transient analysis has steps.
             let steps = if r.analysis == "tran" {
-                let (set_by, error_term) = (counts(&SetBy::NAMES, &r.work.set_by), counts(&ErrorTerm::NAMES, &r.work.error_term));
-                format!(",\"set_by\":{set_by},\"error_term\":{error_term}")
+                let w = &r.work;
+                let single = counts(
+                    &["tested", "passed", "kept_slopes", "growth_asked", "rows_after", "rows_within", "question_factorizations", "question_solves"],
+                    &[w.tested, w.passed, w.kept_slopes, w.growth_asked, w.rows_after, w.rows_within, w.question_factorizations, w.question_solves],
+                );
+                let (factored, solved) = (counts(&FactorFor::NAMES, &w.factorizations_for), counts(&SolveFor::NAMES, &w.solves_for));
+                let (set_by, error_term) = (counts(&SetBy::NAMES, &w.set_by), counts(&ErrorTerm::NAMES, &w.error_term));
+                format!(",{single},\"factorizations_for\":{{{factored}}},\"solves_for\":{{{solved}}},\"set_by\":{{{set_by}}},\"error_term\":{{{error_term}}}")
             } else {
                 String::new()
             };
@@ -71,10 +77,10 @@ impl Stats {
     }
 }
 
-/// Numbers with their names, as an object of JSON.
+/// Numbers with their names, as the members of an object of JSON.
 fn counts(names: &[&str], n: &[u64]) -> String {
     let all: Vec<_> = names.iter().zip(n).map(|(name, n)| format!("\"{name}\":{n}")).collect();
-    format!("{{{}}}", all.join(","))
+    all.join(",")
 }
 
 pub(crate) fn quote(s: &str) -> String {

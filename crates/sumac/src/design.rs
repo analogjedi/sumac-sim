@@ -341,7 +341,7 @@ fn apply(o: &mut sumac_circuit::Options, name: &str, v: f64) -> Result<(), Error
         "method" if v == 0.0 => o.method = Integration::Trapezoidal,
         "method" if v == 1.0 => o.method = Integration::Gear2,
         "method" if v == 2.0 => o.method = Integration::TrBdf2,
-        "method" => return Err(Error::argument("option 'method' is 0 (trapezoidal) or 1 (Gear)")),
+        "method" => return Err(Error::argument("option 'method' is 0 (trapezoidal), 1 (Gear) or 2 (TR-BDF2)")),
         _ => return Err(Error::argument(format!("unknown option '{name}'"))),
     }
     Ok(())

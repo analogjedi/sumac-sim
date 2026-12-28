@@ -16,6 +16,7 @@ mod drive;
 mod equations;
 mod error;
 mod few;
+mod fixed;
 mod follow;
 mod history;
 mod internals;
@@ -81,6 +82,24 @@ pub struct Stats {
     /// the factors.
     pub factorizations: u64,
     pub solves: u64,
+    /// The same by what they were for, in the order of [`FactorFor::NAMES`] and [`SolveFor::NAMES`].
+    /// Together they are `factorizations` and `solves`.
+    pub factorizations_for: [u64; FactorFor::NAMES.len()],
+    pub solves_for: [u64; SolveFor::NAMES.len()],
+    /// Steps drawn with derivatives and factors of an earlier point: each is an evaluation and a
+    /// factorization less.
+    pub kept_slopes: u64,
+    /// Points of a transient analysis that were put to the test whether they are a solution, and
+    /// how many of them passed.
+    pub tested: u64,
+    pub passed: u64,
+    /// How often it was asked, before a step, whether something grows faster than it can follow. One
+    /// answer may do for many steps.
+    pub growth_asked: u64,
+    /// Rows that were handed out beside those of the points: with what flows just after a corner, and
+    /// within a step.
+    pub rows_after: u64,
+    pub rows_within: u64,
     /// Steps that end with the currents that belong to their end, and those in which some device
     /// has turned.
     pub drawn: u64,
@@ -107,6 +126,9 @@ pub struct Stats {
     pub questions: u64,
     /// And how often only where a few of them are now that were close to growing.
     pub short_questions: u64,
+    /// Matrices and solutions of complex numbers that all these took.
+    pub question_factorizations: u64,
+    pub question_solves: u64,
     /// Transient steps that are shorter only for the sake of an oscillation that no error shows.
     pub limited_steps: u64,
     /// The accepted steps of transient analyses by what set their length, in the order of
@@ -180,6 +202,52 @@ pub enum ErrorTerm {
 impl ErrorTerm {
     pub const NAMES: [&'static str; 7] =
         ["miss", "guard", "currents_moved", "volts_over", "currents_over", "break", "not_drawn"];
+}
+
+/// What a transient analysis has factored a matrix for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FactorFor {
+    /// New derivatives of the devices.
+    Derivatives,
+    /// Derivatives that are there, with another length of the step or after another matrix.
+    Length,
+    /// The question whether something grows faster than a step can follow, see `growth_asked`.
+    Growth,
+    /// The signs of the pivots are others than those of a short step, and the reason is searched for.
+    Signs,
+    /// What flows just after a corner.
+    After,
+}
+
+impl FactorFor {
+    pub const NAMES: [&'static str; 5] = ["derivatives", "length", "growth", "signs", "after"];
+}
+
+/// What a transient analysis has solved its linear equations for. See "Drawn steps" in
+/// docs/architecture.md.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SolveFor {
+    /// Where straight lines lead from the committed point: the guess for the end of a step.
+    Ahead,
+    /// Newton's correction at a point where the devices were evaluated.
+    Correction,
+    /// The slopes at the end of a step, and how far the state is from the one that has them.
+    Slope,
+    Moved,
+    /// What the trapezoidal rule leaves out, and how much of the movement is taken back.
+    Third,
+    Back,
+    /// The error of a step that is not drawn, and that of two stages.
+    Estimate,
+    /// What the rounding of charges does to the currents of sources.
+    Rounding,
+    /// What flows just after a corner.
+    After,
+}
+
+impl SolveFor {
+    pub const NAMES: [&'static str; 9] =
+        ["ahead", "correction", "slope", "moved", "third", "back", "estimate", "rounding", "after"];
 }
 
 /// What a transient analysis should cover.
@@ -280,9 +348,10 @@ impl Core {
         self.stats.unheld += 1;
         if self.stats.unheld == 1 {
             let node = solver::describe(&self.eq.sys, u);
-            let what = if self.eq.sys.kind(u) == UnknownKind::Current { "flux" } else { "charge" };
+            let coil = self.eq.sys.kind(u) == UnknownKind::Current;
+            let (what, seen) = if coil { ("flux", "it changes in no time") } else { ("charge", "they show charge that has moved in no time") };
             self.warnings.push(format!(
-                "{node} moves by {by:.3} tolerances while the jump at t = {t:e} s lasts: its {what} is not held there (further ones are counted, not reported)"
+                "{node} moves by {by:.3} tolerances while the jump at t = {t:e} s lasts: its {what} is not held there (further ones are counted, not reported). Do not read the peaks of currents of sources around such times: {seen}"
             ));
         }
     }
@@ -964,7 +1033,15 @@ impl Simulator {
     /// the charge that a source has delivered: the [`Mark`] of a row says which. The last point is
     /// held back, as the step after it may still have a say in its currents.
     pub fn take_rows(&mut self) -> Vec<Row> {
-        self.stepper.as_mut().expect("no transient analysis has been started").take_rows()
+        let rows = self.stepper.as_mut().expect("no transient analysis has been started").take_rows();
+        for row in &rows {
+            match row.mark {
+                Mark::Point => {}
+                Mark::After => self.core.stats.rows_after += 1,
+                Mark::Within => self.core.stats.rows_within += 1,
+            }
+        }
+        rows
     }
     /// What is held back, for a run that ends here. If it goes on, [`Simulator::take_rows`] will
     /// have it.
@@ -980,8 +1057,10 @@ impl Simulator {
         self.stepper().interpolate(u, t)
     }
     /// Solve one step that ends at `limit` or earlier, without committing it.
-    /// Replaces an earlier proposal. Returns the time it reaches. A limit in the
-    /// present [`instant`] is reached as the circuit is now.
+    /// Replaces an earlier proposal, of which nothing remains but the counts of
+    /// [`Stats`]. Returns the time it reaches. A limit in the present [`instant`],
+    /// or so soon that no jump that begins here can be over, is reached as the
+    /// circuit is now.
     pub fn propose(&mut self, limit: f64) -> Result<f64, Error> {
         let s = self.stepper.as_mut().expect("no transient analysis has been started");
         if !(limit > s.time) {
@@ -992,7 +1071,10 @@ impl Simulator {
             w.look(&mut self.core, s)?;
         }
         let before = *self.core.stats;
-        let end = s.propose(&mut self.core, limit);
+        let mut end = s.propose(&mut self.core, limit);
+        if limit < self.stop && matches!(end, Err(Error::StepTooSmall { .. } | Error::NoRest { .. })) && s.wait(limit) {
+            end = Ok(limit);
+        }
         if let Some(w) = &mut self.watch {
             w.proposed(&before, &self.core.stats);
         }

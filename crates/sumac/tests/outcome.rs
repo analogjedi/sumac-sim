@@ -122,3 +122,23 @@ fn a_replaced_value_is_a_typed_one() {
     assert_eq!(d.alter("m1", 1.0).unwrap_err().kind, ErrorKind::Argument);
     assert_eq!(d.alter("r1", f64::NAN).unwrap_err().to_string(), "'r1' must be finite");
 }
+
+/// Which parameter to name helps only where the device exists.
+#[test]
+fn a_device_that_is_not_there_is_said_to_be_missing_with_or_without_a_value() {
+    let deck = "names\nv1 a 0 1\nl1 a b 1u\nl2 b c 1u\nl3 c 0 1u\nk1 l1 l2 l3 0.1\nq1 a b 0 n\nq2 a b 0 n m=0\n\
+                x1 a s\n.subckt s a\nm1 a a 0 0 p\n.ends\n.model n npn\n.model p nmos\n.op\n.end\n";
+    let mut d = design(deck);
+    let mut said = |target: &str| d.alter(target, 1.0).unwrap_err().to_string();
+    assert_eq!(said("q9"), "there is no element 'q9' (did you mean 'q1'?)");
+    assert_eq!(said("m1"), "there is no element 'm1'");
+    assert_eq!(said("X1.M2"), "there is no element 'x1.m2' (did you mean 'x1.m1'?)");
+    assert_eq!(said("m.x1.m2"), "there is no element 'x1.m2' (did you mean 'x1.m1'?)");
+    for (target, often) in [("q1", "area"), ("q2", "area"), ("x1.m1", "w"), ("m.x1.m1", "w")] {
+        let name = target.strip_prefix("m.").unwrap_or(target);
+        assert_eq!(said(target), format!("'{name}' has no value of its own: name the parameter, as in '{name}[{often}]'"));
+    }
+    // A netlist that cannot be worked out has nothing to look in.
+    let mut broken = design("broken\nr1 a 0 {nosuch}\n.op\n.end\n");
+    assert!(broken.alter("q9", 1.0).unwrap_err().to_string().contains("no value of its own"));
+}

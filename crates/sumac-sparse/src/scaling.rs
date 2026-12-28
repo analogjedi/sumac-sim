@@ -25,6 +25,7 @@ fn power(exponent: i64) -> f64 {
     f64::from_bits(((exponent.clamp(-LARGEST, LARGEST) + 1023) as u64) << 52)
 }
 
+#[derive(Clone)]
 pub struct Scaling {
     pub row: Vec<f64>,
     pub col: Vec<f64>,

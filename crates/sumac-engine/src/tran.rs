@@ -32,13 +32,13 @@ use crate::op::tolerance;
 use crate::reduced::Reduced;
 use crate::solver::{describe, finite, Reference, Solver};
 use crate::time::{instant, RESOLUTION};
-use crate::{Core, Error, ErrorTerm, Place, SetBy};
+use crate::{Core, Error, ErrorTerm, Place, SetBy, SolveFor};
 use drawn::{Breaks, Drawing, Growth};
 use event::{Before, Change, Search};
 use sumac_circuit::{Integration, Options};
 use sumac_device::{Limiting, Unknown, UnknownKind};
 use sumac_num::math;
-use jump::{Crossing, Departure};
+use jump::{Crossing, Departure, TakenBack};
 use newton::{Ahead, Of, Pace};
 use point::{settled, REACHED};
 pub use rows::{Mark, Row};
@@ -162,6 +162,11 @@ const SETTLES: f64 = 0.5;
 const NOTHING: f64 = 1e-3;
 /// Inner point of the two-stage methods: both stages then share one matrix.
 const GAMMA: f64 = 2.0 - std::f64::consts::SQRT_2;
+/// Volts, amperes or kelvins beyond which nothing is computed. The size alone is tested: what grows without
+/// bound gets there, and so does a circuit that is meant to be that large, which is stopped as well. Numbers end at
+/// 1.8e308, and the products that a step adds up end before that. From 5e302 V on the rows of a network that
+/// grows tenfold in 25 fs went up and down by chance and changed their sign, where 1e294 V had been right.
+const RUNAWAY: f64 = 1e200;
 
 /// The currents that do not count because they have no flux of their own, each with the nodes
 /// that it flows into. A source with an expression has its wiring in a batch of devices: one
@@ -261,9 +266,13 @@ pub(crate) struct Stepper {
     breaks: Breaks,
     /// For looks at devices that contain the time beside the present one.
     beside: Option<Box<Values>>,
+    /// See [`Proposal::quiet`]: the same for the step that led to the committed point.
+    quiet: bool,
     /// Slopes of all unknowns at the committed point, if the last step was drawn.
     slope0: Vec<f64>,
     slopes_known: bool,
+    /// See [`Proposal::may_ring`]: the same for the step that led to the committed point.
+    may_ring: bool,
     /// What the run hands out, if somebody wants it.
     rows: Option<Rows>,
     /// Steps since the last corner, whatever made it one.
@@ -326,6 +335,8 @@ pub(crate) struct Stepper {
     /// many it has refused since then.
     leap: f64,
     refusals: u32,
+    /// The same at the last committed point.
+    leap_kept: (f64, u32),
     /// See [`Stepper::move_charges`], and whether that has been done since the last look at
     /// the devices.
     left: Vec<f64>,
@@ -372,8 +383,9 @@ pub(crate) struct Stepper {
     seen: Vec<Vec<[f64; 2]>>,
     seen_next: Vec<Vec<[f64; 2]>>,
     acts_by_itself: bool,
-    /// Made when the first jump comes.
+    /// Made when the first jump comes. It may have come in this proposal.
     follow: Option<Box<Follow>>,
+    followed: bool,
     /// The present attempt crosses a point at which the equations have no solution
     /// that goes on from the last one.
     fold: bool,
@@ -397,6 +409,8 @@ pub(crate) struct Stepper {
     /// again, as nothing led on from where it had ended.
     departure: Option<Departure>,
     gone_back: bool,
+    /// What the present proposal has taken back of the result, if it has: see [`Stepper::go_back`].
+    taken_back: Option<Box<TakenBack>>,
     /// Whether the first of two stages is being solved, which starts from the
     /// committed point.
     first_stage: bool,
@@ -415,6 +429,13 @@ pub(crate) struct Stepper {
     kept_id: u64,
     last_id: u64,
     factored: Option<(u64, f64)>,
+    /// The same, had no proposal been replaced. The work of a factorization that is done once more only
+    /// because of that does not count, or it would have a say in when the watch asks.
+    counted: Option<(u64, f64)>,
+    /// The factors, though not the rest of what is made for a matrix, are again those of this one.
+    recalled: Option<(u64, f64)>,
+    /// The newest derivatives that have been in one, for the counts.
+    newest_factored: u64,
     /// The same at the last commit.
     factored_there: Option<(u64, f64)>,
     /// Where those derivatives were taken.
@@ -447,6 +468,10 @@ pub(crate) struct Stepper {
 struct Inner {
     time: f64,
     x: Vec<f64>,
+    /// What `x` was at the last committed step, once this proposal has `written` its own. A careful
+    /// search that follows on a jump begins there.
+    x_kept: Vec<f64>,
+    written: bool,
     /// The last correction, which is not in `x`.
     rest: Vec<f64>,
     q: Vec<f64>,
@@ -470,6 +495,15 @@ struct Proposal {
     two_stages: bool,
     /// Its end is drawn, so the slopes there are known.
     drawn: bool,
+    /// Its rates are twice the change of the charges per time less those that it began with, and no
+    /// drawing has replaced them. An error in those is in them as well, with the other sign, and however
+    /// short the step is. A second step like it would hand it on. Any circuit can come to this, wherever
+    /// two refusals have set its past aside and the end of the step that follows cannot be drawn.
+    may_ring: bool,
+    /// It has a past, its end is drawn with an error below [`QUIET`], and no device has changed its
+    /// state in it. So no error has a say in the length of the next step, and the next may begin with
+    /// the same derivatives: see `Stepper::may_keep_slopes`.
+    quiet: bool,
     /// Where what has jumped settles.
     settles: bool,
     /// It ends in the instant in which it begins.
@@ -683,8 +717,10 @@ impl Stepper {
             last_but_one: f64::INFINITY,
             breaks: Breaks::default(),
             beside: None,
+            quiet: false,
             slope0: zero(),
             slopes_known: false,
+            may_ring: false,
             rows: None,
             since: 0,
             settled: false,
@@ -719,6 +755,7 @@ impl Stepper {
             across: false,
             leap: 0.0,
             refusals: 0,
+            leap_kept: (0.0, 0),
             left: zero(),
             moved: false,
             current_there: zero(),
@@ -734,6 +771,7 @@ impl Stepper {
             before: None,
             departure: None,
             gone_back: false,
+            taken_back: None,
             first_stage: false,
             retry: false,
             steep: false,
@@ -743,6 +781,9 @@ impl Stepper {
             kept_id: 0,
             last_id: 0,
             factored: None,
+            counted: None,
+            recalled: None,
+            newest_factored: 0,
             factored_there: None,
             slopes_at: x.to_vec(),
             kept_at: x.to_vec(),
@@ -765,6 +806,7 @@ impl Stepper {
             seen_next: seen.clone(),
             seen,
             follow: None,
+            followed: false,
             fold: false,
             bend: None,
             pace: Pace::default(),
@@ -779,7 +821,7 @@ impl Stepper {
             x1: zero(),
             q1: zero(),
             rate1: zero(),
-            inner: Inner { time: 0.0, x: zero(), rest: zero(), q: zero(), rate: zero() },
+            inner: Inner { time: 0.0, x: zero(), x_kept: zero(), written: false, rest: zero(), q: zero(), rate: zero() },
             drive0: zero(),
             ahead: Ahead {
                 straight: zero(),
@@ -865,15 +907,60 @@ impl Stepper {
     }
 
     /// Solve one step that ends at `limit` or before, accurately enough to be
-    /// committed. Replaces any earlier proposal, of which nothing remains.
+    /// committed. Replaces any earlier proposal, of which nothing remains: see
+    /// [`Stepper::discard`].
     /// Returns the end of the step.
     pub fn propose(&mut self, core: &mut Core, limit: f64) -> Result<f64, Error> {
+        self.discard();
+        if !self.tried {
+            self.solver.mark();
+            self.followed = self.follow.is_some();
+            self.follow.iter_mut().for_each(|f| f.solver().mark());
+        }
         loop {
             match self.try_steps(core, limit) {
                 Err(Error::StepTooSmall { .. } | Error::NoRest { .. }) if self.go_back() => {}
                 done => return done,
             }
         }
+    }
+
+    /// Propose to stay at the committed point until `limit`. The next step begins at that point all the same.
+    fn stand_still(&mut self, limit: f64) {
+        self.x1.copy_from_slice(self.history.newest());
+        self.proposal = Some(Proposal {
+            time: limit,
+            next_h: self.h,
+            points: self.history.len(),
+            two_stages: false,
+            drawn: false,
+            may_ring: false,
+            quiet: false,
+            settles: false,
+            still: true,
+            signs: None,
+            crossing: None,
+            jumps: self.jumps,
+            not_located: None,
+            start: None,
+            bent: None,
+            refused: false,
+            set_by: SetBy::End,
+            next_by: self.set_by,
+            error_term: ErrorTerm::NotDrawn,
+        });
+    }
+
+    /// No step that ends at `limit` leads on from the committed point. If the limit has come before the time
+    /// in which a jump may be crossed was over, propose to stay there until then: how long a crossing takes
+    /// decides nothing, so it may begin a little later. Returns whether that is so.
+    pub fn wait(&mut self, limit: f64) -> bool {
+        self.discard();
+        let may = limit - self.from() < self.longest_crossing();
+        if may {
+            self.stand_still(limit);
+        }
+        may
     }
 
     fn try_steps(&mut self, core: &mut Core, limit: f64) -> Result<f64, Error> {
@@ -892,31 +979,22 @@ impl Stepper {
             return Err(self.restless(core));
         }
         let from = self.from();
+        let newest = self.history.newest();
+        if newest.iter().fold(0.0, |most, x| greater(most, x.abs())) > RUNAWAY {
+            let u = (1..newest.len()).find(|&u| newest[u].abs() > RUNAWAY).expect("one is as large as the largest");
+            return Err(Error::RunsAway { time: from, unknown: describe(&core.eq.sys, u as Unknown), value: newest[u] });
+        }
         // Far from its end, an attempt tells times apart that would be one there.
-        let (shortest, last) = (self.instant(from), self.instant(limit.min(self.corner)));
+        let (mut shortest, last) = (self.instant(from), self.instant(limit.min(self.corner)));
         if limit - from < last {
             // Nothing happens within an instant.
-            self.x1.copy_from_slice(self.history.newest());
-            self.proposal = Some(Proposal {
-                time: limit,
-                next_h: self.h,
-                points: self.history.len(),
-                two_stages: false,
-                drawn: false,
-                settles: false,
-                still: true,
-                signs: None,
-                crossing: None,
-                jumps: self.jumps,
-                not_located: None,
-                start: None,
-                bent: None,
-                refused: false,
-                set_by: SetBy::End,
-                next_by: self.set_by,
-                error_term: ErrorTerm::NotDrawn,
-            });
+            self.stand_still(limit);
             return Ok(limit);
+        }
+        // The step has to go beyond a time until which the circuit has waited: see [`Stepper::wait`].
+        let waited = self.time - from;
+        if waited > shortest {
+            shortest += waited;
         }
         // A corner in the same instant as the limit is at the limit, as two corners
         // that close are one: in a step from the one to the other no wave moves.
@@ -952,7 +1030,7 @@ impl Stepper {
         let mut quick = self.quickness(shortest);
         // In a jump charge moves in no time, and the rates are its impulse. As long a step again
         // finds those that are left when it is over.
-        let mut settling = self.draws && self.across && !self.gone_back;
+        let mut settling = self.draws && self.across && !self.gone_back && self.last > waited;
         if self.acts_by_itself {
             for (next, seen) in self.seen_next.iter_mut().zip(&self.seen) {
                 next.copy_from_slice(seen);
@@ -1030,6 +1108,9 @@ impl Stepper {
                     t1 = if dt < left { from + dt } else { end };
                 }
             }
+            if t1 <= self.time {
+                (t1, dt) = if shortest < left - last { (from + shortest, shortest) } else { (end, left) };
+            }
             // The length that was asked for tells whether a shorter one exists. The step is as
             // long as its times are apart, or the rates would be those of another one.
             let asked = dt;
@@ -1039,7 +1120,7 @@ impl Stepper {
             let points_now = if jump || settling { 1 } else { points };
             let formula = self.formula(core.opt.method, dt, points_now);
             // Where the past was only set aside, after refusals, the rates still are what they were.
-            let from_rates = self.draws && points_now < 2 && !jump && !settling && self.history.len() > 1;
+            let from_rates = self.draws && points_now < 2 && !jump && !settling && self.history.len() > 1 && !self.may_ring;
             // The stages are shorter than the step, and are steps as well.
             let room = dt >= STAGES * shortest;
             let two_stages = room && !jump && !settling && !from_rates && (core.opt.method == Integration::TrBdf2 || points_now < 2);
@@ -1085,7 +1166,7 @@ impl Stepper {
             };
             // The shortest one is tried before giving up. Close to the end it is all
             // that is left.
-            let shortest_yet = asked <= shortest * (1.0 + 1e-9) || left < 2.0 * last;
+            let shortest_yet = asked <= shortest * (1.0 + 1e-9) || left < last + greater(last, shortest);
             if let Attempt::Diverged = attempt {
                 // Shorter ones may fail short of where a device has no value.
                 broken = self.no_value(core, jump).or(broken);
@@ -1123,6 +1204,9 @@ impl Stepper {
                         points: points_now,
                         two_stages,
                         drawn: self.is_drawn && !jump,
+                        may_ring: from_rates && !self.is_drawn,
+                        quiet: self.is_drawn && !jump && !settling && points_now > 1 && error < QUIET
+                            && self.values.new_memory == self.values.memory,
                         settles: settling,
                         still: false,
                         signs: self.signs_next.take(),
@@ -1242,7 +1326,10 @@ impl Stepper {
     /// change direction here for a reason this module does not know about.
     pub fn commit(&mut self, core: &mut Core, corner: bool) {
         let p = self.proposal.take().expect("no step is proposed");
+        self.taken_back = None;
+        self.leap_kept = (self.leap, self.refusals);
         self.is_held &= !p.still;
+        self.quiet = p.quiet;
         core.stats.limited_steps += u64::from(self.is_held);
         core.stats.set_by[p.set_by as usize] += 1;
         core.stats.error_term[p.error_term as usize] += 1;
@@ -1256,8 +1343,8 @@ impl Stepper {
         }
         self.history.keep(p.points);
         self.pace_kept = self.pace;
-        self.factored_there = self.factored;
-        self.written = false;
+        self.factored_there = self.counted;
+        (self.written, self.inner.written) = (false, false);
         self.tried = false;
         if p.still {
             // The next step begins where the solution is from, and crosses what
@@ -1308,6 +1395,7 @@ impl Stepper {
             self.remember_departure(p.crossing);
         }
         self.slopes_known = p.drawn;
+        self.may_ring = p.may_ring;
         if p.drawn {
             core.stats.drawn += 1;
             let d = self.drawing.as_mut().expect("in place between the steps");
@@ -1486,13 +1574,22 @@ impl Stepper {
         }
     }
 
+    /// The next corner of the sources.
+    pub fn corner(&self) -> f64 {
+        self.corner
+    }
+    /// See [`Drive::resting`].
+    pub fn resting<'a>(&self, drive: &'a Drive, stop: f64) -> impl Iterator<Item = bool> + 'a {
+        drive.resting(self.time, self.instant(self.time), stop)
+    }
+
     fn at_corner(&self) -> bool {
         self.corner - self.time <= self.instant(self.time)
     }
 
     /// Waveforms may have a corner at the present time: start afresh from here.
     pub fn restart(&mut self, drive: &Drive) {
-        self.proposal = None;
+        self.discard();
         // Several calls at one time are one corner.
         let again = self.history.len() < 2;
         (self.row, self.since, self.settled) = (0, 0, false);
@@ -1628,6 +1725,9 @@ impl Stepper {
             return Ok(failed);
         }
         self.finish(core, alpha);
+        if !std::mem::replace(&mut self.inner.written, true) {
+            std::mem::swap(&mut self.inner.x, &mut self.inner.x_kept);
+        }
         self.inner.x.copy_from_slice(&self.x1);
         self.inner.rest.copy_from_slice(&self.dx);
         std::mem::swap(&mut self.inner.q, &mut self.q1);
@@ -1770,7 +1870,7 @@ impl Stepper {
             (self.scratch, self.noise) = (rounded, noise);
             return error;
         }
-        if !self.solve(core, &rounded, &mut noise) {
+        if !self.solve(core, &rounded, &mut noise, SolveFor::Rounding) {
             noise.fill(0.0);
         }
         // Between two charges the noise of both may cancel in the sum, but not in the circuit.

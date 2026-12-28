@@ -1064,7 +1064,7 @@ class Kinds(unittest.TestCase):
 
 
 class Campaign(unittest.TestCase):
-    def test_the_list_of_what_the_trunk_does(self):
+    def test_the_list_of_what_the_engine_does(self):
         last, known = fuzz.expected()
         self.assertTrue(set(known) <= set(range(1, last + 1)))
         for what in known.values():

@@ -24,7 +24,7 @@ pub const GROWTH: f64 = 1e6;
 
 /// An order of the rows and columns that puts the intended pivots on the
 /// diagonal.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Order {
     /// Original row and column at each place.
     pub row: Vec<u32>,
@@ -62,7 +62,7 @@ pub struct Arranged<'a, T> {
 
 /// Factors by columns. Pivot `k` is in column place `k` and row place
 /// `row_at[k]` of the [`Order`] they were computed with.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Columns<T> {
     /// L without its unit diagonal. Rows are places.
     pub l_ptr: Vec<u32>,
@@ -145,7 +145,7 @@ pub struct Limits {
 }
 
 /// Working storage for choosing pivots.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Pivoting<T> {
     x: Vec<T>,
     /// Column for which each row was last reached.

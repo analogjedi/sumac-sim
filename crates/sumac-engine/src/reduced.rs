@@ -11,6 +11,7 @@
 
 use crate::equations::{members, pieces, with_lanes, Equations, Gather, Lanes, Shared, Values, Workspace, SMALL};
 use crate::few::{are_few, Inside};
+use crate::fixed::{with_pattern, Fixed};
 use crate::joined::Joined;
 use crate::pool::Pool;
 use sumac_device::{Topology, Unknown, UnknownKind};
@@ -86,6 +87,14 @@ impl Plan {
         let factors = pivots.iter().map(|p| 1 + p.below.len() + p.right.len()).sum();
         Plan { n, n_outer, size, entry, pivots, left, factors }
     }
+    /// Whether this is the plan that the compiler has made for a known pattern. The entries are the same
+    /// ([`Fixed::of`]), so with the same order of the pivots all that follows from them is as well.
+    fn is(&self, fixed: Fixed) -> bool {
+        fixed.pattern().is_some_and(|p| {
+            let size = (self.n, self.n_outer, self.factors) == (p.n, p.n - p.n_private, p.factors);
+            size && self.pivots.iter().map(|v| v.k).eq(p.order()) && self.left.iter().map(|&(r, c, _)| (r, c)).eq(p.left())
+        })
+    }
 }
 
 /// Where one batch's numbers start.
@@ -104,6 +113,8 @@ pub(crate) struct Reduced {
     g0: Vec<f64>,
     c0: Vec<f64>,
     plans: Vec<Plan>,
+    /// The known pattern of each batch whose plan is the one that the compiler has made.
+    fixed: Vec<Fixed>,
     starts: Vec<Start>,
     matrix: Gather,
     rows: Gather,
@@ -118,6 +129,10 @@ pub(crate) struct Reduced {
     whole: bool,
     /// The same elimination for a circuit of a few devices.
     few: Option<Inside>,
+    /// What the private unknowns of these add to a right-hand side goes there without a sum in `r`.
+    direct: bool,
+    /// The local matrices of these.
+    local: Vec<f64>,
     /// The large capacitors, if there are any, and the matrix without them. `pattern` is then that
     /// of the matrix with them.
     joined: Option<(Joined, Vec<f64>)>,
@@ -150,15 +165,22 @@ impl Reduced {
         let (mut starts, mut end) = (Vec::new(), Start::default());
         let (mut sources, mut row_pairs) = (Vec::new(), Vec::new());
         let mut few = are_few(sys).then(Inside::default);
+        // Where the entries that are left are in the local matrices of a few devices.
+        let mut left = Vec::new();
+        // Where a device has one private unknown, each of its equations outside gets one number of it,
+        // and it is the same whether that is first subtracted from zero.
+        let direct = plans.iter().all(|p| p.pivots.len() <= 1);
         for (b, p) in sys.batches.iter().zip(&plans) {
             let (t, w) = (b.topology(), b.topology().block);
             starts.push(end);
             for (i, local) in t.index.chunks_exact(t.n_local).enumerate() {
                 let at = |start: usize, fields: usize, k: usize| (start + (i / w * fields + k) * w + i % w) as u32;
-                for (e, &(r, c, _)) in p.left.iter().enumerate() {
+                let first = few.as_mut().map_or(0, |few| few.room(p.size));
+                for (e, &(r, c, here)) in p.left.iter().enumerate() {
                     if let (Some(r), Some(c)) = (place[local[r] as usize], place[local[c] as usize]) {
                         entries.push((r, c));
                         sources.push(at(end.a, p.left.len(), e));
+                        left.push(first + here);
                     }
                 }
                 for (k, &u) in local[..p.n_outer].iter().enumerate().filter(|_| !p.pivots.is_empty()) {
@@ -167,18 +189,27 @@ impl Reduced {
                     }
                 }
                 let Some(few) = &mut few else { continue };
-                // As `forward` and `backward` go through the factors.
-                let mut next = 0;
+                let jl = t.jacobian_layout();
+                for (e, &to) in p.entry.iter().enumerate() {
+                    few.entry(eq.places[starts.len() - 1].jacobian + jl.at(i, e), first + to, !b.never_stores(e));
+                }
+                (0..p.size).filter(|at| !p.entry.contains(at)).for_each(|at| few.filled(first + at));
                 for (k, v) in p.pivots.iter().enumerate() {
-                    let factor = |k: usize| at(end.factors, p.factors, next + k) as usize;
                     let own = |k: usize| at(end.own, p.pivots.len(), k) as usize;
-                    let below = || v.below.iter().enumerate().map(|(e, &(row, _))| (factor(1 + e), row));
-                    let outer = below().filter(|b| b.1 < p.n_outer).map(|(f, row)| (f, at(end.r, p.n_outer, row) as usize));
-                    let place = |row: usize| p.pivots.iter().position(|v| v.k == row).expect("it is eliminated later");
-                    let inner = below().filter(|b| b.1 >= p.n_outer).map(|(f, row)| (f, own(place(row))));
-                    let right = v.right.iter().enumerate().map(|(c, &(col, _))| (factor(1 + v.below.len() + c), local[col] as usize));
-                    few.add((local[v.k], own(k), factor(0)), outer, inner, right);
-                    next += 1 + v.below.len() + v.right.len();
+                    let below = || v.below.iter().map(|&(row, at)| (first + at, row));
+                    let to = |row: usize| match direct {
+                        true => place[local[row] as usize].map(|r| r as usize),
+                        false => Some(at(end.r, p.n_outer, row) as usize),
+                    };
+                    let outer = below().filter(|b| b.1 < p.n_outer).filter_map(|(f, row)| Some((f, to(row)?)));
+                    // Nobody asks what an equation of ground gets.
+                    let counts = |row: usize| row >= p.n_outer || to(row).is_some();
+                    let targets = v.below.iter().zip(v.target.chunks(v.right.len().max(1))).filter(|(b, _)| counts(b.0));
+                    let targets = targets.flat_map(|(_, targets)| targets.iter().map(|t| first + t));
+                    let pivot = |row: usize| p.pivots.iter().position(|v| v.k == row).expect("it is eliminated later");
+                    let inner = below().filter(|b| b.1 >= p.n_outer).map(|(f, row)| (f, own(pivot(row))));
+                    let right = v.right.iter().map(|&(col, at)| (first + at, local[col] as usize));
+                    few.add((local[v.k], own(k), first + v.diagonal), outer, inner, right, targets);
                 }
             }
             let blocks = t.n_blocks() * w;
@@ -196,6 +227,9 @@ impl Reduced {
         let pairs: Vec<(u32, u32)> = slot[n_linear..].iter().copied().zip(sources).collect();
         let matrix = Gather::new(pattern.nnz(), &pairs);
         let entry_pieces = pieces(0..pattern.nnz(), |k| (1 + matrix.of(k).len()) as f64);
+        if let Some(few) = &mut few {
+            left.iter().zip(&slot[n_linear..]).for_each(|(&from, &to)| few.left(from, to as usize));
+        }
         let joined = (!eq.links.is_empty()).then(|| {
             let joined = Joined::new(&pattern, &eq.links, |u| place[u as usize].map(|p| p as usize), false);
             (joined, vec![0.0; pattern.nnz()])
@@ -207,17 +241,20 @@ impl Reduced {
             unknown,
             g0,
             c0,
+            fixed: eq.compiled.iter().zip(&plans).map(|(c, p)| if p.is(c.fixed) { c.fixed } else { Fixed::No }).collect(),
             plans,
             starts,
             matrix,
             rows: Gather::new(n, &row_pairs),
             entry_pieces,
-            few,
             a: vec![0.0; end.a],
             r: vec![0.0; end.r],
             factors: vec![0.0; end.factors],
             own: vec![0.0; end.own],
+            local: vec![0.0; few.as_ref().map_or(0, Inside::places)],
             whole: sys.batches.iter().all(|b| b.topology().n_private == 0),
+            few,
+            direct,
         }
     }
 
@@ -225,6 +262,20 @@ impl Reduced {
     /// `a` receives the matrix that is left. Returns false if the matrix is
     /// singular inside a device.
     pub fn matrix(&mut self, eq: &Equations, v: &Values, alpha: f64, a: &mut [f64], pool: &mut Pool) -> bool {
+        if let Some(few) = &self.few {
+            let plain = self.joined.as_mut().map(|j| &mut j.1);
+            let into = plain.map_or(&mut *a, |plain| &mut plain[..]);
+            for (out, (g, c)) in into.iter_mut().zip(self.g0.iter().zip(&self.c0)) {
+                *out = g + alpha * c;
+            }
+            if !few.eliminate(&v.slopes.j, &v.slopes.jc, alpha, &mut self.local, into) {
+                return false;
+            }
+            if let Some((joined, plain)) = &self.joined {
+                joined.matrix(plain, alpha, None, a);
+            }
+            return true;
+        }
         let singular = AtomicBool::new(false);
         let (out_a, out_factors) = (Shared::new(&mut self.a), Shared::new(&mut self.factors));
         let work = pool.counter(eq.device_pieces.len());
@@ -242,7 +293,10 @@ impl Reduced {
                     };
                     let live = members(t, b).len();
                     let (j, jc) = (&v.slopes.j[from.clone()], &v.slopes.jc[from]);
-                    if !with_lanes!(t.block, eliminate(p, live, j, jc, alpha, a, factors)) {
+                    let good = with_pattern!(self.fixed[batch], fixed::eliminate(live, j, jc, alpha, a, factors), {
+                        with_lanes!(t.block, eliminate(p, live, j, jc, alpha, a, factors))
+                    });
+                    if !good {
                         singular.store(true, Relaxed);
                     }
                 }
@@ -296,7 +350,14 @@ impl Reduced {
             return;
         }
         if let Some(few) = &self.few {
-            few.forward(full, &self.factors, &mut self.r, &mut self.own);
+            if self.direct {
+                for (out, &u) in out.iter_mut().zip(&self.unknown) {
+                    *out = full[u as usize];
+                }
+                return few.forward(full, &self.local, out, &mut self.own);
+            }
+            self.r.fill(0.0);
+            few.forward(full, &self.local, &mut self.r, &mut self.own);
         } else {
             self.gather_blocks(eq, full, pool);
         }
@@ -319,7 +380,18 @@ impl Reduced {
                 let factors = &self.factors[part(start.factors, p.factors)];
                 // SAFETY: pieces never overlap, and each is taken once.
                 let (r, own) = unsafe { (out_r.part_mut(part(start.r, p.n_outer)), out_own.part_mut(part(start.own, p.pivots.len()))) };
-                with_lanes!(t.block, forward(p, t, blocks.clone(), full, factors, r, own));
+                if self.fixed[batch] == Fixed::No {
+                    with_lanes!(t.block, forward(p, t, blocks.clone(), full, factors, r, own));
+                    continue;
+                }
+                let (nf, nr, no) = (p.factors * t.block, p.n_outer * t.block, p.pivots.len() * t.block);
+                for (k, block) in blocks.clone().enumerate() {
+                    let index = eq.compiled[batch].index(block);
+                    let (r, own) = (&mut r[k * nr..][..nr], &mut own[k * no..][..no]);
+                    // SAFETY: `Equations::new` has checked that the unknowns are below the length of `full`,
+                    // which `gather` has.
+                    unsafe { with_pattern!(self.fixed[batch], fixed::forward(index, full, &factors[k * nf..][..nf], r, own), unreachable!()) };
+                }
             }
         });
     }
@@ -345,11 +417,12 @@ impl Reduced {
             return;
         }
         if let Some(few) = &self.few {
-            return few.backward(&self.factors, &self.own, full);
+            return few.backward(&self.local, &self.own, full);
         }
         self.expand_blocks(eq, full, pool);
     }
     fn expand_blocks(&self, eq: &Equations, full: &mut [f64], pool: &mut Pool) {
+        assert!(full.len() == eq.len());
         let full = Shared::new(full);
         let work = pool.counter(eq.device_pieces.len());
         pool.run(&|| {
@@ -362,9 +435,19 @@ impl Reduced {
                 let part = |start: usize, fields: usize| start + blocks.start * fields * t.block..start + blocks.end * fields * t.block;
                 let factors = &self.factors[part(start.factors, p.factors)];
                 let own = &self.own[part(start.own, p.pivots.len())];
-                // SAFETY: a private unknown belongs to one instance, and the
-                // others are only read.
-                unsafe { with_lanes!(t.block, backward(p, t, blocks.clone(), factors, own, &full)) }
+                if self.fixed[batch] == Fixed::No {
+                    // SAFETY: a private unknown belongs to one instance, and the
+                    // others are only read.
+                    unsafe { with_lanes!(t.block, backward(p, t, blocks.clone(), factors, own, &full)) }
+                    continue;
+                }
+                let (nf, no) = (p.factors * t.block, p.pivots.len() * t.block);
+                for (k, block) in blocks.clone().enumerate() {
+                    let index = eq.compiled[batch].index(block);
+                    // SAFETY: as above, and `Equations::new` has checked that the unknowns are below the
+                    // length of `full`.
+                    unsafe { with_pattern!(self.fixed[batch], fixed::backward(index, &factors[k * nf..][..nf], &own[k * no..][..no], full.first()), unreachable!()) };
+                }
             }
         });
     }
@@ -524,6 +607,74 @@ mod tests {
     use sumac_circuit::{Circuit, Device, Kind, ModelCard, ModelKind, Params, GROUND};
     use sumac_device::{lower, Limiting};
 
+    /// What is written out for a known pattern gives the same bits as the general way, whatever the
+    /// numbers are, with entries of both zeros among them.
+    #[test]
+    fn known_patterns_change_no_bit() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut random = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            match state % 11 {
+                0 => 0.0,
+                1 => -0.0,
+                k => (state >> 11) as f64 / (1u64 << 53) as f64 * [1e-6, 1.0, 1e3][k as usize % 3] - 1e-7,
+            }
+        };
+        let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan());
+        for (fixed, live) in [Fixed::Five, Fixed::Two].into_iter().flat_map(|f| (1..=4).map(move |l| (f, l))).cycle().take(4000) {
+            let p = fixed.pattern().unwrap();
+            // Each transistor has unknowns of its own inside, and may share those outside.
+            let n_outer = p.n - p.n_private;
+            let local = |i: usize| (0..p.n).map(move |k| if k < n_outer { ((i * k) % 5) as u32 } else { (5 + i * p.n + k) as u32 });
+            let index: Vec<u32> = (0..live).flat_map(local).collect();
+            let t = Topology {
+                devices: vec![0; live],
+                n_local: p.n,
+                n_private: p.n_private,
+                index: index.clone(),
+                jacobian: p.entries.to_vec(),
+                block: 4,
+                n_limit: 0,
+                n_memory: 0,
+                cost_ns: 1.0,
+            };
+            let plan = Plan::new(&t, p.n_private);
+            assert!(plan.is(fixed));
+            let mut full_index = index;
+            (live..4).for_each(|_| full_index.extend_from_within((live - 1) * p.n..live * p.n));
+            let ne = p.entries.len();
+            let j: Vec<f64> = (0..ne * 4).map(|_| random()).collect();
+            let jc: Vec<f64> = (0..ne * 4).map(|k| if p.stores(k / 4) { 1e-3 * random() } else { 0.0 }).collect();
+            let zero = |n: usize| (vec![0.0; n * 4], vec![0.0; n * 4]);
+            let (mut a, mut f) = (zero(plan.left.len()), zero(plan.factors));
+            let good = eliminate::<4>(&plan, live, &j, &jc, 1e3, &mut a.0, &mut f.0);
+            let also = with_pattern!(fixed, fixed::eliminate(live, &j, &jc, 1e3, &mut a.1, &mut f.1), unreachable!());
+            assert!(good == also && same(&a.0, &a.1) && same(&f.0, &f.1));
+            let full: Vec<f64> = (0..5 + 5 * p.n).map(|_| random()).collect();
+            let (mut r, mut own) = (zero(n_outer), zero(p.n_private));
+            forward::<4>(&plan, &t, 0..1, &full, &f.0, &mut r.0, &mut own.0);
+            // SAFETY: the unknowns are below the length of `full`.
+            unsafe { with_pattern!(fixed, fixed::forward(&full_index, &full, &f.0, &mut r.1, &mut own.1), unreachable!()) };
+            // What belongs to no transistor is never read again.
+            let alive = |v: &[f64]| -> Vec<f64> { v.chunks(4).flat_map(|c| c[..live].to_vec()).collect() };
+            assert!(same(&alive(&r.0), &alive(&r.1)) && same(&alive(&own.0), &alive(&own.1)));
+            let mut whole = (full.clone(), full.clone());
+            // SAFETY: nobody else is here.
+            unsafe {
+                backward::<4>(&plan, &t, 0..1, &f.0, &own.0, &Shared::new(&mut whole.0));
+                with_pattern!(fixed, fixed::backward(&full_index, &f.0, &own.1, whole.1.as_mut_ptr()), unreachable!());
+            }
+            assert!(same(&whole.0, &whole.1));
+            let mut q = zero(p.n);
+            crate::equations::move_charges::<4>(&t, 0..1, &jc, &full, &mut q.0);
+            // SAFETY: as above.
+            unsafe { with_pattern!(fixed, fixed::move_charges(&full_index, &jc, &full, &mut q.1), unreachable!()) };
+            assert!(same(&alive(&q.0), &alive(&q.1)));
+        }
+    }
+
     /// What is left out and put back solves the whole equations, also where the last block of
     /// devices is not full. A few devices are worked on by lists and more of them by blocks, with the
     /// same bits.
@@ -604,6 +755,9 @@ mod tests {
             reduced.expand(&eq, &mut rhs, &mut found, &mut pool);
             if reduced.few.take().is_some() {
                 by_lists[kind] += 1;
+                let few = solver.a.clone();
+                assert!(reduced.matrix(&eq, &v, alpha, &mut solver.a, &mut pool));
+                assert_eq!(few, solver.a, "{n} devices");
                 let (mut by_blocks, mut full) = (vec![0.0; rhs.len()], vec![0.0; eq.len()]);
                 reduced.reduce(&eq, &right, &mut by_blocks, &mut pool);
                 solver.solve_unchecked(&mut by_blocks);
