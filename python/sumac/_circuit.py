@@ -9,9 +9,10 @@ import operator
 import os
 
 from ._control import Progress, run_interruptible
+from ._cycle import EDGES, Cycle
 from ._errors import ArgumentError, BY_STATUS, SumacError, InternalError, StateError
 from ._handle import Handle, doubles, encode
-from ._lib import PROGRESS, lib
+from ._lib import CYCLE, PROGRESS, lib
 from ._outcome import Outcome
 from ._result import Result
 from ._sim import Simulation
@@ -25,6 +26,16 @@ _BINS = {"per-finger": 0, "total": 1}
 def _count(value, what):
     """For an unsigned parameter of C: ctypes would wrap a negative number."""
     value = int(value)
+    if not 0 <= value < 2**63:
+        raise ValueError(f"{what} must not be negative: {value}")
+    return value
+
+
+def _whole(value, what):
+    """For an unsigned whole-number parameter: rejects booleans and non-integers."""
+    if isinstance(value, bool):
+        raise TypeError(f"{what} must be a whole number, not {value!r}")
+    value = operator.index(value)
     if not 0 <= value < 2**63:
         raise ValueError(f"{what} must not be negative: {value}")
     return value
@@ -315,6 +326,137 @@ class Circuit:
             raise error
         return result
 
+    def cycles(
+        self,
+        signals,
+        *,
+        receive=None,
+        period=None,
+        source=None,
+        trigger=None,
+        level=None,
+        edge=None,
+        origin=None,
+        holdoff=None,
+        periods=1,
+        max_rows=0,
+        progress=None,
+        interval=0.1,
+        cancel=None,
+    ):
+        """Summarise each cycle of the circuit's one transient analysis without
+        keeping the waveform.
+
+        ``signals`` is an iterable of recorded signal names (``"v(out)"``, ``"i(vdd)"``).
+        Give one of ``period`` (seconds), ``source`` (name of a repeating ``PULSE``,
+        undamped ``SIN`` or repeating ``PWL`` source), or ``trigger`` with ``level``
+        (a recorded signal and threshold; ``edge`` is ``"rise"`` by default, ``"fall"``
+        or ``"cross"``, and ``holdoff`` defaults to ``0.0``). ``origin`` is when cycles
+        or crossing searches begin; ``None`` starts at the first recorded time of the
+        transient analysis, or with ``source`` at the source's delay (for ``PWL``,
+        delay plus the start of the repeated part).
+
+        When ``receive`` is given, it is called on this thread with each
+        :class:`sumac.Cycle` as soon as the cycle ends, keeping constant memory
+        however many cycles run, and ``None`` is returned. Returning ``False`` from
+        ``receive`` stops the run and raises :class:`sumac.Cancelled`; an exception
+        in ``receive`` stops the run and is raised here. When ``receive`` is omitted,
+        a list of all :class:`sumac.Cycle` objects is returned (and attached as
+        ``cycles`` to any :class:`sumac.SumacError` or ``KeyboardInterrupt``, up to
+        those handed over before the run stopped)."""
+        if isinstance(signals, (str, bytes)):
+            raise TypeError("signals must be a sequence of signal names, not a single string")
+        names = tuple(str(s) for s in signals)
+        if not names:
+            raise ValueError("signals must name at least one recorded signal")
+        modes = (period is not None) + (source is not None) + (trigger is not None)
+        if modes != 1:
+            raise ValueError("give exactly one of period, source or trigger")
+        if trigger is not None:
+            raw_trigger = str(trigger)
+            if raw_trigger.startswith("@") and "[" not in raw_trigger:
+                raise ValueError(
+                    f"'{raw_trigger}' names a source, not a recorded signal; use source= or '@device[quantity]'"
+                )
+            if level is None:
+                raise ValueError("trigger requires level")
+            edge_in = "rise" if edge is None else edge
+            if edge_in in EDGES:
+                edge_code = EDGES[edge_in]
+            elif not isinstance(edge_in, bool) and isinstance(edge_in, int) and edge_in in (0, 1, 2):
+                edge_code = int(edge_in)
+            else:
+                raise ValueError("edge is 'rise', 'fall' or 'cross'")
+            trig_arg = encode(raw_trigger)
+            period_val = 0.0
+            level_val = float(level)
+            holdoff_val = 0.0 if holdoff is None else float(holdoff)
+            if not math.isfinite(holdoff_val) or holdoff_val < 0.0:
+                raise ValueError("holdoff must be finite and not negative")
+        elif source is not None:
+            if level is not None or edge is not None or holdoff is not None:
+                raise ValueError("level, edge and holdoff apply only with trigger")
+            raw_source = str(source)
+            if "[" in raw_source:
+                raise ValueError(f"'{raw_source}' is a device quantity, not an independent source")
+            trig_arg = encode(raw_source if raw_source.startswith("@") else "@" + raw_source)
+            edge_code = 0
+            period_val = 0.0
+            level_val = 0.0
+            holdoff_val = 0.0
+        else:
+            if level is not None or edge is not None or holdoff is not None:
+                raise ValueError("level, edge and holdoff apply only with trigger")
+            trig_arg = None
+            edge_code = 0
+            period_val = float(period)
+            level_val = 0.0
+            holdoff_val = 0.0
+
+        periods_val = _whole(periods, "periods")
+        if periods_val == 0:
+            raise ValueError("periods must be at least 1")
+        max_rows_val = _whole(max_rows, "max_rows")
+        origin_val = math.nan if origin is None else float(origin)
+
+        c_names = (ctypes.c_char_p * len(names))(*[encode(n) for n in names])
+        count = len(names)
+
+        collected = [] if receive is None else None
+        consumer = collected.append if receive is None else receive
+
+        def run_native(mailbox, stop):
+            def on_cycle(_, index, start, end, points, complete, n_sig, values_ptr):
+                if mailbox.closed or stop.requested:
+                    return 1
+                copied = tuple(values_ptr[k] for k in range(10 * n_sig))
+                item = Cycle(int(index), float(start), float(end), int(points), bool(complete), names, copied)
+                return 0 if mailbox.send(item, stop) else 1
+
+            cb = CYCLE(on_cycle)
+            self._call(
+                lib.sumac_circuit_tran_cycles,
+                max_rows_val,
+                count,
+                c_names,
+                origin_val,
+                period_val,
+                periods_val,
+                trig_arg,
+                level_val,
+                edge_code,
+                holdoff_val,
+                cb,
+                None,
+            )
+
+        error = self._watched_stream(run_native, progress, interval, cancel, consumer)
+        if error is not None:
+            if collected is not None:
+                error.cycles = collected
+            raise error
+        return collected
+
     def simulate(self, *, raw=None, ascii=False, progress=None, interval=0.5, cancel=None, write_outside=False):
         """Everything the netlist asks for, as a :class:`sumac.Outcome`: one step for each
         value of ``.step`` and of a ``.temp`` list, or a single one. Each step is the run that
@@ -361,8 +503,12 @@ class Circuit:
         return [step.values for step in Outcome(pointer)]
 
     def _watched(self, start, progress, interval, cancel):
-        """Call ``start`` on another thread, stopped by ``cancel`` or Ctrl-C, while its progress
-        is reported on this one. Returns the exception to raise, if there is one."""
+        return self._watched_stream(lambda _mailbox, _stop: start(), progress, interval, cancel, None)
+
+    def _watched_stream(self, start, progress, interval, cancel, on_item):
+        """Call ``start(mailbox, stop)`` on another thread, stopped by ``cancel`` or Ctrl-C,
+        while its progress and streamed items are reported on this one. Returns the exception
+        to raise, if there is one."""
 
         def work(mailbox, stop):
             def report(_, *numbers):
@@ -373,13 +519,13 @@ class Circuit:
                 self._call(lib.sumac_circuit_set_progress, each, None, interval)
                 self._call(lib.sumac_circuit_set_cancel, stop.pointer)
                 try:
-                    start()
+                    start(mailbox, stop)
                 finally:
                     # The library must not keep a function that is about to go.
                     lib.sumac_circuit_set_progress(self._handle.pointer, PROGRESS(), None, 0.0)
                     lib.sumac_circuit_set_cancel(self._handle.pointer, None)
 
-        error, interrupt = run_interruptible(self._handle, cancel, work, progress)
+        error, interrupt = run_interruptible(self._handle, cancel, work, progress, on_item)
         if error is not None and not isinstance(error, SumacError):
             raise error
         # After an internal error the circuit answers nothing but that it is broken.
@@ -387,6 +533,8 @@ class Circuit:
             self.warnings = self._warnings()
             if error is not None:
                 error._noticed(self.warnings)
+            if interrupt is not None and isinstance(interrupt, SumacError):
+                interrupt._noticed(self.warnings)
         return interrupt or error
 
     def _warnings(self):

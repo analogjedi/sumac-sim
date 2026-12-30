@@ -8,7 +8,7 @@ import os
 import sys
 from ctypes import CFUNCTYPE, POINTER, c_char_p, c_double, c_int, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p
 
-API_VERSION = 5  # major * 1000 + minor of the header this file follows
+API_VERSION = 6  # major * 1000 + minor of the header this file follows
 
 _NAME = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
 
@@ -73,6 +73,8 @@ _PINT = POINTER(c_int)
 
 #: Called with user, analysis, reached, end, steps.
 PROGRESS = CFUNCTYPE(None, c_void_p, c_size_t, c_double, c_double, c_uint64)
+#: Called with user, index, start, end, points, complete, count, values.
+CYCLE = CFUNCTYPE(c_int, c_void_p, c_uint64, c_double, c_double, c_uint64, c_int, c_size_t, _PD)
 
 # Every function returns a status unless listed in _OTHER.
 _STATUS = {
@@ -113,6 +115,7 @@ _STATUS = {
     "circuit_warning_count": [_H, _PSIZE],
     "circuit_warning": [_H, c_size_t, _PSTR],
     "circuit_run": [_H, _STR, c_int, _PP],
+    "circuit_tran_cycles": [_H, c_size_t, c_size_t, _PSTR, _D, _D, c_uint64, _STR, _D, c_int, _D, CYCLE, c_void_p],
     "circuit_simulate": [_H, _H, _PP],
     "circuit_steps": [_H, _PP],
     "circuit_write_outside": [_H, c_int],

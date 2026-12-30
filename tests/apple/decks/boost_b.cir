@@ -1,0 +1,35 @@
+synchronous boost, SkyWater 5 V devices, drivers from the output of a 5 V rail
+.lib "@SKY@" sf
+.include "@FETS@"
+.subckt inv5 in out vdd k=1
+Xp out in vdd vdd pfet_5v w=10 l=0.5 copies={2*k}
+Xn out in 0 0 nfet_5v w=10 l=0.5 copies={k}
+.ends inv5
+.temp 85
+Vin vin 0 pwl(0 0 1u 2.5)
+Rin vin a 30m
+L1 a sw 1u
+Vdrv vdrv 0 5
+Vn gn0 0 pulse(0 5 2u 1n 1n 223.0n 500n)
+Vp gp0 0 pulse(5 0 2229.0n 1n 1n 263.0n 500n)
+Xa1 gn0 a1 vdrv inv5 k=3
+Xa2 a1 a2 vdrv inv5 k=12
+Xa3 a2 a3 vdrv inv5 k=30
+Xa4 a3 gn vdrv inv5 k=80
+Xb1 gp0 b1 vdrv inv5 k=3
+Xb2 b1 b2 vdrv inv5 k=12
+Xb3 b2 b3 vdrv inv5 k=30
+Xb4 b3 gp vdrv inv5 k=80
+Xn sw gn 0 0 nfet_5v w=10 l=0.5 copies=800
+Xp sw gp out out pfet_5v w=10 l=0.5 copies=1500
+Co out e 1u
+Re e 0 5m
+Rl out 0 400
+Il out 0 pwl(0 0 40u 0 40.1u 50m)
+.save v(out) v(sw) i(vin) i(vdrv) i(l1) v(gn) v(gp)
+.tran 2n 60u
+*WIN 0 5u
+*WIN 30u 40u
+*WIN 40u 45u
+*WIN 55u 60u
+.end

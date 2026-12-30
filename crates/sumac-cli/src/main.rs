@@ -4,12 +4,14 @@
 
 //! `sumac run <deck>`: do what a netlist asks for.
 
+use sumac::post::{CycleEdge, CycleView};
 use sumac::raw::{remove_file, Format, RawWriter};
-use sumac::{same_file, with_room, About, BinWidth, Cancel, Control, Design, Error, ErrorKind, Line, LoadOptions, PlotInfo, Rules, Sink, Step};
+use sumac::{same_file, with_room, About, BinWidth, Cancel, Control, CycleSpec, Design, Error, ErrorKind, Line, LoadOptions, Mark, PlotInfo, Rules, Sink, Step};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::io::Write;
+use std::fs::{File, OpenOptions};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::OnceLock;
@@ -19,6 +21,7 @@ const USAGE: &str = "usage: sumac run <deck> [--raw FILE] [--points-only] [--sta
                  [--reltol X] [--temp C] [--param NAME=VALUE]...
                  [--alter NAME=VALUE]... [--bin-width per-finger|total]
                  [--threads N] [--json] [--quiet] [--write-outside]
+                 [--cycle-summary FILE] [--cycle-period T | --cycle-source NAME | --cycle-trigger SIGNAL]
        sumac --version";
 
 const HELP: &str = "
@@ -41,6 +44,18 @@ prints the results. Warnings and errors go to standard error.
   --json              print the results as one JSON object, for a program to read
   --quiet             print no results, only warnings and errors
   --write-outside     let the netlist write files outside the current folder
+  --cycle-summary F   stream per-cycle summaries of one .tran analysis to F as CSV, without
+                      keeping the waveform; needs --cycle-period, --cycle-source or --cycle-trigger
+  --cycle-period T    cycle length in seconds (e.g. 500n)
+  --cycle-source NAME take the period and delay of a repeating PULSE, SIN or PWL source
+  --cycle-trigger SIG start cycles where recorded signal SIG crosses --cycle-level
+  --cycle-level X     threshold value that --cycle-trigger crosses
+  --cycle-edge WHICH  crossing direction for --cycle-trigger: rise (default), fall or cross
+  --cycle-origin T    time from which cycles or crossing searches begin (default: start of
+                      recorded data, or the source's delay with --cycle-source)
+  --cycle-holdoff T   dead time after an accepted crossing (default 0)
+  --cycle-periods N   number of periods or crossings per cycle (default 1)
+  --cycle-signal SIG  signal to summarise (may be repeated; default: all recorded signals)
 
 Numbers may have a SPICE suffix, as in 10u or 2meg. A value given here is used instead of
 all those that a .step or .temp card has for the same thing. The exit code is 0 if everything
@@ -62,6 +77,16 @@ struct Args {
     json: bool,
     quiet: bool,
     write_outside: bool,
+    cycle_summary: Option<PathBuf>,
+    cycle_period: Option<f64>,
+    cycle_source: Option<String>,
+    cycle_trigger: Option<String>,
+    cycle_level: Option<f64>,
+    cycle_edge: Option<CycleEdge>,
+    cycle_origin: Option<f64>,
+    cycle_holdoff: Option<f64>,
+    cycle_periods: Option<u64>,
+    cycle_signals: Vec<String>,
     help: bool,
 }
 
@@ -77,13 +102,30 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         // Only file names need not be text.
-        let option = arg.to_str().unwrap_or("");
-        let shown = arg.to_string_lossy();
-        let mut value = || match args.next() {
-            Some(v) if !v.to_str().is_some_and(|v| v.starts_with("--")) => Ok(v),
-            _ => Err(format!("{shown} needs a value")),
+        let raw_opt = arg.to_str().unwrap_or("");
+        let (option, inline) = if raw_opt.starts_with("--cycle-") {
+            match raw_opt.split_once('=') {
+                Some((k, v)) => (k, Some(OsString::from(v))),
+                None => (raw_opt, None),
+            }
+        } else {
+            (raw_opt, None)
         };
-        let text = |v: &OsString| v.to_str().map(str::to_owned).ok_or_else(|| format!("{shown}: not valid UTF-8"));
+        let shown = if inline.is_some() { std::borrow::Cow::Borrowed(option) } else { arg.to_string_lossy() };
+        let mut inline = inline;
+        let mut value = || {
+            if let Some(v) = inline.take() {
+                if v.is_empty() {
+                    return Err(format!("{shown} needs a value"));
+                }
+                return Ok(v);
+            }
+            match args.next() {
+                Some(v) if !v.to_str().is_some_and(|v| v.starts_with("--")) => Ok(v.clone()),
+                _ => Err(format!("{shown} needs a value")),
+            }
+        };
+        let text = |v: OsString| v.to_str().map(str::to_owned).ok_or_else(|| format!("{shown}: not valid UTF-8"));
         match option {
             "--raw" => out.raw = Some(value()?.into()),
             "--points-only" => out.points_only = true,
@@ -115,6 +157,71 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             "--json" => out.json = true,
             "--quiet" => out.quiet = true,
             "--write-outside" => out.write_outside = true,
+            "--cycle-summary" => out.cycle_summary = Some(value()?.into()),
+            "--cycle-period" => {
+                let t = number(option, &text(value()?)?)?;
+                if !(t > 0.0 && t.is_finite()) {
+                    return Err(format!("--cycle-period: '{t}' must be positive and finite"));
+                }
+                out.cycle_period = Some(t);
+            }
+            "--cycle-source" => {
+                let s = text(value()?)?;
+                if s.is_empty() {
+                    return Err("--cycle-source needs a source name".into());
+                }
+                out.cycle_source = Some(s);
+            }
+            "--cycle-trigger" => {
+                let s = text(value()?)?;
+                if s.is_empty() {
+                    return Err("--cycle-trigger needs a signal name".into());
+                }
+                out.cycle_trigger = Some(s);
+            }
+            "--cycle-level" => {
+                let x = number(option, &text(value()?)?)?;
+                if !x.is_finite() {
+                    return Err(format!("--cycle-level: '{x}' must be finite"));
+                }
+                out.cycle_level = Some(x);
+            }
+            "--cycle-edge" => {
+                out.cycle_edge = Some(match text(value()?)?.as_str() {
+                    "cross" => CycleEdge::Cross,
+                    "rise" => CycleEdge::Rise,
+                    "fall" => CycleEdge::Fall,
+                    other => return Err(format!("--cycle-edge {other}: expected rise, fall or cross")),
+                });
+            }
+            "--cycle-origin" => {
+                let t = number(option, &text(value()?)?)?;
+                if !(t >= 0.0 && t.is_finite()) {
+                    return Err(format!("--cycle-origin: '{t}' must not be negative"));
+                }
+                out.cycle_origin = Some(t);
+            }
+            "--cycle-holdoff" => {
+                let t = number(option, &text(value()?)?)?;
+                if !(t >= 0.0 && t.is_finite()) {
+                    return Err(format!("--cycle-holdoff: '{t}' must not be negative"));
+                }
+                out.cycle_holdoff = Some(t);
+            }
+            "--cycle-periods" => {
+                let v = text(value()?)?;
+                let n: u64 = v.parse().ok().filter(|&n| n >= 1).ok_or_else(|| {
+                    format!("--cycle-periods {v}: expected a positive whole number")
+                })?;
+                out.cycle_periods = Some(n);
+            }
+            "--cycle-signal" => {
+                let s = text(value()?)?;
+                if s.is_empty() {
+                    return Err("--cycle-signal needs a signal name".into());
+                }
+                out.cycle_signals.push(s);
+            }
             "--help" | "-h" => {
                 out.help = true;
                 return Ok(out);
@@ -128,9 +235,44 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
         }
     }
     out.deck = deck.ok_or("no deck given")?;
-    if let (Some(raw), Some(stats)) = (&out.raw, &out.stats) {
-        if same_file(raw, stats) {
-            return Err("--raw and --stats name the same file".into());
+    let has_cycle_opts = out.cycle_period.is_some()
+        || out.cycle_source.is_some()
+        || out.cycle_trigger.is_some()
+        || out.cycle_level.is_some()
+        || out.cycle_edge.is_some()
+        || out.cycle_origin.is_some()
+        || out.cycle_holdoff.is_some()
+        || out.cycle_periods.is_some()
+        || !out.cycle_signals.is_empty();
+    if out.cycle_summary.is_none() && has_cycle_opts {
+        return Err("cycle options require --cycle-summary FILE".into());
+    }
+    if out.cycle_summary.is_some() {
+        let modes = usize::from(out.cycle_period.is_some())
+            + usize::from(out.cycle_source.is_some())
+            + usize::from(out.cycle_trigger.is_some());
+        if modes == 0 {
+            return Err("--cycle-summary needs --cycle-period, --cycle-source or --cycle-trigger".into());
+        }
+        if modes > 1 {
+            return Err("give only one of --cycle-period, --cycle-source and --cycle-trigger".into());
+        }
+        if out.cycle_trigger.is_some() {
+            if out.cycle_level.is_none() {
+                return Err("--cycle-trigger needs --cycle-level X".into());
+            }
+        } else if out.cycle_level.is_some() || out.cycle_edge.is_some() || out.cycle_holdoff.is_some() {
+            return Err("--cycle-level, --cycle-edge and --cycle-holdoff apply only with --cycle-trigger".into());
+        }
+    }
+    let named = [(&out.raw, "--raw"), (&out.stats, "--stats"), (&out.cycle_summary, "--cycle-summary")];
+    for i in 0..named.len() {
+        for j in (i + 1)..named.len() {
+            if let (Some(a), Some(b)) = (named[i].0, named[j].0) {
+                if same_file(a, b) {
+                    return Err(format!("{} and {} name the same file", named[i].1, named[j].1));
+                }
+            }
         }
     }
     Ok(out)
@@ -151,6 +293,9 @@ impl Sink for Output {
     }
     fn point(&mut self, row: &[f64]) -> Result<(), Error> {
         self.raw.as_mut().map_or(Ok(()), |w| w.point(row))
+    }
+    fn row(&mut self, row: &[f64], mark: Mark) -> Result<(), Error> {
+        self.raw.as_mut().map_or(Ok(()), |w| w.row(row, mark))
     }
     fn points_only(&self) -> bool {
         self.points_only
@@ -366,11 +511,145 @@ impl Shown<'_> {
     }
 }
 
+fn cycle_spec(args: &Args) -> CycleSpec {
+    let periods = args.cycle_periods.unwrap_or(1);
+    if let Some(period) = args.cycle_period {
+        CycleSpec::Period { origin: args.cycle_origin, period, periods }
+    } else if let Some(source) = &args.cycle_source {
+        CycleSpec::Source { source: source.clone(), origin: args.cycle_origin, periods }
+    } else {
+        CycleSpec::Crossing {
+            signal: args.cycle_trigger.clone().expect("validated in parse"),
+            level: args.cycle_level.expect("validated in parse"),
+            edge: args.cycle_edge.unwrap_or(CycleEdge::Rise),
+            origin: args.cycle_origin,
+            holdoff: args.cycle_holdoff.unwrap_or(0.0),
+            periods,
+            peak: None,
+        }
+    }
+}
+
+/// Checks that `path` can be opened for writing without touching any existing file.
+fn check_writable(path: &Path) -> Result<PathBuf, String> {
+    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+    let full = std::path::absolute(path).map_err(fail)?;
+    match OpenOptions::new().write(true).create_new(true).open(&full) {
+        Ok(_) => std::fs::remove_file(&full).map_err(fail)?,
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(fail(e)),
+        Err(_) => {
+            let there = full.exists();
+            OpenOptions::new().write(true).create(true).truncate(false).open(&full).map_err(fail)?;
+            if !there {
+                remove_file(&full).map_err(fail)?;
+            }
+        }
+    }
+    Ok(full)
+}
+
+fn csv_cell(out: &mut impl Write, text: &str) -> std::io::Result<()> {
+    if text.contains([',', '"', '\n', '\r']) {
+        out.write_all(b"\"")?;
+        for b in text.bytes() {
+            if b == b'"' {
+                out.write_all(b"\"\"")?;
+            } else {
+                out.write_all(&[b])?;
+            }
+        }
+        out.write_all(b"\"")
+    } else {
+        out.write_all(text.as_bytes())
+    }
+}
+
+struct CycleWriter {
+    name: PathBuf,
+    path: PathBuf,
+    out: Option<BufWriter<File>>,
+    last_end: Option<f64>,
+    io_error: Option<std::io::Error>,
+}
+
+impl CycleWriter {
+    fn create(path: &Path) -> Result<Self, String> {
+        let full = check_writable(path)?;
+        Ok(CycleWriter { name: path.to_path_buf(), path: full, out: None, last_end: None, io_error: None })
+    }
+
+    fn ensure_open(&mut self) -> std::io::Result<&mut BufWriter<File>> {
+        if self.out.is_none() {
+            let mut w = BufWriter::new(File::create(&self.path)?);
+            w.write_all(
+                b"cycle,t_start,t_end,points,complete,signal,integ,avg,rms,min,min_at,max,max_at,pp,first,last\n",
+            )?;
+            self.out = Some(w);
+        }
+        Ok(self.out.as_mut().expect("just created"))
+    }
+
+    fn write_cycle(&mut self, names: &[String], view: CycleView<'_>) -> bool {
+        let mut step = || -> std::io::Result<()> {
+            let w = self.ensure_open()?;
+            let complete = u8::from(view.complete);
+            for (name, s) in names.iter().zip(view.signals) {
+                write!(w, "{},{},{},{},{},", view.index, view.start, view.end, view.points, complete)?;
+                csv_cell(w, name)?;
+                writeln!(
+                    w,
+                    ",{},{},{},{},{},{},{},{},{},{}",
+                    s.integ, s.avg, s.rms, s.min, s.min_at, s.max, s.max_at, s.pp, s.first, s.last
+                )?;
+            }
+            Ok(())
+        };
+        match step() {
+            Ok(()) => {
+                self.last_end = Some(view.end);
+                true
+            }
+            Err(e) => {
+                self.io_error = Some(e);
+                false
+            }
+        }
+    }
+
+    fn finish(mut self, computed: bool, complete_run: bool, stopped_at: Option<f64>) -> Result<(), String> {
+        let name = self.name.display().to_string();
+        if let Some(e) = self.io_error.take() {
+            return Err(format!("{name}: {e}"));
+        }
+        if !computed && self.out.is_none() {
+            return remove_file(&self.path).map_err(|e| format!("{name}: {e}"));
+        }
+        if computed && self.out.is_none() {
+            self.ensure_open().map_err(|e| format!("{name}: {e}"))?;
+        }
+        if let Some(mut w) = self.out.take() {
+            let at = match (stopped_at, self.last_end) {
+                (Some(a), Some(b)) => Some(if a >= b { a } else { b }),
+                (a, b) => a.or(b),
+            };
+            let trailer = if complete_run {
+                writeln!(w, "# end of run: complete")
+            } else if let Some(t) = at {
+                writeln!(w, "# end of run: INCOMPLETE, stopped at t = {t:e} s")
+            } else {
+                writeln!(w, "# end of run: INCOMPLETE, stopped before the first row")
+            };
+            trailer.and_then(|()| w.flush()).map_err(|e| format!("{name}: {e}"))?;
+        }
+        Ok(())
+    }
+}
+
 fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Result<Outcome, String> {
     let started = Instant::now();
     let mut design = load(args).map_err(told)?;
     let load_s = started.elapsed().as_secs_f64();
-    for output in [&args.raw, &args.stats].into_iter().flatten() {
+    for output in [&args.raw, &args.stats, &args.cycle_summary].into_iter().flatten() {
         design.inputs().check_output(output).map_err(|e| e.to_string())?;
     }
     // Until here there is nothing to save, and Ctrl-C ends the program.
@@ -380,7 +659,7 @@ fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Re
         deck: args.deck.display().to_string(),
         title: design.title().to_string(),
         program: concat!("sumac ", env!("CARGO_PKG_VERSION")).into(),
-        raw: args.raw.is_some(),
+        raw: args.raw.is_some() || args.cycle_summary.is_some(),
         exit: 0,
     };
     let (head, begun) = (about.head(), Cell::new(false));
@@ -409,27 +688,56 @@ fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Re
         outcome: Outcome::Success,
     };
     let writer = args.raw.as_deref().map(|p| RawWriter::create(p, Format::Binary)).transpose().map_err(told)?;
+    let mut cycle_writer = args.cycle_summary.as_deref().map(CycleWriter::create).transpose()?;
     let mut output = Output { raw: writer, points_only: args.points_only, plots: 0 };
     let mut control = Control::new(CANCEL.get().cloned().unwrap_or_default()).on_line(&mut line);
-    let outputs = [&args.raw, &args.stats].into_iter().flatten().cloned().collect();
-    let rules = Rules { write_outside: args.write_outside, outputs, ..Rules::default() };
-    let mut show = |step| {
-        shown.step(step);
-        Ok(())
-    };
-    match design.simulate_into(&rules, &mut control, Some(&mut output), &mut show) {
-        Ok(outcome) => shown.end(&outcome.warnings),
-        // Before the first step.
-        Err(e) if e.kind == ErrorKind::Cancelled => shown.outcome = Outcome::Interrupted,
-        Err(e) => return Err(told(e)),
+
+    let mut cycle_stopped_at: Option<f64> = None;
+    if let Some(cw) = &mut cycle_writer {
+        let spec = cycle_spec(args);
+        let sig_refs: Vec<&str> = args.cycle_signals.iter().map(String::as_str).collect();
+        let mut receive = |names: &[String], view: CycleView<'_>| cw.write_cycle(names, view);
+        match design.run_cycles_step(&spec, &sig_refs, true, Some(&mut output), &mut control, &mut receive) {
+            Ok(step) => {
+                if let Some(io_err) = cw.io_error.take() {
+                    let msg = format!("{}: {io_err}", cw.name.display());
+                    let _ = output.raw.map_or(Ok(()), RawWriter::finish);
+                    return Err(msg);
+                }
+                cycle_stopped_at = step.reached_scale();
+                let warnings = step.run.as_ref().map_or(Vec::new(), |r| r.warnings.clone());
+                shown.step(step);
+                shown.end(&warnings);
+            }
+            Err(e) if e.kind == ErrorKind::Cancelled => shown.outcome = Outcome::Interrupted,
+            Err(e) => return Err(told(e)),
+        }
+    } else {
+        let outputs = [&args.raw, &args.stats].into_iter().flatten().cloned().collect();
+        let rules = Rules { write_outside: args.write_outside, outputs, ..Rules::default() };
+        let mut show = |step| {
+            shown.step(step);
+            Ok(())
+        };
+        match design.simulate_into(&rules, &mut control, Some(&mut output), &mut show) {
+            Ok(outcome) => shown.end(&outcome.warnings),
+            // Before the first step.
+            Err(e) if e.kind == ErrorKind::Cancelled => shown.outcome = Outcome::Interrupted,
+            Err(e) => return Err(told(e)),
+        }
     }
     // What goes wrong here must not cost the user the messages of the analyses.
     let written = output.raw.map_or(Ok(()), RawWriter::finish);
     let computed = output.plots > 0;
+    let complete_run = shown.outcome == Outcome::Success;
+    let cycles_written = cycle_writer.map_or(Ok(()), |cw| cw.finish(computed, complete_run, cycle_stopped_at));
     let interrupted = shown.outcome == Outcome::Interrupted;
     let none_left = |path: &Path| eprintln!("{}: no file is left, nothing was computed", path.display());
     if let Some(raw) = args.raw.as_deref().filter(|_| !computed && written.is_ok()) {
         none_left(raw);
+    }
+    if let Some(cycles) = args.cycle_summary.as_deref().filter(|_| !computed && cycles_written.is_ok()) {
+        none_left(cycles);
     }
     if let Some(path) = args.stats.as_deref().filter(|_| interrupted && !computed) {
         // One from an earlier run would be taken for that of this one.
@@ -444,12 +752,16 @@ fn execute(args: &Args, load: impl FnOnce(&Args) -> Result<Design, Error>) -> Re
         let what = if computed { "is not complete" } else { "is not of this run and could not be removed" };
         return Err(format!("the raw file {what}: {e}"));
     }
+    cycles_written?;
     if interrupted {
         if shown.left_out > 0 {
             eprintln!("interrupted: {} of {} steps were not run", shown.left_out, shown.of);
         }
         if let Some(raw) = args.raw.as_ref().filter(|_| computed) {
             eprintln!("interrupted: {} holds what was computed until then", raw.display());
+        }
+        if let Some(cycles) = args.cycle_summary.as_ref().filter(|_| computed) {
+            eprintln!("interrupted: {} holds the cycles computed until then", cycles.display());
         }
     }
     Ok(shown.outcome)
@@ -564,21 +876,91 @@ mod tests {
         // A parameter that cannot be applied is an error, not ignored.
         a.params.push(("w".into(), 1.0));
         assert!(execute(&a, divider(false)).unwrap_err().contains("'w'"));
+        a.params.clear();
+
+        // `--cycle-summary` alongside `--raw` and `--points-only` thins the raw file while keeping
+        // identical cycle charge and RMS bits from `Within` rows.
+        let (raw_all, raw_pts, csv_all, csv_pts) = (
+            dir.join("all.raw"),
+            dir.join("pts.raw"),
+            dir.join("all.csv"),
+            dir.join("pts.csv"),
+        );
+        let pulsed = || {
+            move |_: &Args| {
+                use sumac::circuit::Wave;
+                let mut c = Circuit::new("pulsed");
+                let (inp, out) = (c.node("in"), c.node("out"));
+                let pulse = Wave::Pulse {
+                    v1: 0.0,
+                    v2: 1.0,
+                    delay: 1e-6,
+                    rise: 1e-9,
+                    fall: 1e-9,
+                    width: 5e-6,
+                    period: 12e-6,
+                    cycles: 0.0,
+                };
+                c.add(Device::new("v1", Kind::VSource, &[inp, 0]).with_source(Source::wave(pulse))).unwrap();
+                c.add(Device::new("r1", Kind::Resistor, &[inp, out]).with("r", 1e3)).unwrap();
+                c.add(Device::new("c1", Kind::Capacitor, &[out, 0]).with("c", 1e-9)).unwrap();
+                c.add(Device::new("c2", Kind::Capacitor, &[inp, 0]).with("c", 1e-9)).unwrap();
+                c.analyses = vec![Analysis::Tran { step: 2e-6, stop: 24e-6, start: 0.0, max_step: None, uic: false }];
+                Ok(Design::from_circuit(c))
+            }
+        };
+        let mut c1 = args("deck --cycle-summary a.csv --cycle-period=12u --cycle-signal v(out) --cycle-signal i(v1) --quiet").unwrap();
+        (c1.raw, c1.cycle_summary) = (Some(raw_all.clone()), Some(csv_all.clone()));
+        assert_eq!(execute(&c1, pulsed()), Ok(Outcome::Success));
+
+        let mut c2 = args("deck --points-only --cycle-summary p.csv --cycle-source v1 --cycle-origin 0 --cycle-signal v(out) --cycle-signal i(v1) --quiet").unwrap();
+        (c2.raw, c2.cycle_summary) = (Some(raw_pts.clone()), Some(csv_pts.clone()));
+        assert_eq!(execute(&c2, pulsed()), Ok(Outcome::Success));
+
+        let p_all = &sumac::raw::read(&raw_all).unwrap()[0];
+        let p_pts = &sumac::raw::read(&raw_pts).unwrap()[0];
+        assert!(p_all.points() > p_pts.points());
+        let text_all = std::fs::read_to_string(&csv_all).unwrap();
+        let text_pts = std::fs::read_to_string(&csv_pts).unwrap();
+        assert_eq!(text_all, text_pts);
+        assert_eq!(text_all.lines().count(), 6, "{text_all}");
+        assert!(text_all.ends_with("# end of run: complete\n"), "{text_all}");
+
         // Interrupted before anything was computed, it leaves no file, old or new.
         // Tested here because the flag is that of the whole program.
-        a.params.clear();
         std::fs::write(&raw, "older").unwrap();
+        std::fs::write(&csv_all, "older").unwrap();
         CANCEL.get_or_init(Cancel::new).request();
         assert_eq!(execute(&a, divider(false)), Ok(Outcome::Interrupted));
         assert!(!raw.exists() && !stats.exists());
+        c1.raw = None;
+        assert_eq!(execute(&c1, pulsed()), Ok(Outcome::Interrupted));
+        assert!(!csv_all.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
     fn mistakes_are_refused() {
-        for bad in
-            ["", "a b", "d --raw", "d --bogus", "d --param x", "d --alter r1", "d --temp warm", "d --bin-width x", "d --threads -1"]
-        {
+        for bad in [
+            "",
+            "a b",
+            "d --raw",
+            "d --bogus",
+            "d --param x",
+            "d --alter r1",
+            "d --temp warm",
+            "d --bin-width x",
+            "d --threads -1",
+            "d --cycle-period 1u",
+            "d --cycle-summary c.csv",
+            "d --cycle-summary c.csv --cycle-period 0",
+            "d --cycle-summary c.csv --cycle-period 1u --cycle-source v1",
+            "d --cycle-summary c.csv --cycle-trigger v(a)",
+            "d --cycle-summary c.csv --cycle-trigger v(a) --cycle-level 0.5 --cycle-edge sideways",
+            "d --cycle-summary c.csv --cycle-period 1u --cycle-level 0.5",
+            "d --cycle-summary c.csv --cycle-period 1u --cycle-periods 0",
+            "d --raw same.out --cycle-summary same.out --cycle-period 1u",
+        ] {
             assert!(args(bad).is_err(), "'{bad}' was accepted");
         }
     }

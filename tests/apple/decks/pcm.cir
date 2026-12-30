@@ -1,0 +1,41 @@
+peak current mode buck, behavioural latch, type 2 compensator, load step
+Vin in 0 pwl(0 12 1.5m 12 1.51m 16)
+Vck ck 0 pulse(0 1 1u 20n 20n 100n 2u)
+Vs sl 0 pulse(0 0.5 1u 1.99u 5n 5n 2u)
+S1 in sw q 0 hi
+S2 sw 0 qn 0 hi
+.model hi sw vt=0.5 vh=0.1 ron=20m roff=1meg
+Bq qx 0 v={v(rst)>0.5 ? 0 : (v(ck)>0.5 ? 1 : (v(q)>0.5 ? 1 : 0))}
+Rq qx q 1k
+Cq q 0 5p
+Bqn qnx 0 v={1-v(q)>0.7 ? 1 : 0}
+Rqn qnx qn 1k
+Cqn qn 0 5p
+Br rx 0 v={0.5+0.5*tanh(200*(0.2*i(L1)+v(sl)-v(ec)))}
+Rr rx rst 1k
+Cr rst 0 5p
+L1 sw lx 10u
+Rl lx out 20m
+Co out e 47u
+Re e 0 10m
+Ro out 0 5
+Il out 0 pwl(0 0 1m 0 1.001m 1)
+Ge 0 ec cc fb 0.5m
+Vr cc 0 pwl(0 0 0.4m 1)
+Rf1 out fb 40k
+Rf2 fb 0 10k
+Rec ec 0 1meg
+Rc ec c1 20k
+Cc c1 0 2n
+Cd ec 0 20p
+Dc ec cl dd
+Vcl cl 0 1.5
+.model dd d(is=1e-12 n=0.5)
+.save v(out) i(vin) i(l1) v(ec) v(sw)
+.tran 200n 2m uic
+*WIN 0 0.5m
+*WIN 0.9m 1m
+*WIN 1m 1.2m
+*WIN 1.4m 1.5m
+*WIN 1.9m 2m
+.end

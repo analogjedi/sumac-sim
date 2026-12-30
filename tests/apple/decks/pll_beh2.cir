@@ -1,0 +1,88 @@
+PLL: behavioural VCO, transistor charge pump and detector
+.lib "@SKY@" tt
+.include "@FETS@"
+.subckt inv in out vdd wn=1 wp=2 l=0.15 k=1
+Xp out in vdd vdd pfet w={wp} l={l} copies={k}
+Xn out in 0 0 nfet w={wn} l={l} copies={k}
+.ends inv
+.subckt nand2 a b out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xn1 out a mid 0 nfet w=2 l=0.15
+Xn2 mid b 0 0 nfet w=2 l=0.15
+.ends nand2
+.subckt nor2 a b out vdd
+Xp1 mid a vdd vdd pfet w=4 l=0.15
+Xp2 out b mid vdd pfet w=4 l=0.15
+Xn1 out a 0 0 nfet w=1 l=0.15
+Xn2 out b 0 0 nfet w=1 l=0.15
+.ends nor2
+.subckt nand3 a b c out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xp3 out c vdd vdd pfet w=2 l=0.15
+Xn1 out a m1 0 nfet w=3 l=0.15
+Xn2 m1 b m2 0 nfet w=3 l=0.15
+Xn3 m2 c 0 0 nfet w=3 l=0.15
+.ends nand3
+* a flip-flop that divides by two: master and slave of transmission gates
+.subckt half clk q vdd
+Xc1 clk cb vdd inv
+Xc2 cb c vdd inv
+Xg1 qb cb m 0 nfet w=1 l=0.15
+Xg2 qb c m vdd pfet w=2 l=0.15
+Xi1 m mb vdd inv
+Xi2 mb mf vdd inv
+Xg3 mf c m 0 nfet w=1 l=0.15
+Xg4 mf cb m vdd pfet w=2 l=0.15
+Xg5 mb c s 0 nfet w=1 l=0.15
+Xg6 mb cb s vdd pfet w=2 l=0.15
+Xi3 s q vdd inv
+Xi4 q qb vdd inv
+Xg7 qb cb s 0 nfet w=1 l=0.15
+Xg8 qb c s vdd pfet w=2 l=0.15
+.ends half
+* the 7474 with its data input high: q rises with clk and falls with clr
+.subckt edge clk clr q vdd
+Xa1 n4 n2 n1 vdd nand2
+Xa2 n1 clk clr n2 vdd nand3
+Xa3 n2 clk n4 n3 vdd nand3
+Xa4 n3 clr n4 vdd nand2
+Xa5 n2 qb q vdd nand2
+Xa6 q n3 clr qb vdd nand3
+.ends edge
+Vdd vdd 0 pwl(0 0 50n 1.8)
+Vref ref 0 pulse(0 1.8 100n 0.2n 0.2n 24.8n 50n)
+Bk 0 ph i={1u*(20+100*max(0,v(cp)-0.2))}
+Cph ph 0 1p
+Rph ph 0 1e15
+.ic v(ph)=0
+Bo osc 0 v={0.9+0.9*tanh(8*sin(6.2831853*v(ph)))}
+Ro osc o1 200
+Co o1 0 50f
+Xd1 o1 q1 vdd half
+Xd2 q1 div vdd half
+Xu ref clr up vdd edge
+Xd div clr dn vdd edge
+Xr1 up dn r1 vdd nand2
+Xr2 r1 r2 vdd inv l=0.5
+Xr3 r2 clr vdd inv l=0.5
+Xub up upb vdd inv
+Iref vdd nb 20u
+Xb1 nb nb 0 0 nfet w=4 l=0.5
+Xb2 pb nb 0 0 nfet w=4 l=0.5
+Xb3 pb pb vdd vdd pfet w=4 l=0.5 copies=2
+Xu1 us pb vdd vdd pfet w=4 l=0.5 copies=2
+Xu2 cp upb us vdd pfet w=2 l=0.15
+Xd1x cp dn ds 0 nfet w=2 l=0.15
+Xd2x ds nb 0 0 nfet w=4 l=0.5
+C1 cp 0 2p
+R2 cp vz 15k
+C2 vz 0 30p
+.save v(cp) v(vz) v(ref) v(div) v(up) v(dn) i(vdd)
+.tran 1n 5u
+*WIN 0 0.5u
+*WIN 0.5u 1.5u
+*WIN 4u 5u
+*OSC div
+.end

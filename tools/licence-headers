@@ -71,7 +71,7 @@ HASH = {".py", ".sh", ".bash", ".zsh"}
 # Interpreters of such languages, for scripts whose name has no ending.
 HASH_INTERPRETERS = re.compile(r"^(python[0-9.]*|sh|bash|zsh|dash|ksh)$")
 # Kinds that take no notice.
-PLAIN = {".md", ".txt", ".toml", ".lock", ".json", ".gz", ".cir", ".inc", ".lib", ".csv", ".pwl", ".raw", ".golden",
+PLAIN = {".md", ".svg", ".txt", ".toml", ".lock", ".json", ".gz", ".cir", ".inc", ".lib", ".csv", ".pwl", ".raw", ".golden",
          ".inst", ".f64", ".patch", ".gitignore", ".yml"}
 PLAIN_NAMES = re.compile(r"^(LICENSE|LICENCE|COPYRIGHT|COPYING|NOTICE|README|AUTHORS)(-[A-Za-z0-9]+)*$")
 

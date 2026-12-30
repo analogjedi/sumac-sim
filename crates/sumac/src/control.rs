@@ -55,7 +55,7 @@ impl<'a> Control<'a> {
         self.line = Some(each);
         self
     }
-    pub(crate) fn cancel(&self) -> &Cancel {
+    pub fn cancel(&self) -> &Cancel {
         &self.cancel
     }
     pub(crate) fn report(&mut self, p: Progress) {

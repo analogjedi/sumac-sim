@@ -28,9 +28,9 @@ the path of this folder has a blank in it: the report says where that went.
   in" in `docs/manual.md` has the commands for a virtual environment.
 - **Models in Verilog** want a newer Verilator and Icarus than Ubuntu has up to 26.04: "Getting Verilator and Icarus" in
   `docs/manual.md` has the commands. Without them our tests of such models do not run, and all else works.
-- **It takes longer than most shell tools wait**: 10 to 30 minutes with `--all`, most of it our own tests, and a few
-  minutes without. Run it in the background and read what it prints: it says what comes, and how long each part took. If
-  your shell ends it, start it again. It keeps what is there already.
+- **It takes longer than most shell tools wait**: 10 to 30 minutes with `--all` on a fast machine and 50 to 95 with few
+  cores, most of it our own tests, and a few minutes without. Run it in the background and read what it prints: it says
+  what comes, and how long each part took. If your shell ends it, start it again. It keeps what is there already.
 - **It needs the network** for the clone, for Rust and for two downloads, whose digests it checks. If your sandbox has
   none, ask for it. It needs no other rights.
 - **At the end read `target/first-run/REPORT.md`**, which begins with what was not tested, and tell them, in this order:

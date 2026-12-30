@@ -55,6 +55,7 @@ fn c_type(rust: &str) -> String {
         "SumacCancel" => "sumac_cancel",
         "SumacProgress" => "sumac_progress",
         "SumacChunk" => "sumac_chunk",
+        "SumacCycleFn" => "sumac_cycle_fn",
         "c_void" => "void",
         other => panic!("no C type for {other}"),
     }
@@ -158,8 +159,16 @@ fn no_number_of_the_header_stands_for_two_things() {
     ];
     let of = |belongs: &dyn Fn(&str) -> bool| all.iter().filter(|(_, name)| belongs(name)).cloned().collect::<Vec<_>>();
     let starting = |with: &str| of(&|name| name.starts_with(with));
-    let groups = [of(&|name| DEVICES.contains(&name)), starting("MODEL_"), starting("ERR_"), starting("ROW_"), starting("SWEEP_")];
-    for (mut group, (least, first)) in groups.into_iter().zip([(14, 0), (11, 0), (9, 1), (3, 0), (3, 0)]) {
+    let groups = [
+        of(&|name| DEVICES.contains(&name)),
+        starting("MODEL_"),
+        starting("ERR_"),
+        starting("ROW_"),
+        starting("SWEEP_"),
+        starting("EDGE_"),
+        starting("CYCLE_"),
+    ];
+    for (mut group, (least, first)) in groups.into_iter().zip([(14, 0), (11, 0), (9, 1), (3, 0), (3, 0), (3, 0), (10, 0)]) {
         group.sort();
         assert!(group.len() >= least, "{group:?}");
         assert!(group.iter().zip(first..).all(|((number, _), k)| *number == k), "{group:?}");
@@ -259,6 +268,35 @@ fn build(source: &str, name: &str) -> PathBuf {
 #[test]
 fn the_example_that_keeps_no_waveform_works() {
     succeed(&mut Command::new(build("../../examples/stream.c", "stream")));
+}
+
+/// `sumac_circuit_tran_cycles` checks charge balance, partial trailing cycles, callback
+/// cancellation, re-entrancy, bit-identity across 1, 4 and 16 threads, and O(1) memory.
+#[test]
+fn cycle_summaries_are_identical_across_threads_and_take_no_memory() {
+    let prog = build("tests/cycles.c", "cycles");
+    succeed(Command::new(&prog).arg("check"));
+    let deck = scratch("long_cycles.cir");
+    let text = "long\nv1 in 0 pulse(0 1 100n 10n 10n 400n 1u)\nr1 in out 1k\nc1 out 0 1n\nc2 in 0 10p\n\
+                r2 in d 100\nd1 d 0 dio\n.model dio d(is=1f cjo=1p tt=1n)\n.tran 10n 4m\n.end\n";
+    std::fs::write(&deck, text).unwrap();
+    let run = |threads: &str| {
+        let out = Command::new(&prog).args(["stream", deck.to_str().unwrap(), threads, "1e-6"]).output().unwrap();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+        assert!(out.status.success(), "{threads}: {}", text(&out.stderr));
+        (text(&out.stdout), text(&out.stderr))
+    };
+    let (first, grown1) = run("1");
+    let count: u64 = first.split(' ').next().unwrap().parse().unwrap();
+    assert_eq!(count, 4000, "{first}");
+    let grown1: i64 = grown1.parse().unwrap();
+    assert!(grown1 < 1_500_000, "RSS grew by {grown1} bytes across 4000 cycles");
+    for threads in ["4", "16"] {
+        let (other, grown) = run(threads);
+        assert_eq!(other, first, "{threads} threads");
+        let grown: i64 = grown.parse().unwrap();
+        assert!(grown < 1_500_000, "RSS grew by {grown} bytes with {threads} threads");
+    }
 }
 
 /// A long run by three ways: streamed, kept, and read back from its raw file. The rows are the same to the last bit,

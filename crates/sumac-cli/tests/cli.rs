@@ -97,7 +97,29 @@ fn help_is_given_for_the_run_command() {
         let said = String::from_utf8_lossy(&o.stdout);
         assert!(said.starts_with("usage"), "{args:?}: {said}");
         // Every option has a line that says what it does.
-        for option in ["raw", "stats", "reltol", "temp", "param", "alter", "bin-width", "threads", "json", "quiet", "write-outside"] {
+        for option in [
+            "raw",
+            "stats",
+            "reltol",
+            "temp",
+            "param",
+            "alter",
+            "bin-width",
+            "threads",
+            "json",
+            "quiet",
+            "write-outside",
+            "cycle-summary",
+            "cycle-period",
+            "cycle-source",
+            "cycle-trigger",
+            "cycle-level",
+            "cycle-edge",
+            "cycle-origin",
+            "cycle-holdoff",
+            "cycle-periods",
+            "cycle-signal",
+        ] {
             let explained = |l: &str| l.starts_with(&format!("  --{option} ")) && l.split_whitespace().count() > 5;
             assert!(said.lines().any(explained), "--{option} in {said}");
         }
@@ -114,8 +136,14 @@ fn file_arguments_that_would_destroy_something_are_refused() {
     let (out, same) = (out.to_str().unwrap(), same.to_str().unwrap());
     let o = sumac(&["run", "a.cir", "--raw", out, "--stats", same]);
     assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    let o = sumac(&["run", "a.cir", "--raw", out, "--cycle-summary", same, "--cycle-period", "1u"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    let o = sumac(&["run", "a.cir", "--stats", out, "--cycle-summary", same, "--cycle-period", "1u"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
     // An option is not a file name.
     let o = sumac(&["run", "a.cir", "--raw", "--quiet"]);
+    assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
+    let o = sumac(&["run", "a.cir", "--cycle-summary", "--quiet"]);
     assert_eq!(o.status.code(), Some(2), "{}", stderr(&o));
     assert!(!Path::new("--quiet").exists());
 }
@@ -145,8 +173,13 @@ fn no_file_of_the_circuit_is_overwritten() {
     std::fs::hard_link(folder.join("b.lib"), folder.join("other.raw")).unwrap();
     let path = |name: &str| folder.join(name).to_str().unwrap().to_string();
     for name in ["deck.cir", "a.inc", "b.lib", "./a.inc", "other.raw"] {
-        for option in ["--raw", "--stats"] {
-            let o = sumac(&["run", &path("deck.cir"), option, &path(name)]);
+        for option in ["--raw", "--stats", "--cycle-summary"] {
+            let mut args = vec!["run".to_string(), path("deck.cir"), option.to_string(), path(name)];
+            if option == "--cycle-summary" {
+                args.extend(["--cycle-period".to_string(), "1u".to_string()]);
+            }
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let o = sumac(&refs);
             assert_eq!(o.status.code(), Some(1), "{option} {name}");
             assert!(stderr(&o).contains("not overwriting"), "{option} {name}: {}", stderr(&o));
         }
@@ -483,6 +516,193 @@ fn a_run_that_would_not_end_stops_by_itself() {
     for file in [deck, out] {
         std::fs::remove_file(file).unwrap();
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn cycle_summaries_report_completion_refusals_warnings_and_interrupts() {
+    let folder = scratch("cycles-cli");
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = |name: &str| folder.join(name).to_str().unwrap().to_string();
+
+    // 1. Usage mistakes exit with 2.
+    for bad in [
+        &["run", "a.cir", "--cycle-summary", "c.csv"][..],
+        &["run", "a.cir", "--cycle-period", "1u"],
+        &["run", "a.cir", "--cycle-summary", "c.csv", "--cycle-period", "1u", "--cycle-level", "0.5"],
+        &["run", "a.cir", "--cycle-summary", "c.csv", "--cycle-period", "1u", "--cycle-edge", "rise"],
+        &["run", "a.cir", "--cycle-summary", "c.csv", "--cycle-period", "1u", "--cycle-holdoff", "10n"],
+    ] {
+        assert_eq!(sumac(bad).status.code(), Some(2), "{bad:?}");
+    }
+
+    // 2. Refusals before step 1 leave an older CSV untouched.
+    let csv = path("out.csv");
+    for (name, text, needle) in [
+        ("step", "s\n.param r=1k\nv1 a 0 1\nr1 a 0 {r}\n.step param r list 1k 2k\n.tran 10n 1u\n.end\n", "sweep"),
+        ("temp", "t\nv1 a 0 1\nr1 a 0 1k\n.temp 27 85\n.tran 10n 1u\n.end\n", "sweep"),
+        ("ctl", "c\nv1 a 0 1\nr1 a 0 1k\n.tran 10n 1u\n.control\nrun\n.endc\n.end\n", ".control"),
+        ("two", "w\nv1 a 0 1\nr1 a 0 1k\n.op\n.tran 10n 1u\n.end\n", "one transient analysis"),
+        ("huge", "h\nv1 a 0 1\nr1 a 0 1k\n.tran 10n 20u\n.end\n", "1e9"),
+    ] {
+        let d = path(&format!("{name}.cir"));
+        std::fs::write(&d, text).unwrap();
+        std::fs::write(&csv, "older").unwrap();
+        let period = if name == "huge" { "1e-25" } else { "500n" };
+        let o = sumac(&["run", &d, "--cycle-summary", &csv, "--cycle-period", period]);
+        assert_eq!(o.status.code(), Some(1), "{name}: {}", stderr(&o));
+        assert!(stderr(&o).contains(needle), "{name}: {}", stderr(&o));
+        assert_eq!(std::fs::read_to_string(&csv).unwrap(), "older", "{name}");
+    }
+
+    // Unrecorded trigger or signal is refused before step 1 and leaves any older CSV untouched.
+    let saved_deck = path("saved.cir");
+    std::fs::write(&saved_deck, "s\nv1 in 0 pulse(0 1 0 1n 1n 500n 1u)\nr1 in out 1k\n.save v(out)\n.tran 10n 2u\n.end\n").unwrap();
+    std::fs::write(&csv, "older").unwrap();
+    let o = sumac(&["run", &saved_deck, "--cycle-summary", &csv, "--cycle-trigger", "v(in)", "--cycle-level", "0.5"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains(".save"), "{}", stderr(&o));
+    assert_eq!(std::fs::read_to_string(&csv).unwrap(), "older");
+
+    let o = sumac(&["run", &saved_deck, "--cycle-summary", &csv, "--cycle-period", "1u", "--cycle-signal", "v(in)"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    assert!(stderr(&o).contains("v(in)"), "{}", stderr(&o));
+    assert_eq!(std::fs::read_to_string(&csv).unwrap(), "older");
+
+    // Origin after stop time warns cleanly, and exact 1e9 budget (`20 us / 20 fs`) is accepted.
+    let budget_deck = path("budget20.cir");
+    std::fs::write(&budget_deck, "b\nv1 a 0 1\nr1 a 0 1k\n.tran 10u 20u\n.end\n").unwrap();
+    let o = sumac(&["run", &budget_deck, "--cycle-summary", &csv, "--cycle-period", "20f", "--cycle-origin", "25u", "--quiet"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("not before the end"), "{}", stderr(&o));
+    assert!(std::fs::read_to_string(&csv).unwrap().ends_with("# end of run: complete\n"));
+
+    // Documented `examples/buck.cir` command matches the sample row in `docs/manual.md`.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let buck_deck = repo.join("examples/buck.cir");
+    let buck_csv = path("buck.csv");
+    let o = sumac(&[
+        "run",
+        buck_deck.to_str().unwrap(),
+        "--cycle-summary",
+        &buck_csv,
+        "--cycle-source",
+        "vg",
+        "--cycle-signal",
+        "v(out)",
+        "--cycle-signal",
+        "i(l1)",
+        "--quiet",
+    ]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let buck_text = std::fs::read_to_string(&buck_csv).unwrap();
+    let buck_row = buck_text.lines().nth(1).expect("first cycle row");
+    let manual = std::fs::read_to_string(repo.join("docs/manual.md")).unwrap();
+    let header_line = "cycle,t_start,t_end,points,complete,signal,integ,avg,rms,min,min_at,max,max_at,pp,first,last";
+    let sample_row = manual
+        .lines()
+        .skip_while(|&l| l != header_line)
+        .nth(1)
+        .expect("manual sample row");
+    let actual_cells: Vec<&str> = buck_row.split(',').collect();
+    let sample_cells: Vec<&str> = sample_row.split(',').collect();
+    assert_eq!(actual_cells.len(), 16);
+    assert_eq!(sample_cells.len(), 16);
+    for (k, (act, doc)) in actual_cells.iter().zip(&sample_cells).enumerate() {
+        if let Some(prefix) = doc.strip_suffix("...") {
+            assert!(prefix.len() >= 7 && act.starts_with(prefix), "col {k}: {act} does not start with {prefix}");
+        } else {
+            assert_eq!(act, doc, "col {k}");
+        }
+    }
+
+    // 3. Complete run with .four, .print, .meas warns naming all three, writes `# end of run: complete`, and supports `--json`.
+    let post_deck = path("post.cir");
+    std::fs::write(
+        &post_deck,
+        "p\nv1 in 0 sin(0 1 1meg)\nr1 in out 1k\nc1 out 0 100p\n.tran 10n 2u\n.four 1meg v(out)\n.print tran v(out)\n.meas tran pk max v(out)\n.end\n",
+    )
+    .unwrap();
+    let o = sumac(&["run", &post_deck, "--cycle-summary", &csv, "--cycle-source", "v1", "--cycle-signal", "v(out)", "--json"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    let warn_text = stderr(&o);
+    assert!(
+        warn_text.contains("--cycle-summary keeps no waveform")
+            && warn_text.contains(".four")
+            && warn_text.contains(".print")
+            && warn_text.contains(".meas"),
+        "{warn_text}"
+    );
+    let out_json = String::from_utf8_lossy(&o.stdout);
+    assert!(out_json.contains("\"exit\": 0"), "{out_json}");
+    let csv_text = std::fs::read_to_string(&csv).unwrap();
+    let lines: Vec<&str> = csv_text.lines().collect();
+    assert_eq!(lines[0], "cycle,t_start,t_end,points,complete,signal,integ,avg,rms,min,min_at,max,max_at,pp,first,last");
+    assert_eq!(lines.last().copied(), Some("# end of run: complete"), "{csv_text}");
+    assert_eq!(lines.len(), 4, "{csv_text}");
+
+    // Silent trigger warns and still closes cleanly.
+    let o = sumac(&["run", &saved_deck, "--cycle-summary", &csv, "--cycle-trigger", "v(out)", "--cycle-level", "5", "--quiet"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stderr(&o).contains("v(out)") && stderr(&o).contains("no cycles were recorded"), "{}", stderr(&o));
+    assert!(std::fs::read_to_string(&csv).unwrap().ends_with("# end of run: complete\n"));
+
+    // 4. Midway failure writes `# end of run: INCOMPLETE, stopped at t = ...` and exits with 1.
+    let fail_deck = path("fail.cir");
+    std::fs::write(&fail_deck, "f\nv1 a 0 pwl(0 1 2u 1e205)\nr1 a 0 1k\n.tran 50n 3u\n.end\n").unwrap();
+    let o = sumac(&["run", &fail_deck, "--cycle-summary", &csv, "--cycle-period", "500n", "--quiet"]);
+    assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+    let fail_csv = std::fs::read_to_string(&csv).unwrap();
+    assert!(
+        fail_csv.lines().last().is_some_and(|l| l.starts_with("# end of run: INCOMPLETE, stopped at t = ")),
+        "{fail_csv}"
+    );
+
+    // 5. Ctrl-C interrupts promptly, marks the CSV INCOMPLETE, and reports kept cycles.
+    let long_deck = path("long_cyc.cir");
+    let long_csv = folder.join("long_cyc.csv");
+    std::fs::write(&long_deck, "l\nv1 in 0 pulse(0 1 0 1p 1p 500n 1u)\nr1 in out 1k\nc1 out 0 1n\n.save v(out)\n.tran 1n 1 0 1n\n.end\n").unwrap();
+    let child = heed_interrupts_and_limit_files(&mut Command::new(env!("CARGO_BIN_EXE_sumac")))
+        .args([
+            Path::new("run"),
+            Path::new(&long_deck),
+            Path::new("--cycle-summary"),
+            &long_csv,
+            Path::new("--cycle-period"),
+            Path::new("1u"),
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut running = Running { child, files: Vec::new() };
+    let child = &mut running.child;
+    let started = std::time::Instant::now();
+    while !std::fs::read_to_string(&long_csv).is_ok_and(|s| s.lines().count() > 5) {
+        assert!(child.try_wait().unwrap().is_none(), "ended before interrupt");
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "no cycles reached disk");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    interrupt(child);
+    let mut said = String::new();
+    std::io::Read::read_to_string(child.stderr.as_mut().unwrap(), &mut said).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(130), "{said}");
+    assert!(said.contains("holds the cycles computed until then"), "{said}");
+    let kept_csv = std::fs::read_to_string(&long_csv).unwrap();
+    let last_line = kept_csv.lines().last().unwrap_or("");
+    assert!(last_line.starts_with("# end of run: INCOMPLETE, stopped at t = "), "{kept_csv}");
+    if let Some(last_data) = kept_csv.lines().rev().nth(1).filter(|l| !l.starts_with("cycle,")) {
+        let t_end: f64 = last_data.split(',').nth(2).unwrap().parse().unwrap();
+        let t_stop: f64 = last_line
+            .strip_prefix("# end of run: INCOMPLETE, stopped at t = ")
+            .unwrap()
+            .strip_suffix(" s")
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(t_stop >= t_end, "trailer stop {t_stop:e} < last row t_end {t_end:e}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 /// `tools/linux-check` promises to remove its container however it ends, and a

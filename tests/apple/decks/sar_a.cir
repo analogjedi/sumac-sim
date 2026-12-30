@@ -1,0 +1,144 @@
+* 8-bit charge-redistribution converter, bottom-plate sampling
+.lib "@SKY@" ss
+.include "@FETS@"
+.subckt inv in out vdd wn=1 wp=2 l=0.15 k=1
+Xp out in vdd vdd pfet w={wp} l={l} copies={k}
+Xn out in 0 0 nfet w={wn} l={l} copies={k}
+.ends inv
+.subckt nand2 a b out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xn1 out a mid 0 nfet w=2 l=0.15
+Xn2 mid b 0 0 nfet w=2 l=0.15
+.ends nand2
+.subckt nor2 a b out vdd
+Xp1 mid a vdd vdd pfet w=4 l=0.15
+Xp2 out b mid vdd pfet w=4 l=0.15
+Xn1 out a 0 0 nfet w=1 l=0.15
+Xn2 out b 0 0 nfet w=1 l=0.15
+.ends nor2
+.subckt nand3 a b c out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xp3 out c vdd vdd pfet w=2 l=0.15
+Xn1 out a m1 0 nfet w=3 l=0.15
+Xn2 m1 b m2 0 nfet w=3 l=0.15
+Xn3 m2 c 0 0 nfet w=3 l=0.15
+.ends nand3
+Vdd vdd 0 1.8
+Vref ref 0 1.8
+Vcm cm 0 0.9
+Vin in 0 1.234
+* The top plate's switch opens first, then the switches of the bottom plates.
+* When those are off, conv connects the first trial to the reference, and 1.5 ns
+* later convb the rest to ground.  The top plate thus never goes below ground,
+* where its open switch would conduct and the charge would be gone.
+Vtop phit 0 pulse(1.8 0 50n 1n 1n 1 2)
+Vphi phi 0 pulse(1.8 0 54n 200p 200p 1 2)
+Vphib phib 0 pulse(0 1.8 54n 200p 200p 1 2)
+Vconv conv 0 pulse(0 1.8 56n 200p 200p 1 2)
+Vconvb convb 0 pulse(1.8 0 57.5n 200p 200p 1 2)
+Xtop top phit cm 0 nfet_lvt w=4 l=0.15
+* a nonlinear capacitor on the top plate: a gate, about 1 % of the array
+Xpar 0 top 0 0 nfet w=5 l=1
+.subckt slice top in ref phi phib conv convb d vdd k=1 c=20f
+C1 top b {c}
+Xs1 in phi b 0 nfet w=1 l=0.15 copies={k}
+Xs2 in phib b vdd pfet w=2 l=0.15 copies={k}
+X1 conv d gp vdd nand2
+X2 convb d gn vdd nor2
+Xp b gp ref vdd pfet w=1.85 l=0.15 copies={k}
+Xn b gn 0 0 nfet w=0.5 l=0.15 copies={k}
+.ends slice
+* the unit that ends the array is always at ground
+Xt top in ref phi phib conv convb 0 vdd slice k=1 c=2e-14
+X0 top in ref phi phib conv convb d0 vdd slice k=1 c=2e-14
+X1 top in ref phi phib conv convb d1 vdd slice k=2 c=4e-14
+X2 top in ref phi phib conv convb d2 vdd slice k=4 c=8e-14
+X3 top in ref phi phib conv convb d3 vdd slice k=8 c=1.6e-13
+X4 top in ref phi phib conv convb d4 vdd slice k=16 c=3.2e-13
+X5 top in ref phi phib conv convb d5 vdd slice k=32 c=6.4e-13
+X6 top in ref phi phib conv convb d6 vdd slice k=64 c=1.28e-12
+X7 top in ref phi phib conv convb d7 vdd slice k=128 c=2.56e-12
+* StrongARM latch: outp stays high when the common mode is above the top plate,
+* which means that the input is above the trial and the bit stays.  Every node
+* inside is reset, so that a decision knows nothing of the one before.
+Xc0 tail clk 0 0 nfet w=4 l=0.15
+Xc1 p cm tail 0 nfet w=2 l=0.15
+Xc2 q top tail 0 nfet w=2 l=0.15
+Xc3 outn outp p 0 nfet w=2 l=0.15
+Xc4 outp outn q 0 nfet w=2 l=0.15
+Xc5 outn outp vdd vdd pfet w=2 l=0.15
+Xc6 outp outn vdd vdd pfet w=2 l=0.15
+Xc7 outn clk vdd vdd pfet w=2 l=0.15
+Xc8 outp clk vdd vdd pfet w=2 l=0.15
+Xc9 p clk vdd vdd pfet w=1 l=0.15
+Xc10 q clk vdd vdd pfet w=1 l=0.15
+Xc11 tail clk vdd vdd pfet w=1 l=0.15
+Xi1 outn keep vdd inv
+Xi2 outp drop vdd inv
+Vclk clk 0 pulse(0 1.8 6.999999999999999e-08 1n 1n 7n 2e-08)
+Vrst rst 0 pulse(1.8 0 40n 200p 200p 1 2)
+.model hold sw(vt=0.9 vh=0 ron=1k roff=1e12)
+Vt0 t0 0 pulse(0 1.8 2e-07 200p 200p 1.9799999999999995e-08 1)
+Vs0 s0 0 pulse(0 1.8 2.1399999999999998e-07 200p 200p 2.8000000000000003e-09 1)
+S0 keep h0 s0 0 hold
+Sr0 h0 0 rst 0 hold
+Ch0 h0 0 200f
+Xo0 t0 h0 db0 vdd nor2
+Xb0 db0 d0 vdd inv
+Vt1 t1 0 pulse(0 1.8 1.8000000000000002e-07 200p 200p 1.9799999999999995e-08 1)
+Vs1 s1 0 pulse(0 1.8 1.9400000000000002e-07 200p 200p 2.8000000000000003e-09 1)
+S1 keep h1 s1 0 hold
+Sr1 h1 0 rst 0 hold
+Ch1 h1 0 200f
+Xo1 t1 h1 db1 vdd nor2
+Xb1 db1 d1 vdd inv
+Vt2 t2 0 pulse(0 1.8 1.6e-07 200p 200p 1.9799999999999995e-08 1)
+Vs2 s2 0 pulse(0 1.8 1.74e-07 200p 200p 2.8000000000000003e-09 1)
+S2 keep h2 s2 0 hold
+Sr2 h2 0 rst 0 hold
+Ch2 h2 0 200f
+Xo2 t2 h2 db2 vdd nor2
+Xb2 db2 d2 vdd inv
+Vt3 t3 0 pulse(0 1.8 1.3999999999999998e-07 200p 200p 1.9799999999999995e-08 1)
+Vs3 s3 0 pulse(0 1.8 1.5399999999999998e-07 200p 200p 2.8000000000000003e-09 1)
+S3 keep h3 s3 0 hold
+Sr3 h3 0 rst 0 hold
+Ch3 h3 0 200f
+Xo3 t3 h3 db3 vdd nor2
+Xb3 db3 d3 vdd inv
+Vt4 t4 0 pulse(0 1.8 1.2000000000000002e-07 200p 200p 1.9799999999999995e-08 1)
+Vs4 s4 0 pulse(0 1.8 1.34e-07 200p 200p 2.8000000000000003e-09 1)
+S4 keep h4 s4 0 hold
+Sr4 h4 0 rst 0 hold
+Ch4 h4 0 200f
+Xo4 t4 h4 db4 vdd nor2
+Xb4 db4 d4 vdd inv
+Vt5 t5 0 pulse(0 1.8 1e-07 200p 200p 1.9799999999999995e-08 1)
+Vs5 s5 0 pulse(0 1.8 1.1399999999999999e-07 200p 200p 2.8000000000000003e-09 1)
+S5 keep h5 s5 0 hold
+Sr5 h5 0 rst 0 hold
+Ch5 h5 0 200f
+Xo5 t5 h5 db5 vdd nor2
+Xb5 db5 d5 vdd inv
+Vt6 t6 0 pulse(0 1.8 8e-08 200p 200p 1.9799999999999995e-08 1)
+Vs6 s6 0 pulse(0 1.8 9.4e-08 200p 200p 2.8000000000000003e-09 1)
+S6 keep h6 s6 0 hold
+Sr6 h6 0 rst 0 hold
+Ch6 h6 0 200f
+Xo6 t6 h6 db6 vdd nor2
+Xb6 db6 d6 vdd inv
+Vt7 t7 0 pulse(0 1.8 4.5e-08 200p 200p 3.48e-08 1)
+Vs7 s7 0 pulse(0 1.8 7.4e-08 200p 200p 2.8000000000000003e-09 1)
+S7 keep h7 s7 0 hold
+Sr7 h7 0 rst 0 hold
+Ch7 h7 0 200f
+Xo7 t7 h7 db7 vdd nor2
+Xb7 db7 d7 vdd inv
+.save v(top) v(h0) v(h1) v(h2) v(h3) v(h4) v(h5) v(h6) v(h7) v(outp) v(keep) i(vdd) i(vref) i(vin)
+*WIN 0 60n
+*WIN 60n 140n
+*WIN 200n 222n
+.tran 1n 2.22e-07
+.end

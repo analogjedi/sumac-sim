@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 mod control;
+mod cycle;
 mod data;
 mod design;
 mod error;
@@ -36,6 +37,7 @@ mod session;
 mod report;
 
 pub use control::{same_file, Control, Inputs, Progress};
+pub use cycle::{CycleSink, CycleSpec};
 pub use data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
 pub use design::{with_room, Design, LoadOptions};
 pub use error::{Error, Kind as ErrorKind};

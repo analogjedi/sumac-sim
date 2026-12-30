@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod curve;
+mod cycle;
 mod eval;
 mod expr;
 mod format;
@@ -19,6 +20,7 @@ mod spectrum;
 mod table;
 mod types;
 
+pub use cycle::{CycleAccumulator, CycleEdge, CycleSignal, CycleSummary, CycleTrigger, CycleView};
 pub use eval::{eval, scalar, CONSTANTS};
 pub use expr::{calls, names, parse, parse_list, signals, Expr};
 pub use format::{digits, engineering, figure, number, short};

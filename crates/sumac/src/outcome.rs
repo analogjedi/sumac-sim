@@ -111,6 +111,16 @@ impl Outcome {
     pub fn error(&self) -> Option<&Error> {
         self.steps.iter().find_map(|s| s.error.as_ref())
     }
+}
+
+impl Step {
+    /// Last recorded scale value of the first plot, if any row was emitted.
+    pub fn reached_scale(&self) -> Option<f64> {
+        self.extents.first().filter(|e| e.rows > 0).map(|e| e.last)
+    }
+}
+
+impl Outcome {
 
     /// Write the plots of all steps to one raw file, step after step. The title of each plot of a
     /// swept deck ends with the step, `rc lowpass [step 2 of 6: rx=2000 temp=85]`.

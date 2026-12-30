@@ -4,13 +4,14 @@
 """Stopping and watching what takes long."""
 
 import _thread
+import collections
 import contextlib
 import ctypes
 import threading
 import weakref
 from collections import namedtuple
 
-from ._errors import SumacError, StateError
+from ._errors import Cancelled, SumacError, StateError
 from ._lib import lib
 
 #: ``analysis`` is the position of the analysis in the circuit, ``reached`` the
@@ -73,31 +74,66 @@ def own_flag(callers):
 
 
 class Mailbox:
-    """The latest progress, from the thread that computes to the one that waits."""
+    """The latest progress, and a bounded FIFO of streamed items, from the thread
+    that computes to the one that waits."""
+
+    _LIMIT = 64
 
     def __init__(self):
         self.latest = None
+        self.items = collections.deque()
+        self.closed = False
         self.wake = threading.Event()
+        self._lock = threading.Lock()
+        self._space = threading.Condition(self._lock)
 
     def put(self, progress):
         self.latest = progress
         self.wake.set()
 
+    def send(self, item, stop):
+        """Hand one streamed item to the waiting thread, pausing when the bounded
+        queue is full. Returns False if the consumer or ``stop`` asked to end."""
+        with self._space:
+            while len(self.items) >= self._LIMIT and not self.closed and not stop.requested:
+                self._space.wait(0.05)
+            if self.closed or stop.requested:
+                return False
+            self.items.append(item)
+        self.wake.set()
+        return True
 
-def run_interruptible(handle, cancel, work, on_progress=None):
+    def take_items(self):
+        with self._space:
+            if not self.items:
+                return ()
+            batch = tuple(self.items)
+            self.items.clear()
+            self._space.notify_all()
+            return batch
+
+    def close(self):
+        with self._space:
+            self.closed = True
+            self.items.clear()
+            self._space.notify_all()
+        self.wake.set()
+
+
+def run_interruptible(handle, cancel, work, on_progress=None, on_item=None):
     """Call ``work(mailbox, stop)`` on another thread and wait for it. Python runs
     signal handlers only on the main thread and only between its own
     instructions, so that a thread inside the library would not notice Ctrl-C.
 
     ``stop`` is the flag that ``work`` has to watch. It is requested together
-    with ``cancel``, the caller's flag or None, and by what a signal handler or
-    ``on_progress`` raises here. The work is still waited for then. Returns the
-    exceptions of ``work`` and of the wait."""
+    with ``cancel``, the caller's flag or None, and by what a signal handler,
+    ``on_progress`` or ``on_item`` raises here. The work is still waited for then.
+    Returns the exceptions of ``work`` and of the wait."""
     with own_flag(cancel) as stop:
-        return _wait(handle, cancel, stop, work, on_progress)
+        return _wait(handle, cancel, stop, work, on_progress, on_item)
 
 
-def _wait(handle, cancel, stop, work, on_progress):
+def _wait(handle, cancel, stop, work, on_progress, on_item):
     mailbox = Mailbox()
     finished = []  # what `work` raised, or None
     ticket = [None]  # whoever takes it decides whether the work begins
@@ -118,8 +154,24 @@ def _wait(handle, cancel, stop, work, on_progress):
     interrupt = None
 
     def hand_over():
+        nonlocal interrupt
+        if on_item is not None and not mailbox.closed and interrupt is None:
+            for item in mailbox.take_items():
+                try:
+                    if on_item(item) is False:
+                        mailbox.close()
+                        stop.request()
+                        interrupt = interrupt or Cancelled("stopped by the function that receives the cycles")
+                        break
+                except BaseException as e:
+                    mailbox.close()
+                    stop.request()
+                    interrupt = interrupt or e
+                    break
+        else:
+            mailbox.take_items()
         progress, mailbox.latest = mailbox.latest, None
-        if progress is not None and on_progress is not None and interrupt is None:
+        if progress is not None and on_progress is not None and interrupt is None and not mailbox.closed:
             on_progress(progress)
 
     me = threading.get_ident()
@@ -144,6 +196,7 @@ def _wait(handle, cancel, stop, work, on_progress):
                 # The caller's flag tells `stop` only when its method is used:
                 # code that holds its pointer requests it without a word.
                 if interrupt is not None or (cancel is not None and cancel.requested):
+                    mailbox.close()
                     stop.request()
                 # Windows does not interrupt a wait: look now and then.
                 mailbox.wake.wait(0.1)

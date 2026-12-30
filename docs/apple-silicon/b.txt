@@ -1,0 +1,226 @@
+Sumac on Apple M3 Max · macOS 26.0 · 12P + 4E
+measure · 3 repeats · 2026-12-28T18:30:05+00:00 to 2026-12-28T18:59:00+00:00
+Engine Sumac 0.1.0 · ngspice 47 · 75ee79af310aaee03c19b38df8909fb89d41c1ea
+Reproducibility da4dd59881ada416 on 47 circuits and 9cada73f240396ce on 4 kit circuits.
+10 s idle requirement: 85% through four workers, 95% above four. Higher widths otherwise diagnostic only.
+Control medians within 3% of one another and session best.
+Spread below 5% of median. Single-thread CPU time at least 95% on performance cores.
+Times exclude input and output except for throughput. Raw data include failed attempts.
+The 13 additional circuits were selected for difficult behavior. Tighter solves can fail on these.
+
+## 1e-3
+8/9 qualified comparisons or settings
+Idle 85.357% · load averages before and after
+  before 4.32 4.06 3.98 · automatic · AC True · nominal
+  after 4.10 4.12 4.02 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.271367 before and 1.272642 after, best 1.255948, minimum P time 100.00%
+Withheld. sc_integrator: ngspice 1 spread at least 5%
+Circuit          tol     solver   threads   n     min ms   median ms     max ms  med/min-1    span%   P CPU%   E CPU%     err %   t/t1
+adder_1000       1e-03  ngspice        1   3  2086.7000   2095.6300  2099.9500     0.43%    0.63      100 0.002088   0.4131  1.000
+adder_1000       1e-03  sumac          1   3  3098.2790   3104.1670  3106.9320     0.19%    0.28    99.98  0.01969  0.03142  1.481
+bandgap_startup  1e-03  ngspice        1   3     9.0430      9.1140     9.1481     0.79%    1.15      100 0.0002032     1.91  1.000
+bandgap_startup  1e-03  sumac          1   3     8.5930      8.6290     8.7520     0.42%    1.84      100        0  0.04762  0.947
+buck             1e-03  ngspice        1   3  2338.7100   2348.8800  2350.6500     0.43%    0.51    99.98  0.01989   0.5248  1.000
+buck             1e-03  sumac          1   3  1709.4020   1716.3220  1731.1110     0.40%    1.26      100 0.0006784  0.01036  0.731
+chargepump_pll   1e-03  ngspice        1   3    32.8829     33.1390    34.0362     0.78%    3.48    99.98  0.02494    1.098  1.000
+chargepump_pll   1e-03  sumac          1   3    26.6280     26.6360    26.9550     0.03%    1.23      100        0  0.01358  0.804
+dickson          1e-03  ngspice        1   3    91.5198     92.3240    94.9960     0.88%    3.77    99.88   0.1187   0.4791  1.000
+dickson          1e-03  sumac          1   3    68.6750     68.8710    69.3490     0.29%    0.98      100        0   0.1239  0.746
+opamp_step       1e-03  ngspice        1   3     7.9110      7.9200     8.0750     0.11%    2.07      100 0.0008809   0.4412  1.000
+opamp_step       1e-03  sumac          1   3     4.8920      4.9250     4.9790     0.67%    1.77      100        0  0.01506  0.622
+ring31           1e-03  ngspice        1   3   312.7280    315.1630   315.1970     0.78%    0.78      100 0.0006549    1.016  1.000
+ring31           1e-03  sumac          1   3   382.5440    384.0370   386.4820     0.39%    1.03    99.95  0.04577  0.06663  1.219
+strongarm        1e-03  ngspice        1   3    39.6740     40.0729    40.0739     1.01%    1.00    99.79   0.2064   0.4846  1.000
+strongarm        1e-03  sumac          1   3    24.4400     24.7770    25.2040     1.38%    3.08      100        0  0.03827  0.618
+t/t1 uses ngspice 47 in the paired test and one Sumac thread in the scaling tests.
+Span is (max − min) / median as a percentage.
+P and E show the shares of whole-process CPU time on performance and efficiency cores.
+Error is the referee's largest scaled discrepancy. The extra rings check switching and identical waveforms across widths only.
+
+## scaling
+15/25 qualified comparisons or settings
+Idle 86.729% · load averages before and after
+  before 3.58 3.95 3.97 · automatic · AC True · nominal
+  after 8.20 6.36 5.02 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.277860 before and 1.280351 after, best 1.255948, minimum P time 100.00%
+Withheld. chain100 ×8: less than 95% idle before a setting above four workers
+Withheld. chain100 ×12: less than 95% idle before a setting above four workers
+Withheld. chain200 ×8: less than 95% idle before a setting above four workers
+Withheld. chain200 ×12: less than 95% idle before a setting above four workers
+Withheld. chain400 ×8: less than 95% idle before a setting above four workers
+Withheld. chain400 ×12: less than 95% idle before a setting above four workers
+Withheld. chain800 ×8: less than 95% idle before a setting above four workers
+Withheld. chain800 ×12: less than 95% idle before a setting above four workers
+Withheld. adder_1000 ×8: less than 95% idle before a setting above four workers
+Withheld. adder_1000 ×12: less than 95% idle before a setting above four workers
+Circuit          tol     solver   threads   n     min ms   median ms     max ms  med/min-1    span%   P CPU%   E CPU%     err %   t/t1
+adder_1000       1e-03  sumac          1   3  3093.2170   3102.1480  3102.8190     0.29%    0.31      100 0.000664  0.03142  1.000
+adder_1000       1e-03  sumac          2   3  2218.7490   2219.8460  2220.5040     0.05%    0.08      100 0.001849  0.03142  0.716
+adder_1000       1e-03  sumac          4   3  1772.8830   1793.1900  1794.4140     1.15%    1.20    99.98   0.0198  0.03142  0.578
+chain100         1e-03  sumac          1   3   610.7980    616.0830   616.6660     0.87%    0.95      100        0       --  1.000
+chain100         1e-03  sumac          2   3   502.6460    503.5400   507.8920     0.18%    1.04      100 0.001021       --  0.817
+chain100         1e-03  sumac          4   3   461.8470    484.9480   485.2610     5.00%    4.83      100 0.004077       --  0.787
+chain200         1e-03  sumac          1   3  1293.6320   1303.7950  1304.4680     0.79%    0.83      100        0       --  1.000
+chain200         1e-03  sumac          2   3   977.7640    982.7260   987.4510     0.51%    0.99      100 0.001563       --  0.754
+chain200         1e-03  sumac          4   3   929.8110    933.0440   935.8910     0.35%    0.65      100 0.003645       --  0.716
+chain400         1e-03  sumac          1   3  2880.6270   2884.8410  2905.2970     0.15%    0.86    99.99 0.009325       --  1.000
+chain400         1e-03  sumac          2   3  2190.0110   2215.2130  2263.1740     1.15%    3.30    99.77    0.234       --  0.768
+chain400         1e-03  sumac          4   3  1753.8410   1784.0680  1836.2440     1.72%    4.62    99.99  0.01244       --  0.618
+chain800         1e-03  sumac          1   3  6819.9130   6820.9780  6840.9980     0.02%    0.31      100  0.00182       --  1.000
+chain800         1e-03  sumac          2   3  4828.0740   4836.1570  4854.9740     0.17%    0.56      100 0.004404       --  0.709
+chain800         1e-03  sumac          4   3  3927.0200   3934.7060  3961.9250     0.20%    0.89    99.98  0.02264       --  0.577
+t/t1 uses ngspice 47 in the paired test and one Sumac thread in the scaling tests.
+Span is (max − min) / median as a percentage.
+P and E show the shares of whole-process CPU time on performance and efficiency cores.
+Error is the referee's largest scaled discrepancy. The extra rings check switching and identical waveforms across widths only.
+
+## extra
+10/13 qualified comparisons or settings
+Idle 85.742% · load averages before and after
+  before 7.99 6.38 5.04 · automatic · AC True · nominal
+  after 3.60 3.95 4.33 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.272205 before and 1.255948 after, best 1.255948, minimum P time 99.99%
+Thirteen circuits selected for earlier slow runs, a deliberately difficult sample
+One thread, reltol 0.001. Trials per solver 3. The simulation order alternates.
+Original SKY130 library where used. Analysis seconds exclude loading the kit.
+The check compares one observable to a tighter Sumac solve (reltol 1e-6,
+one tenth the step ceiling). It cannot bound waveform error or rank speeds.
+Last marked window, rising mid-swing period in seconds for oscillators,
+mean V(vz) for PLLs, mean V(out) for converters. SAR reads h7…h0 at stop.
+Warn counts are total warning lines across the measured runs.
+P and E are shares of whole-process CPU time pooled over the final trials.
+Each trial needs at least 95% P. Each solver needs (max − min)/median below 5%. A failed pair gets one complete retry.
+
+| Case | Quantity | Tighter solve | Engine | Median [min, max] s | Value (difference) | Warn | P % | E % |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| lc_a | period (s) | 2.394421e-10 | Sumac | 0.339536 [0.33657, 0.340848] | 2.394391e-10 (0.00126%) | 0 | 100.00 | 0.00 |
+| lc_a | period (s) | 2.394421e-10 | ngspice 47 | 0.112693 [0.112069, 0.112976] | 2.525956e-10 (5.493%) | 3 | 99.99 | 0.01 |
+| lc_b | period (s) | 2.359865e-10 | Sumac | 0.324822 [0.324221, 0.32652] | 2.359827e-10 (0.001595%) | 0 | 100.00 | 0.00 |
+| lc_b | period (s) | 2.359865e-10 | ngspice 47 | 0.116903 [0.116902, 0.117579] | 2.486432e-10 (5.363%) | 3 | 99.98 | 0.02 |
+| pierce | period (s) | 4.971023e-08 | Sumac | 1.09488 [1.09292, 1.1135] | 4.970936e-08 (0.001763%) | 0 | 99.99 | 0.01 |
+| pierce | period (s) | 4.971023e-08 | ngspice 47 | 0.452176 [0.448772, 0.459022] | 5.181585e-08 (4.236%) | 3 | 99.93 | 0.07 |
+| late_lc | period (s) | 6.672664e-10 | Sumac | 0.680774 [0.674486, 0.682937] | 6.672789e-10 (0.001872%) | 0 | 100.00 | 0.00 |
+| late_lc | period (s) | 6.672664e-10 | ngspice 47 | 0.336834 [0.332859, 0.34364] | 7.059772e-10 (5.801%) | 3 | 99.95 | 0.05 |
+| gring_a | period (s) | 4.65038e-10 | Sumac | 0.495754 [0.490143, 0.496597] | 4.649381e-10 (0.02148%) | 0 | 100.00 | 0.00 |
+| gring_a | period (s) | 4.65038e-10 | ngspice 47 | 0.264974 [0.263959, 0.266066] | 5.363293e-10 (15.33%) | 3 | 99.99 | 0.01 |
+| gring_c | period (s) | 3.522821e-10 | Sumac | 0.757031 [0.74226, 0.757527] | 3.52249e-10 (0.009392%) | 0 | 100.00 | 0.00 |
+| gring_c | period (s) | 3.522821e-10 | ngspice 47 | 0.281695 [0.281065, 0.289859] | 4.079442e-10 (15.8%) | 3 | 99.99 | 0.01 |
+| sar_a | code | 175 | Sumac | 0.71947 [0.710761, 0.72254] | 175 (0 codes) | 3 | 99.99 | 0.01 |
+| sar_a | code | 175 | ngspice 47 | 0.385894 [0.385429, 0.393689] | 175 (0 codes) | 3 | 99.99 | 0.01 |
+| sar_b | code | 47 | Sumac | 0.705996 [0.701875, 0.706604] | 47 (0 codes) | 3 | 100.00 | 0.00 |
+| sar_b | code | 47 | ngspice 47 | 0.399413 [0.396485, 0.402279] | 48 (1 codes) | 3 | 99.99 | 0.01 |
+| code_0 | code | 84 | Sumac | 0.680312 [0.678296, 0.683007] | 84 (0 codes) | 3 | 100.00 | 0.00 |
+| code_0 | code | 84 | ngspice 47 | 0.39335 [0.392151, 0.394437] | 84 (0 codes) | 3 | 100.00 | 0.00 |
+| pll_a | out of spec | — | no tighter reference (timeout (40 s)) | — | — | — | — | — |
+| pll_beh2 | out of spec | — | no tighter reference (timeout (40 s)) | — | — | — | — | — |
+| boost_b | out of spec | — | no tighter reference (timeout (40 s)) | — | — | — | — | — |
+| pcm | mean (V) | 4.986189 | Sumac | 0.557026 [0.555086, 0.561406] | 4.986234 (0.0009101%) | 6 | 100.00 | 0.00 |
+| pcm | mean (V) | 4.986189 | ngspice 47 | 0.278833 [0.277703, 0.282005] | 4.993981 (0.1563%) | 0 | 100.00 | 0.00 |
+
+Separate untimed cross-check of the selected observable at reltol 1e-6 and 0.1× step.
+ngspice also uses the referee’s tight absolute tolerances and trtol=1.
+The first table uses the Sumac refinement for both differences. Neither refinement proves the answer.
+t/ng is the ratio of analysis medians at reltol 1e-3. Above one means ngspice was faster.
+
+| Case | Tight Sumac | Tight ngspice | t/ng |
+|---|---:|---:|---:|
+| lc_a | 2.3944213e-10 | 2.3944621e-10 | 3.013 |
+| lc_b | 2.3598646e-10 | 2.3598969e-10 | 2.779 |
+| pierce | 4.9710234e-08 | 4.9711267e-08 | 2.421 |
+| late_lc | 6.6726641e-10 | 6.6728719e-10 | 2.021 |
+| gring_a | 4.6503802e-10 | 4.6504085e-10 | 1.871 |
+| gring_c | 3.5228209e-10 | 3.5228612e-10 | 2.687 |
+| sar_a | 175 | solver error, exit 0 | 1.864 |
+| sar_b | 47 | solver error, exit 0 | 1.768 |
+| code_0 | 84 | solver error, exit 0 | 1.730 |
+| pcm | 4.9861887 | 4.9861914 | 1.998 |
+
+## default
+7/9 qualified comparisons or settings
+Idle 86.569% · load averages before and after
+  before 3.20 3.74 4.22 · automatic · AC True · nominal
+  after 3.54 3.74 4.20 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.275062 before and 1.267129 after, best 1.255948, minimum P time 100.00%
+Withheld. opamp_step: sumac 1 spread at least 5%
+Withheld. adder_1000 auto: less than 95% idle before a setting above four workers
+Circuit          tol     solver   threads   n     min ms   median ms     max ms  med/min-1    span%   P CPU%   E CPU%     err %   t/t1
+bandgap_startup  1e-03  sumac          1   3     8.5360      8.5660     8.7970     0.35%    3.05      100        0  0.04762  1.000
+bandgap_startup  1e-03  sumac    default   3     8.6380      8.7070     8.7370     0.80%    1.14      100        0  0.04762  1.016
+buck             1e-03  sumac          1   3  1709.0210   1713.0780  1714.3330     0.24%    0.31      100 0.003222  0.01036  1.000
+buck             1e-03  sumac    default   3  1708.8370   1710.7900  1723.4680     0.11%    0.86      100 0.0002801  0.01036  0.999
+chargepump_pll   1e-03  sumac          1   3    26.2280     26.2590    26.3280     0.12%    0.38      100        0  0.01358  1.000
+chargepump_pll   1e-03  sumac    default   3    26.3240     26.4330    27.2870     0.41%    3.64      100        0  0.01358  1.007
+dickson          1e-03  sumac          1   3    69.1980     69.2780    69.9930     0.12%    1.15      100        0   0.1239  1.000
+dickson          1e-03  sumac    default   3    68.3250     69.4810    69.6670     1.69%    1.93      100        0   0.1239  1.003
+ring31           1e-03  sumac          1   3   381.6160    384.0790   391.0080     0.65%    2.45      100 0.001146  0.06663  1.000
+ring31           1e-03  sumac    default   3   382.5770    384.2510   387.4790     0.44%    1.28      100        0  0.06663  1.000
+sc_integrator    1e-03  sumac          1   3   105.4780    106.1870   107.0220     0.67%    1.45    99.99 0.007807   0.1302  1.000
+sc_integrator    1e-03  sumac    default   3   106.0710    106.2790   107.5980     0.20%    1.44      100        0   0.1302  1.001
+strongarm        1e-03  sumac          1   3    23.8230     24.1500    24.3330     1.37%    2.11      100        0  0.03827  1.000
+strongarm        1e-03  sumac    default   3    23.8940     23.9810    23.9870     0.36%    0.39      100        0  0.03827  0.993
+t/t1 uses ngspice 47 in the paired test and one Sumac thread in the scaling tests.
+Span is (max − min) / median as a percentage.
+P and E show the shares of whole-process CPU time on performance and efficiency cores.
+Error is the referee's largest scaled discrepancy. The extra rings check switching and identical waveforms across widths only.
+
+## 1e-2
+0/9 qualified comparisons or settings
+Idle 85.213% · load averages before and after
+  before 3.60 3.74 4.18 · automatic · AC True · nominal
+Withheld. opening control already outside allowed timing or P-core share, incomplete timing controls
+
+## 1e-4
+9/9 qualified comparisons or settings
+Idle 86.422% · load averages before and after
+  before 3.53 3.72 4.17 · automatic · AC True · nominal
+  after 4.63 4.10 4.21 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.272130 before and 1.276713 after, best 1.255948, minimum P time 100.00%
+Circuit          tol     solver   threads   n     min ms   median ms     max ms  med/min-1    span%   P CPU%   E CPU%     err %   t/t1
+adder_1000       1e-04  ngspice        1   3  2188.5900   2197.0700  2198.4000     0.39%    0.45    99.99  0.01133   0.4129  1.000
+adder_1000       1e-04  sumac          1   3  8380.8790   8398.6480  8400.9700     0.21%    0.24    99.99  0.01125 0.009989  3.823
+bandgap_startup  1e-04  ngspice        1   3    10.6571     11.0610    11.1041     3.79%    4.04      100 0.0004115   0.1412  1.000
+bandgap_startup  1e-04  sumac          1   3    10.4540     10.5470    10.8910     0.89%    4.14      100        0  0.00988  0.954
+buck             1e-04  ngspice        1   3  3687.5500   3700.6600  3715.3600     0.36%    0.75      100 0.001237  0.02269  1.000
+buck             1e-04  sumac          1   3  3137.1600   3142.1820  3153.1560     0.16%    0.51      100 0.0002139  0.01002  0.849
+chargepump_pll   1e-04  ngspice        1   3    41.8079     42.5661    43.1199     1.81%    3.08      100 0.001658   0.4222  1.000
+chargepump_pll   1e-04  sumac          1   3    55.0040     55.3060    55.5830     0.55%    1.05    99.99 0.007597  0.01039  1.299
+dickson          1e-04  ngspice        1   3   119.2140    120.4000   122.3070     0.99%    2.57      100 0.001376  0.08564  1.000
+dickson          1e-04  sumac          1   3    88.4290     89.0260    92.3780     0.68%    4.44      100        0  0.01092  0.739
+opamp_step       1e-04  ngspice        1   3     8.1251      8.2371     8.3909     1.38%    3.23      100 0.0004626   0.3833  1.000
+opamp_step       1e-04  sumac          1   3     5.1850      5.3060     5.3620     2.33%    3.34      100        0  0.01353  0.644
+ring31           1e-04  ngspice        1   3   358.8120    362.7820   370.2080     1.11%    3.14      100 0.002006    0.994  1.000
+ring31           1e-04  sumac          1   3  1273.9500   1277.4720  1277.9090     0.28%    0.31      100 0.0009768 0.009752  3.521
+sc_integrator    1e-04  ngspice        1   3   200.9980    202.4600   205.9400     0.73%    2.44      100 0.001016   0.3282  1.000
+sc_integrator    1e-04  sumac          1   3   165.5120    168.7980   169.9820     1.99%    2.65      100 0.003846   0.0194  0.834
+strongarm        1e-04  ngspice        1   3    45.2271     45.4209    45.5000     0.43%    0.60      100 0.001099   0.4722  1.000
+strongarm        1e-04  sumac          1   3    46.8790     47.0720    47.6870     0.41%    1.72      100        0  0.02111  1.036
+t/t1 uses ngspice 47 in the paired test and one Sumac thread in the scaling tests.
+Span is (max − min) / median as a percentage.
+P and E show the shares of whole-process CPU time on performance and efficiency cores.
+Error is the referee's largest scaled discrepancy. The extra rings check switching and identical waveforms across widths only.
+
+## throughput
+3/10 qualified comparisons or settings
+Idle 86.240% · load averages before and after
+  before 4.79 4.35 4.29 · automatic · AC True · nominal
+  after 6.13 4.67 4.41 · automatic · AC True · nominal
+Serial ring31 controls, median s 1.271534 before and 1.289061 after, best 1.255948, minimum P time 99.99%
+RC settling for 48 Monte Carlo seeds, 3 timed batches per setting
+One .step sweep vs a rolling pool of independent one-thread processes on the same R and C draws.
+Wall time includes launch, input and waveform output. One serial warm-up per mode.
+All saved times and voltages match bit for bit. Worst RC error 5.68e-07 µV.
+mode       workers   seconds (min / median / max)   runs/min (min / median / max)   P CPU %   E CPU %
+sweep            1    1.1315 /  1.1539 /  1.1858     2428.8 /   2495.9 /   2545.3    100.0       0.0
+sweep            4   out of spec — wall-time spread at least 5% of median
+sweep            8   out of spec — wall-time spread at least 5% of median, less than 95% idle before a setting above four workers
+sweep           12   out of spec — wall-time spread at least 5% of median, less than 95% idle before a setting above four workers
+sweep           16   out of spec — wall-time spread at least 5% of median, less than 95% idle before a setting above four workers
+processes        1    1.3770 /  1.3927 /  1.4010     2055.7 /   2067.9 /   2091.5    100.0       0.0
+processes        4    0.3634 /  0.3658 /  0.3662     7864.5 /   7872.3 /   7925.2    100.0       0.0
+processes        8   out of spec — less than 95% idle before a setting above four workers
+processes       12   out of spec — less than 95% idle before a setting above four workers
+processes       16   out of spec — less than 95% idle before a setting above four workers
+P and E are solver CPU time shares on performance and efficiency cores, including start-up and I/O.
+Median throughput at 16 workers compared with 12 (includes scheduling effects)
+  sweep withheld
+  processes withheld

@@ -1,0 +1,23 @@
+Pierce oscillator, SkyWater inverter, resonator of quality 300, supply ramp
+.lib "@SKY@" tt
+.include "@FETS@"
+Vdd vdd 0 pwl(0 0 2u 1.8)
+Xp o x vdd vdd pfet w=10 l=0.15
+Xn o x 0 0 nfet w=5 l=0.15
+Rf x o 1meg
+Ro o y 500
+C1 x 0 10p
+C2 y 0 10p
+Lm x m1 1m
+Rm m1 m2 210
+Cm m2 y 0.0633p
+Cp x y 1p
+Xp2 q o vdd vdd pfet w=2 l=0.15
+Xn2 q o 0 0 nfet w=1 l=0.15
+.save v(x) v(o) v(q) i(vdd) i(lm)
+.tran 0.1u 150u
+*WIN 0 10u
+*WIN 20u 40u
+*WIN 100u 150u
+*OSC x o q
+.end

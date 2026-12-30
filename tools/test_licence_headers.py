@@ -264,7 +264,7 @@ class Recognising(Case):
 
     def test_kinds_that_take_no_notice(self):
         for name in ("a.cir", "b.inc", "b.lib", "p.csv", "q.pwl", "c.md", "d.toml", "Cargo.lock", "e.json", "f.txt", "g.patch", ".gitignore",
-                     "LICENSE", "LICENSE-BSIM4", "NOTICE", "COPYRIGHT", "h.golden", "i.inst"):
+                     "LICENSE", "LICENSE-BSIM4", "NOTICE", "COPYRIGHT", "h.golden", "i.inst", "chart.svg"):
             with self.subTest(name):
                 self.assertEqual(self.unchanged(os.path.join("x", name), "* title\n.end\n", "no notice"), 0)
         self.assertEqual(self.unchanged("x/j.raw", b"\xff\xfe\x00binary", "no notice"), 0)

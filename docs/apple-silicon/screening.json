@@ -1,0 +1,191 @@
+{
+ "format": 1,
+ "mode": "measure",
+ "requested": [
+  "1e-3",
+  "scaling",
+  "extra",
+  "default",
+  "1e-2",
+  "1e-4",
+  "throughput"
+ ],
+ "start": {
+  "arch": "arm64",
+  "model": "Apple M3 Max",
+  "macos": "26.0",
+  "p_cores": 12,
+  "e_cores": 4,
+  "ac": true,
+  "low_power": false,
+  "power_mode": "automatic",
+  "thermal": "nominal",
+  "utc": "2026-12-28T17:30:05+00:00",
+  "load1": 5.58642578125,
+  "load5": 4.26953125,
+  "load15": 4.236328125
+ },
+ "build": {
+  "program": "0.1.0",
+  "ngspice": 47,
+  "engine_revision": "75ee79af310aaee03c19b38df8909fb89d41c1ea",
+  "checkout": "f008f80cf74096fc071e8b5c503d0ef3cacfbef8",
+  "python": "3.15.2",
+  "binary_sha256": "74c4d9eb493d022d87801c18edc5d99cebf697fbbb50241f01ac9a3289dc2400",
+  "capi_sha256": "353c278213615777e8fa9d71f1dd470f0edd42e7b6d756b63bacd0856df1b18a",
+  "ngspice_sha256": "e764c4ee8693bd4a772c34d5e500eef30c1387783d42c985f00b5186475a11b2",
+  "scripts": {
+   "apple_compare.py": "83e8287745131aa0ba26751a3d6c57ebf942157c28b31bf3e7c7a2cc8ac10591",
+   "apple_concurrency.py": "979119421917ca70b90461bbc907e7882cd5c832aa62b720f77dc311df651cc5",
+   "apple_extra.py": "e1262fb0f88930f2f4d5d9d6303bd7d82f255d8691fc7e3e207cb8af242b27cd",
+   "apple_gates.py": "6e19fea4842eafd0c03a62be454218a92990ae728007128acf1afa342c53a365",
+   "apple_host.py": "f7fd6aa5f95884bb89466d723ad28cf525b74737f6ca4543b74df98bc8269f56",
+   "apple_pairs.py": "03ff9c4e50983dd3537799398ceb8cb45e77c8fbf8f8ac302517e65ae4a60e67",
+   "apple_speed.py": "b8b77448ba3aaaafd3ab94096852308ee436b1b653889963d420ea50d4741974",
+   "apple_verify.py": "95540d6438ef9e2ea8b83bf0f2ec4fdcdf7af8dd1638c753bfabfc6abd21fea8"
+  },
+  "references": {
+   "ring31": "2c22130c3891c79eb5e499bc43b70fa0ccab1924a5a80ab64a7a144bfdb336b1",
+   "strongarm": "4e98de14de9c67c00ce933a2121073783516ead2c5017a5ed903534e74922b6e",
+   "dickson": "5746ea1e1eb6ef393af2af48c09bb38fef9e5f970b55692919e3d9161bc9d949",
+   "buck": "81ec3cbc2a1be0618886f961b1e103705f6e26c4eeb8bf874f0a32df1fcc676b",
+   "sc_integrator": "166bcca63a8ccfa8d4b3d9544d2bfa7e2b5820a93f676f10b008fa119d803f1e",
+   "chargepump_pll": "7da1cdc90d1bc0aa38ffccf16d050511d6413304e6a3200ccea0a81956563e13",
+   "opamp_step": "ea6f54065d08e1e42b3c05d56d27782a4633cb93b4a7b55a77a14f44af47c6e4",
+   "bandgap_startup": "098df39fb685be97b58320782d9647615784104fc2159907545c992b7765a7fd",
+   "adder_1000": "8ebb1e9a5c3e4fc33ec3aeadb75b6c7fc05694947446eb6935fdf1226c15d95c"
+  }
+ },
+ "bits": {
+  "standard": "da4dd59881ada416",
+  "standard_count": 47,
+  "kit": "9cada73f240396ce",
+  "kit_count": 4
+ },
+ "repeats": 3,
+ "groups": [
+  {
+   "name": "1e-3",
+   "idle": [
+    {
+     "idle_percent": 86.29087941748791,
+     "elapsed_s": 10.010744875005912,
+     "utc": "2026-12-28T17:30:15+00:00",
+     "load1": 5.0341796875,
+     "load5": 4.1943359375,
+     "load15": 4.2099609375
+    },
+    {
+     "idle_percent": 88.31438085066281,
+     "elapsed_s": 10.010623500013025,
+     "utc": "2026-12-28T17:30:25+00:00",
+     "load1": 4.88134765625,
+     "load5": 4.18798828125,
+     "load15": 4.20703125
+    },
+    {
+     "idle_percent": 88.20828878686875,
+     "elapsed_s": 10.00285425002221,
+     "utc": "2026-12-28T17:30:35+00:00",
+     "load1": 4.751953125,
+     "load5": 4.181640625,
+     "load15": 4.2041015625
+    },
+    {
+     "idle_percent": 84.18669014970436,
+     "elapsed_s": 10.008210999978473,
+     "utc": "2026-12-28T17:30:45+00:00",
+     "load1": 4.64208984375,
+     "load5": 4.17529296875,
+     "load15": 4.201171875
+    },
+    {
+     "idle_percent": 87.77665995975855,
+     "elapsed_s": 10.004422582976986,
+     "utc": "2026-12-28T17:30:55+00:00",
+     "load1": 4.16162109375,
+     "load5": 4.0869140625,
+     "load15": 4.1689453125
+    },
+    {
+     "idle_percent": 87.92486021235158,
+     "elapsed_s": 10.010106790985446,
+     "utc": "2026-12-28T17:31:05+00:00",
+     "load1": 4.21630859375,
+     "load5": 4.1005859375,
+     "load15": 4.171875
+    },
+    {
+     "idle_percent": 86.63562574718429,
+     "elapsed_s": 10.00569212497794,
+     "utc": "2026-12-28T17:31:15+00:00",
+     "load1": 4.4228515625,
+     "load5": 4.146484375,
+     "load15": 4.1865234375
+    },
+    {
+     "idle_percent": 86.42052959305617,
+     "elapsed_s": 10.006455916998675,
+     "utc": "2026-12-28T17:31:25+00:00",
+     "load1": 4.2900390625,
+     "load5": 4.12548828125,
+     "load15": 4.177734375
+    },
+    {
+     "idle_percent": 84.81187869636341,
+     "elapsed_s": 10.003246165986639,
+     "utc": "2026-12-28T17:31:35+00:00",
+     "load1": 4.7060546875,
+     "load5": 4.2197265625,
+     "load15": 4.2099609375
+    },
+    {
+     "idle_percent": 80.30341180914013,
+     "elapsed_s": 10.004136083007324,
+     "utc": "2026-12-28T17:31:45+00:00",
+     "load1": 5.04541015625,
+     "load5": 4.31005859375,
+     "load15": 4.2421875
+    },
+    {
+     "idle_percent": 84.49870979923217,
+     "elapsed_s": 10.003806958993664,
+     "utc": "2026-12-28T17:31:55+00:00",
+     "load1": 4.95166015625,
+     "load5": 4.3154296875,
+     "load15": 4.24462890625
+    },
+    {
+     "idle_percent": 81.77990069763057,
+     "elapsed_s": 10.001111042016419,
+     "utc": "2026-12-28T17:32:05+00:00",
+     "load1": 4.79833984375,
+     "load5": 4.30419921875,
+     "load15": 4.24169921875
+    }
+   ],
+   "before": {
+    "arch": "arm64",
+    "model": "Apple M3 Max",
+    "macos": "26.0",
+    "p_cores": 12,
+    "e_cores": 4,
+    "ac": true,
+    "low_power": false,
+    "power_mode": "automatic",
+    "thermal": "nominal",
+    "utc": "2026-12-28T17:32:05+00:00",
+    "load1": 4.79833984375,
+    "load5": 4.30419921875,
+    "load15": 4.24169921875
+   },
+   "failure": "host unavailable for measurement",
+   "reasons": [
+    "no 10 s interval with 95% idle",
+    "host unavailable for measurement",
+    "incomplete timing controls"
+   ]
+  }
+ ],
+ "best_control_s": null
+}

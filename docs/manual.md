@@ -44,10 +44,10 @@ mkdir -p "$W"
 
 **With one command:** `python3 tools/first-run` does what this section and the last one say, checks the numbers,
 downloads the models of the SkyWater 130 kit and times five of the circuits of our benchmark, in a few minutes. With
-`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it 10 to 30 minutes. It
-installs nothing, names what is missing, keeps to `target` (but for ngspice, where the path has a blank in it), and ends
-with a report in `target/first-run`, whose first lines say what was not tested here. The rest of this section goes by
-hand.
+`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it 10 to 30 minutes on a
+fast machine, and 51 to 94 on GitHub's with three or four threads. It installs nothing, names what is missing, keeps to
+`target` (but for ngspice, where the path has a blank in it), and ends with a report in `target/first-run`, whose first
+lines say what was not tested here. The rest of this section goes by hand.
 
 Five netlists in [`examples/`](../examples) need no foundry kit. Each begins with a comment that says what to look for
 and which number comes out. `examples/look.py` shows a raw file without a viewer: as a table, as a picture in letters,
@@ -141,6 +141,7 @@ Numbers may carry SPICE suffixes (`10u`, `2meg`).
 | `--json` | prints the results as one JSON object, for a program to read |
 | `--quiet` | prints no results and no notes; warnings and errors still appear |
 | `--write-outside` | lets the netlist write files outside the current folder |
+| `--cycle-summary FILE` | streams per-cycle summaries of one `.tran` analysis to `FILE` as CSV without keeping the waveform; combine with `--cycle-period T`, `--cycle-source NAME` or `--cycle-trigger SIG --cycle-level X` (and optional `--cycle-edge rise\|fall\|cross`, `--cycle-origin T`, `--cycle-holdoff T`, `--cycle-periods N`, `--cycle-signal SIG`) |
 
 One example of each:
 
@@ -158,9 +159,9 @@ One example of each:
 "$F" run "$W/rc.cir" --quiet
 ```
 
-`--raw` and `--stats` refuse to overwrite the deck or a file it includes; so do the C and Python ways of writing a raw
-file. A run that is refused leaves no file and does not touch an older one. One that ran but computed nothing says so
-and leaves no raw file, not even an older one, whose results would look like its own.
+`--raw`, `--stats` and `--cycle-summary` refuse to overwrite the deck or a file it includes; so do the C and Python ways
+of writing a raw file. A run that is refused leaves no file and does not touch an older one. One that ran but computed
+nothing says so and leaves no raw or cycle file, not even an older one, whose results would look like its own.
 
 **With the SkyWater 130 kit.** The kit is not in this repository. We use the open_pdks build `sky130A`, release
 [ff08c23d](https://github.com/fossi-foundation/ciel-releases/releases/tag/sky130-ff08c23db8359afce3f134c454e7930586d0641c)
@@ -287,6 +288,64 @@ those lines. If a number has to be better than they are, shorten the longest ste
 [measure.md](measure.md) has the rest: every form, the expressions, what is different from ngspice and LTspice, and how
 to get at the numbers from C and Python. `integ i(vdd)` gives the charge that a supply delivers, as well as [the
 rows](#rows-of-a-transient-analysis) hold it; [a meter](#measure-charge-in-the-netlist) is better still.
+
+### Per-cycle summaries
+
+For a long switching or oscillating run whose waveform you do not need to keep, `--cycle-summary FILE` streams one row
+per cycle and per requested signal to a CSV file in constant memory:
+
+```sh
+"$F" run examples/buck.cir --cycle-summary "$W/buck.csv" --cycle-source vg --cycle-signal 'v(out)' --cycle-signal 'i(l1)'
+```
+
+The file has sixteen columns and closes with one `#` status line:
+
+```text
+cycle,t_start,t_end,points,complete,signal,integ,avg,rms,min,min_at,max,max_at,pp,first,last
+0,0,0.0000005,39,1,v(out),0.0000000091557...,0.018311...,0.021987...,0.0000000096774...,0,0.039470...,0.0000005,0.039470...,0.0000000096774...,0.039470...
+...
+# end of run: complete
+```
+
+`integ`, `avg` and `rms` integrate the straight lines through all rows (`POINT`, `AFTER`, `WITHIN`), whereas `min`,
+`min_at`, `max`, `max_at`, `pp`, `first` and `last` read the solved rows (`POINT`, `AFTER`) alone, matching `.meas` over
+`[t_start, t_end]`. `complete` is `1` for a full cycle and `0` for an open cycle cut short by the end of the run, the end
+of the last pulse of a `PULSE` with a count, a row limit or a step failure (cancelling with Ctrl-C stops without writing
+an open cycle). Because an ordinary run often ends inside
+a cycle (`complete=0`), check the closing line as well as the exit code: a failed or interrupted run ends with
+`# end of run: INCOMPLETE, stopped at t = ...`, and a file without an `# end of run:` line comes from a process that was
+killed or ran out of disk. Ordinary CSV readers treat that closing `#` line as a data row unless told to skip `#`
+comments (such as `comment='#'`), so check it and drop it before reading the rows:
+
+```python
+lines = Path("buck.csv").read_text().splitlines()
+assert lines.pop() == "# end of run: complete"  # then csv.DictReader(lines)
+```
+
+Know the limits:
+
+- Give one of `--cycle-period T` (at most `1e9` cycles over the run), `--cycle-source NAME` (an independent `PULSE`,
+  undamped `SIN` or repeating `PWL` source; `--cycle-origin` defaults to its delay, or `delay + repeat_from` for `PWL`,
+  and a `PULSE` with a finite pulse count starts no cycle after its last pulse), or `--cycle-trigger SIG --cycle-level X`
+  (with optional `--cycle-edge rise|fall|cross`, default `rise`; `--cycle-origin T`; `--cycle-holdoff T`;
+  `--cycle-periods N`, default `1`).
+- `--cycle-trigger` and `--cycle-signal` name recorded signals (`v(out)`, `i(v1)`, `@m1[id]`), not expressions; add
+  `.save` if the trigger is not recorded by default. When `--cycle-signal` is omitted, every recorded signal except
+  `time` is summarised.
+- A crossing counts only after the trigger signal has moved away from `--cycle-level` by more than `vntol` (for a
+  voltage) or `abstol` (for a current; other units have no floor). Signals that swing less than that around the level
+  give no cycles, and a decaying wave ends in a trailing partial cycle once its swing falls below it; a warning at the
+  end of the run names how many crossings were left out and which option (`vntol` or `abstol`) to lower if smaller
+  swings matter. If a circuit rests with noise larger than the floor before its wave starts, give `--cycle-origin` after
+  the quiet part or pick a level away from rest. Because streaming sees only `|level|` and the rows from `--cycle-origin`
+  up to the current step (not a larger peak later in the run or before `--cycle-origin`), a wave that grazes
+  `--cycle-level` within floating-point rounding or chatters around a noisy level can touch a row later or earlier than
+  whole-run `.meas`. If no cycle is recorded, a warning names the trigger and the searched
+  time window.
+- `.step`, a `.temp` list, a `.control` block, any second analysis and an unknown or unrecorded trigger or signal name
+  are refused before the first step without touching an older CSV file. Because no waveform is kept in memory, `.meas`,
+  `.print` and `.four` cards are not worked out, and a warning names every skipped card. A host that steps by hand
+  (`Simulation` / `sumac_sim`) gets no cycle summaries.
 
 ## Transfer functions, sensitivities, poles and zeros
 
@@ -1198,10 +1257,11 @@ complex numbers; they are in none of the others.
 
 Seconds of the analysis alone, without reading the netlist and the kit, on an Intel Core i7-13700KF with Ubuntu 22.04.
 Both simulators had one thread, pinned to the same fast core, and ran in turn; the numbers are medians of 5 or 20 runs.
-All nine circuits have SkyWater transistors. **The seconds of Sumac are of a build before this one.** This one takes 19
-to 30 % fewer instructions for the same analyses at the default tolerance and has not raced again; the errors are its
-own. The error is the largest distance from a converged reference, as a part of the signal's scale. The last two columns
-are Sumac's time over ngspice's at two other tolerances:
+All nine circuits have SkyWater transistors. **The seconds of Sumac are of a build before 0.1.0.** Version 0.1.0, whose
+engine this version has unchanged, takes 19 to 30 % fewer instructions for the same analyses at the default tolerance
+and has not raced on this processor; the errors are its own. On an Apple M3 Max it has raced: [see
+below](#on-apple-silicon). The error is the largest distance from a converged reference, as a part of the signal's
+scale. The last two columns are Sumac's time over ngspice's at two other tolerances:
 
 | Circuit | ngspice 47 | Sumac | ratio at 1e-3 | error, ngspice | error, Sumac | ratio at 1e-2 | at 1e-4 |
 |---|---|---|---|---|---|---|---|
@@ -1213,7 +1273,7 @@ are Sumac's time over ngspice's at two other tolerances:
 | charge pump of a PLL | 34 ms | 32 ms | 0.93 | 1.1 % | 0.014 % | 0.76 | 1.42 |
 | operational amplifier, a step | 8.0 ms | 6.7 ms | 0.84 | 0.44 % | 0.015 % | 0.81 | 0.87 |
 | bandgap reference, start | 8.5 ms | 12.5 ms | 1.48 | 1.9 % | 0.048 % | 1.49 | 1.38 |
-| adders, 1,000 transistors | 2252 ms | 3287 ms | 1.46 | 0.41 % | 0.031 % | 1.05 | 3.69 |
+| nine separate 4-bit adders, 1,008 transistors | 2252 ms | 3287 ms | 1.46 | 0.41 % | 0.031 % | 1.05 | 3.69 |
 
 The times of the adders are from an earlier race than the others; the two builds took equally long to 3 % when they ran
 in turn.
@@ -1231,7 +1291,7 @@ in turn.
   do, the ring took 1.19 and the bandgap reference 1.50 times as long.
 * **Small power circuits are where ngspice is faster.** Of the first forty in `tests/power`, all but those with VDMOS
   and MOSFETs of levels 1 to 3, both are right on 25 at the default tolerance, 23 of them without a kit. On these 23
-  this build takes 1.7 times ngspice's instructions for the analysis in the mean, and 1.5 times with the start of the
+  0.1.0 takes 1.7 times ngspice's instructions for the analysis in the mean, and 1.5 times with the start of the
   program: less on two, 1.07 to 1.9 times on fourteen, 2 to 4 times on seven. (Seconds are from the build before: 11 to
   268 ms for 4 to 121 ms on 19 circuits, and seconds on two with transformers that ring.) The numbers of steps are
   mostly close; a transformer that rings takes 1.9 to 2.6 times as many. But for each step Sumac solves its equations
@@ -1243,16 +1303,55 @@ in turn.
 * **On circuits that nobody had run before ngspice is faster as well, as a rule.** Nineteen of them, drawn as a designer
   would and mostly with SkyWater and GF180 transistors, ran at the default tolerance in both simulators, one thread
   each, three times in turn on an Apple M3 Max that had other work to do; these are medians of the analysis alone, of
-  this version. On thirteen Sumac took 1.7 to 3.6 times as long: a boost 3.6, two LC oscillators and one that is
-  switched on late 3.1, 2.8 and 2.0, two PLLs 2.9 and 2.6, two gated ring oscillators 2.6 and 1.9, a crystal oscillator
-  2.4, a converter with current control 2.0, and three runs of SAR converters 1.7 to 1.9. On six, four bucks, a ring
-  oscillator and a sigma-delta modulator, it took 0.8 to 1.5 times as long. For ten of the thirteen there is a
-  reference, Sumac at 1e-6 with a tenth of the longest step. ngspice was wrong on eight of these at the default: the
-  six oscillators made 4 to 14 % too few periods, a SAR converter gave another code, and a control voltage was half of
-  what it should be. The boost has no such excuse: it is the one with [the spikes](#where-to-be-careful).
-* **With the default number of threads** only the adder is given more than one of the nine. Its time with them is to be
-  measured again. In a build before this one rings of 100, 200, 400 and 800 transistors took 0.93, 0.83, 0.68 and 0.57
-  of the time of one thread.
+  0.1.0. On thirteen Sumac took 1.7 to 3.6 times as long: a boost 3.6, two LC oscillators and one that is switched on
+  late 3.1, 2.8 and 2.0, two PLLs 2.9 and 2.6, two gated ring oscillators 2.6 and 1.9, a crystal oscillator 2.4, a
+  converter with current control 2.0, and three runs of SAR converters 1.7 to 1.9. On six, four bucks, a ring oscillator
+  and a sigma-delta modulator, it took 0.8 to 1.5 times as long. For ten of the thirteen there is a reference, Sumac at
+  1e-6 with a tenth of the longest step. ngspice was wrong on eight of these at the default: the six oscillators made 4
+  to 14 % too few periods, a SAR converter gave another code, and in the converter with current control the control
+  voltage was half of what it should be. The boost has no such excuse: it is the one with [the
+  spikes](#where-to-be-careful).
+* **With the default number of threads** only the adders are given more than one of the nine. Their time with that
+  number is still to be measured, because the Mac was not quiet enough for it; with two and four threads it is
+  [below](#on-apple-silicon). In a build before 0.1.0 rings of 100, 200, 400 and 800 transistors took 0.93, 0.83, 0.68
+  and 0.57 of the time of one thread with the default.
+
+### On Apple silicon
+
+Version 0.1.0 and ngspice 47 on an Apple M3 Max with 12 performance and 4 efficiency cores and macOS 26.0, in two
+sessions on 28 December 2026. The desktop was in use, and at least 85 % idle in the ten seconds before each group of
+runs. The times are those of the analysis alone: medians of three runs, taken in turn. The two clocks do not count quite
+the same. ngspice's includes setting up the matrix and the devices, and Sumac's includes writing the raw file.
+
+**One thread each, `reltol=1e-3`, the nine circuits of the table above.** Seven gave steady times in both sessions. On
+four of them Sumac took 0.62 to 0.80 times as long as ngspice: the comparator, the buck converter, the charge pump of 4
+stages and that of the PLL. On the start of the bandgap reference it took 0.95 times as long. That is half a
+millisecond, and the two clocks may differ by as much in what they count. On the ring oscillator it took 1.22 to 1.24
+times as long, and on the adders 1.48 to 1.49 times. The operational amplifier and the integrator varied by more than
+5 % in one session each and are left out. The error against the converged reference was 0.01 to 0.12 % for Sumac on the
+seven, and 0.41 to 1.9 % for ngspice. At `reltol=1e-4` each took less time on four of eight, Sumac on the bandgap
+reference again without a clear win, and Sumac took 3.5 times as long on the ring and 3.8 times on the adders.
+
+**The thirteen slow circuits from above, timed again.** ngspice was faster on all of them: Sumac took 1.68 to 3.61
+times as long. On the six oscillators among them ngspice's period was 4.2 to 15.8 % too long at this tolerance, and
+Sumac's was right to 0.03 %. Three SAR converters could be checked only against Sumac's own tighter run, because
+ngspice [stops at tight settings](#before-comparing-with-ngspice). Two PLLs and the boost have no reference, as our own
+tighter run did not end within 40 s: only their times are compared. The boost is the slowest of the thirteen, and its
+result is wrong: the current of its driver's supply shows spikes of 3,775 A where ngspice has 0.57 A, with exit code 0
+([where to be careful](#where-to-be-careful)).
+
+**More threads.** The adders ran 1.40 times as fast on two threads and 1.73 times as fast on four as on one, with the
+same bits in the result. Nothing but ideal sources ties the nine to each other, which suits threads. Rings of 100 to 800
+transistors gained 1.27 to 1.73 times with four. ngspice can use several threads as well. We timed it with one only, so
+this is no comparison of the two. In trial runs on a busy Mac, which do not count as measurements, ngspice was ahead on
+the adders with four threads each: about 1.3 s against 2.0 s.
+
+**Many runs at once.** Four Sumac processes side by side finished 3.81 times as many runs per minute as one, on a
+circuit of one resistor and one capacitor. That says more about the machine than about Sumac, and ngspice was not
+tried. A single `.step` run with four workers gained 2.01 times in the first session and was too uneven in the second to
+count. For eight workers and more the desktop was never quiet enough, so there are no numbers.
+
+[The report](apple-silicon.md) has every time, what was left out and why, and the command that repeats it.
 
 ### A state that does not last
 
@@ -1345,6 +1444,9 @@ share says nothing about yours. The kinds do.
 method. That leaves 15. Of the 53, 18 warn of something, as a rule that a node jumps, but no warning says that the
 result is wrong. Of the 15 only 2 do.
 
+The count leaves out what was found after 0.1.0: [a clamp that has let go](#where-to-be-careful) can stay where it was
+with these two methods. The list has such clamps with the default method only.
+
 ### Would you notice?
 
 Run the deck a second time, with a tenth of the tolerance (`--reltol 1e-4`) and a tenth of the longest step (TMAX, the
@@ -1371,6 +1473,7 @@ So the longest step is the better cure of the two, and it pays to know which kin
 |---|---|---|---|
 | **Charge, energy, efficiency** from the rows of a file made with `method=gear`, `method=trbdf2` or `--points-only`. (With the default method and all rows they are right, [but for two kinds of averages](#rows-of-a-transient-analysis).) | sources that drive capacitors through fast edges: charge pumps, gate drivers, switched capacitors, logic supplies | with `gear` and `trbdf2` 15 to 42 % for one period of a diode doubler with 10 ns edges, up to three times the charge if its clock jumps, 18 to 24 % in a loop of nothing but a source and capacitors; with `--points-only` up to 5 % | the default method and all rows, or [a meter in the netlist](#measure-charge-in-the-netlist) |
 | **The current of a gate driver's supply in a synchronous boost of SkyWater 5 V transistors. A wrong waveform with exit code 0, which Sumac does not refuse yet** | a wide `pfet_g5v0d10v5` turns on while its body diode carries the current of a coil, as at the end of the dead time. Its areas are on the card, and that does not help | spikes of thousands of amperes: `i(vdrv)` of one boost went from -3,775 to 1,093 A, where ngspice 47 has 0.57 A at most, and its output jumped by 0.12 V between two rows. Of 40 random variants 21 had such spikes, up to 29,000 A. All of the 21, and none of the other 19, had two warnings: `v(e) jumps`, and `its charge is not held there`. Means over whole periods are right: output and input within 0.15 % of ngspice 47. [Such a run is slow, or has no end](#stops-although-there-is-an-answer) | 50 to 100 pF from the switched node to ground, and from the output as well: with 50 pF and with 100 pF none of the 40 had a spike. No tolerance helps: at 1e-4 the spikes are as high |
+| **A clamp that has let go. Its node can stay where the clamp held it, with exit code 0 and no warning.** Found after 0.1.0, and not mended yet | a steep clamp in a behavioral source whose expression also holds a large bias, or a term in proportion to the voltage at the clamp: `I = 10 + 1e-9*(exp(min((v(1)-400)/0.0259,700))-1)`. It takes `method=gear` or `trbdf2`, or with the default method a circuit with a charge whose expression contains `time`, such as `q='1p*v(9)*(1+0.1*sin(6283*time))'` | 400 V to the end of the run, where 1.6 mV is right from the moment at which the current into the clamp stops. Of 132 random clamps of that kind 20 stayed up with `gear`, 16 with `trbdf2` and 23 beside such a charge, all at 1e-3; with the default method and no such charge none did. ngspice 47 is right on the one above. One point of a `.dc` sweep can be wrong in the same way with any method: 400.28 V at 0 A, where ngspice 47 has 400.33 V | the bias, and what is in proportion to the voltage, in sources of their own, and the default method: of the 132 none stayed up then, and the sweep was right. Where the clamp is a voltage source with gain behind it, separate sources do not help. The default method does, but not beside such a charge. `--reltol 1e-4` cured all but one, so do not count on it |
 | **What flows for less than a step**: the tip of a rectifier's current, shoot-through, the peak of a tunnel diode | no charge is stored where it flows, and the voltage passes through its band between two rows | 41 to 73 % of the tunnel diode's peak, and up to 23 % of its charge. A diode that conducts for 3 % of each period was missed altogether at 1e-3, and 28 % off at 1e-4 | a longest step that is shorter than the pulse. A tolerance alone is no cure |
 | **The small current that a diode still carries** between two edges of a clock | charge pumps and doublers of diodes, at the default tolerance | at 1e-3 in 20 of 600 random pumps, and in 200 of 5,998, it is off by more than our own limit, which is a quarter of itself and 2 % of the mean current of the source; at the worst of the 600 by 7 times that. At 1e-4 in none of the 600, by the same limit. (Version 0.0.5 has 18 of the 600 and 193 of the 5,998. ngspice 47 is outside the limit at 1e-3 in 413 of the 600) | `--reltol 1e-4`. A longest step of a tenth of the print step still left 5 of the 600 |
 | **An oscillator whose bias comes up late** | a bias that rises over a few steps of many periods each. Sumac asks at once what grows where an independent source of the netlist gets to where it stays, and then 60 of 60 random LC oscillators with two bipolar transistors swing. It does not notice that moment with a B source that has `time` in it, nor when five other sources have come to rest before | the oscillator can stay a flat line, with exit code 0: of the same 60 at 1e-3, 11 swing with the B source, and 12 behind five other sources. Version 0.0.5 has the same 11 and 12 | a longest step of a twentieth of a period: all 60 swing in both cases |
@@ -1811,7 +1914,7 @@ The header is [`crates/sumac-capi/include/sumac.h`](../crates/sumac-capi/include
 The libraries are `libsumac_capi.a` and the shared library beside it in `$T/release`. You create a circuit handle, load
 a netlist or build elements, run, and read the result. All calls return a status (`SUMAC_OK` is 0), and the handle's
 `_error` function gives the message. Units are SI, temperatures Celsius. `sumac_api_version()` tells which interface
-the library has, 0.5 here. It will change before 1.0.
+the library has, 0.6 here. It will change before 1.0.
 
 **Threads.** Different handles may be used from different threads at once; one handle by one thread at a time. A call on
 a handle that is in use (from another thread, a signal handler or a callback of its run) gives `SUMAC_ERR_STATE`. The
@@ -1838,7 +1941,7 @@ leaves out a `.control` block with a warning. `sumac_circuit_simulate` does the 
 tells the values without running anything. The status is that of the first step that failed; the outcome is there all
 the same, with what the others found.
 
-**A long transient in little memory.** Two functions do a single `.tran` with the steps and the rows of
+**A long transient in little memory.** Three functions do a single `.tran` with the steps and the rows of
 `sumac_circuit_run`, to the last bit. A circuit that asks for another analysis as well is refused.
 
 * `sumac_circuit_tran_stream` keeps no waveform. It hands the rows to a function of yours as they are found, in blocks
@@ -1846,6 +1949,18 @@ the same, with what the others found.
   is](#rows-of-a-transient-analysis). 64 KiB hold 451 rows of 18 columns. Every block but the last is full. If the run
   fails, is cancelled or comes to a limit, your function has had every row until then, and the status says that it is
   not all. A number other than 0 from your function ends the run.
+* `sumac_circuit_tran_cycles` summarises each cycle while the analysis runs and keeps no waveform either, whether the
+  cycles are marked by a fixed period, by a repeating `PULSE`, undamped `SIN` or repeating `PWL` source (`"@vclk"`), or
+  by crossings of a recorded signal through a threshold. Each cycle hands ten numbers (`SUMAC_CYCLE_*`) for every
+  requested signal to your function, matching `.meas` over that cycle's window (`complete` is 1 for whole cycles and 0
+  for a trailing cycle that the end of the run, a row limit or a failure cut short; cancelling hands out no open cycle): `INTEG`, `AVG` and
+  `RMS` integrate the straight lines through all rows (`POINT`, `AFTER`, `WITHIN`), whereas `MIN`, `MIN_AT`, `MAX`,
+  `MAX_AT`, `PP`, `FIRST` and `LAST` look at solved rows (`POINT`, `AFTER`) alone. Know the two things a record cannot
+  see: `MIN`, `MAX` and `PP` do not visit `WITHIN` charge-accounting turns and can miss a peak between two solved points
+  (`AVG` and `INTEG` stand beside them from all rows); and a conduction pulse narrower than a step that moves no stored
+  charge leaves no trace in any row unless `TMAX` is shorter than the pulse, while on a step where a switch jumps, `RMS`
+  of a source current integrates the jump-crossing step. For a constant supply `V`, the energy delivered in a cycle is
+  `V` times `INTEG` (with the sign of SPICE source currents).
 * `sumac_circuit_tran_bounded` gives an ordinary result with no more rows or bytes than you allow. A run that has more
   ends there with an error. The result holds the rows until then, and its plot is marked as incomplete.
 
@@ -2030,7 +2145,16 @@ CARGO_TARGET_DIR="$T" python3 -B python/examples/sweep.py
 CARGO_TARGET_DIR="$T" python3 -B python/examples/closed_loop.py
 ```
 
-`run()` does a single run. For a netlist with a `.step` or a `.control` block there is `simulate()`, which gives one
+`run()` does a single run. For a long single `.tran` whose waveform you do not need to keep, `cycles(signals, ...)`
+summarises each cycle by `period=`, `source=` or `trigger=` / `level=`, either streaming each `Cycle` to `receive=` in
+constant memory (returning `False` stops the run with `sumac.Cancelled`) or returning a list of them:
+
+```text
+for cy in sumac.load("examples/buck.cir").cycles(["v(out)", "i(l1)"], source="vg"):
+    print(cy.index, cy.complete, cy["v(out)"].avg, cy["i(l1)"].rms)
+```
+
+For a netlist with a `.step` or a `.control` block there is `simulate()`, which gives one
 step after the other ([sweeps.md](sweeps.md#from-python-c-and-rust) and
 [control.md](control.md#from-python-c-and-rust) have examples). `sweep.py` runs a circuit that is built in code for a
 series of values, and `closed_loop.py` steps a transient with a controller written in Python. `Circuit.warnings` has the
@@ -2220,6 +2344,12 @@ And if you replace the ngspice shared library in a program:
 **Tolerances.** Neither simulator at its default tolerances is a reference for the other. Tighten both until they stop
 moving, and compare then. In `tests/families` the settings that count as tight for ngspice are
 `reltol=1e-6 abstol=1e-13 vntol=1e-7 chgtol=1e-16 trtol=1`.
+
+**Exit code 0 does not say that ngspice got to the end.** With these settings and a tenth of the usual longest step
+ngspice 47 stopped at 80 ns of 222 ns in a SAR converter of SkyWater transistors,
+[`sar_b.cir`](../tests/apple/decks/sar_b.cir), with a message about the time step and exit code 0. Two more SAR
+converters failed there with exit code 0 as well. So look at the last time in its raw file before you take it for a
+reference.
 
 **Libraries for PSpice.** ngspice reads `vswitch`, `iswitch`, `&`, `|`, `~`, `temp`, `vt`, `gmin` and `t_abs` after
 `set ngbehavior=psa` in its start file only. Sumac always does. `vswitch` gives the same numbers as there. `iswitch`
@@ -2540,44 +2670,43 @@ On an Apple M3 Max, with everything installed but the spreadsheets of GF180MCU's
 
 ```text
 summary
-  release build         pass        1 s  
-  workspace tests       pass     1320 s  1638 ran and passed, 6 ignored
+  release build         pass       89 s  
+  workspace tests       pass      709 s  1657 ran and passed, 6 ignored
   same bits             pass        2 s  digest da4dd59881ada416 of 47 decks; kit digest 9cada73f240396ce of 4 decks
-  Python tests          pass        4 s  51 ran and passed
-  fuzzer's own tests    pass       83 s  78 ran and passed
-  fuzzer's fixed seeds  pass       38 s  240 ran and passed
+  Python tests          pass        6 s  53 ran and passed
+  fuzzer's own tests    pass       82 s  78 ran and passed
+  fuzzer's fixed seeds  pass       39 s  240 ran and passed
   judge's own tests     pass       18 s  117 ran and passed
   corpus tools' tests   pass        0 s  38 ran and passed
-  tools' own tests      pass       80 s  126 ran and passed, 1 did not run
+  tools' own tests      pass       75 s  180 ran and passed, 1 did not run
                                          - this Python has no filter for archives
   targets' own tests    pass        0 s  51 ran and passed
-  digests' own tests    pass        0 s  32 ran and passed
+  digests' own tests    pass        1 s  32 ran and passed
   kit tools' tests      pass        3 s  43 ran and passed
   foundry tool's tests  pass        1 s  10 ran and passed
   power judge's tests   pass        1 s  10 ran and passed
-  adapter tests         pass       90 s  30 ran and passed
+  adapter tests         pass       86 s  30 ran and passed
   known answers         pass        2 s  11 of 11 checks pass
-  analyses and sources  pass       15 s  65 of 65 checks pass
-  open circuits         pass       17 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
-  power circuits        pass        8 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
-  VBIC model            pass       26 s  317 of 317 comparisons with ngspice pass
+  analyses and sources  pass       16 s  65 of 65 checks pass
+  open circuits         pass       18 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
+  power circuits        pass        4 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
+  VBIC model            pass       21 s  317 of 317 comparisons with ngspice pass
   VBIC circuits         pass        1 s  11 circuits: 43 of 43 comparisons pass
-  benchmark check       pass       92 s  32 of 32 checks pass
-  target circuits       pass      164 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  SKY130 devices        pass       49 s  1249 of 1256 checks pass, 7 without a reference
-  GF180 devices         pass       59 s  840 of 840 checks pass
-  classic devices       pass       22 s  407 of 407 checks pass
+  benchmark check       pass       96 s  32 of 32 checks pass
+  target circuits       pass      165 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  SKY130 devices        pass      648 s  1249 of 1256 checks pass, 7 without a reference
+  GF180 devices         pass       51 s  840 of 840 checks pass
+  classic devices       pass       18 s  407 of 407 checks pass
   VBIC cards            pass        1 s  33 of 33 checks pass
-  IHP bipolars          pass        2 s  33 of 33 checks pass
-  GF180 foundry         pass        9 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
+  IHP bipolars          pass        6 s  33 of 33 checks pass
+  GF180 foundry         pass       12 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
 OK: 0 failed, 0 skipped, 29 parts; 1 tests did not run, see the table
 ```
 
-The machine was busy with other work, so take the times for their proportions. The program was built already, its tests
-were not, and the second line contains that: when they were built, the tests alone took 127 seconds. The parts for the
-devices of the kits found the results of ngspice in `$T/check`, from a run before this one. In a first run they wait for
-ngspice, which took 23 minutes for the SkyWater kit. Seven checks of that kit have no reference, because ngspice cannot
-read one device of it. The test that did not run wants a newer Python than the one that comes with macOS.
+The machine was busy with other work, so take the times for their proportions. The second line contains the building of
+the tests, 535 of its 709 seconds. The part for the devices of the SkyWater kit ran ngspice more than a thousand times,
+which is most of its 648. Seven checks of that kit have no reference, because ngspice cannot read one device of it. The
+test that did not run wants a newer Python than the one that comes with macOS.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
@@ -2732,7 +2861,7 @@ digests of the two. Changes that are not committed are not in the clone. `--help
 
 It was run in these images on an Apple M3 Max, each with 4 processors and 7 GB of memory. A release build does not need
 more. The table was made with the engine before the present step control. The present one has passed on macOS and on the
-PC below, and has not been run in these images yet.
+machines below. In these images it has not been run, but for the adapter tests in `debian:sid-slim`.
 
 | Image, platform | Rust | Python | C compiler | glibc | Result |
 |---|---|---|---|---|---|
@@ -2769,21 +2898,28 @@ On an arm64 machine that command gives only the compilers to what Docker uses th
 because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so
 `tools/check` allows more time when it tests through an emulator.
 
-**On a real x86-64 processor** the whole check of this version passed with `--kit`, all 29 parts, in the usual build
-and in the one for [older processors](#older-processors): on a PC with an Intel Core i7-13700KF, with Ubuntu 22.04,
-GCC 11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests were those of the Mac in both builds. None of the
-1,256 comparisons of the SkyWater kit's devices with ngspice was bad, none of the 840 of the GF180MCU kit's, and none
-of those with its foundry's results. Two tests did not run there: one looks for the GF180MCU kit where
-`tools/first-run` puts it, and clippy is not installed on that machine. The families are no part of that check. Their
-verdicts there are the ones in the list, in both builds.
-(Seven of the comparisons have no reference, there as everywhere, because ngspice cannot read one device of the kit.)
+**On a real x86-64 processor** the whole check of version 0.1.0 passed with `--kit`, all 29 parts, in the usual build
+and in the one for [older processors](#older-processors): on a PC with an Intel Core i7-13700KF, with Ubuntu 22.04, GCC
+11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests were those of the Mac in both builds. None of the 1,256
+comparisons of the SkyWater kit's devices with ngspice was bad, none of the 840 of the GF180MCU kit's, and none of those
+with its foundry's results. Two tests did not run there: one looks for the GF180MCU kit where `tools/first-run` puts it,
+and clippy is not installed on that machine. The families are no part of that check. Their verdicts there are the ones
+in the list, in both builds. (Seven of the comparisons have no reference, there as everywhere, because ngspice cannot
+read one device of the kit.) Version 0.1.1 has not been run on that PC. Its engine is that of 0.1.0; what is new is
+around it.
 
-**Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit, has passed on
-these machines:
+**Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit but without
+every kit device against ngspice, has passed on these machines:
 
-* version 0.0.4 on a PC with an Intel Core i7-13700KF and Ubuntu 22.04, with conda first in the `PATH`;
-* version 0.0.4 on GitHub's machines: x86-64 (AMD) and arm64 with Ubuntu 24.04, where the models in Verilog ran as well,
-  and Apple silicon with macOS 15.
+* version 0.1.0 on GitHub's machines, on 30 December 2026: Ubuntu 24.04 on x86-64 (Intel Xeon 6973P-C, 51 minutes) and
+  on arm64 (Neoverse-N2, 56 minutes), and macOS 15 on a virtual Apple M1 (94 minutes). On each 23 parts passed, none
+  failed and none was skipped. 26 tests did not run, most of them of models in Verilog, for which those machines have no
+  simulator that will do;
+* the same version there in containers of Debian unstable, on x86-64 and arm64, with Verilator 5.048 and Icarus 13.0:
+  all 30 adapter tests, so the models in Verilog and Python, and nothing else;
+* version 0.0.5 on GitHub's Ubuntu 24.04 with an AMD processor. No later version has run on one: GitHub picks the
+  machine, and the last time it was the Intel;
+* version 0.0.4 on a PC with an Intel Core i7-13700KF and Ubuntu 22.04, with conda first in the `PATH`.
 
 **Also tried**, on Debian unstable with everything installed: a clone that cannot be written to, in a folder with a
 blank in its name, with the build elsewhere (`CARGO_TARGET_DIR`); a user that `/etc/passwd` does not know; `TMPDIR` not
@@ -2805,12 +2941,13 @@ that had nothing but the prompt in the README. Killed in the middle of a downloa
 it goes on when it is started again, and without a network it still builds Sumac and runs the examples.
 
 **The same bits?** Yes: the same commit gives the same results on macOS, on Linux on arm64 and on Linux on x86-64, bit
-for bit, with any number of threads. What that covers says "Determinism" in [architecture.md](architecture.md). This
-version has shown it with the digests of `same bits`, on an Apple M3 Max with macOS and on the PC above: they agree in
-all 47 circuits and in the four that need the kit. What a netlist measures and prints has been compared between numbers of
-threads, not yet between machines. The engine before the present step control, with the same mathematics, was compared
-at more length, with macOS on the M3 Max as the reference. "Same" means every bit of all names, axes and values, and the
-same steps, evaluations, messages and exit status:
+for bit, with any number of threads. What that covers says "Determinism" in [architecture.md](architecture.md). Version
+0.1.0 has shown it with the digests of `same bits`, on an Apple M3 Max with macOS and on the PC above: they agree in all
+47 circuits and in the four that need the kit. (The logs that we kept of GitHub's machines do not have the digests.)
+What a netlist measures and prints has been compared between numbers of threads, not yet between machines. The engine
+before the present step control, with the same mathematics, was compared at more length, with macOS on the M3 Max as the
+reference. "Same" means every bit of all names, axes and values, and the same steps, evaluations, messages and exit
+status:
 
 | | Linux on arm64 | Linux on x86-64 |
 |---|---|---|

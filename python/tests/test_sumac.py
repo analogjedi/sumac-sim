@@ -1044,5 +1044,179 @@ class Examples(unittest.TestCase):
         self.assertEqual(end, "None")
 
 
+class Cycles(unittest.TestCase):
+    PULSED = (
+        "pulsed load\n"
+        "vdd supply 0 1.8\n"
+        "rfeed supply out 1k\n"
+        "cout out 0 100p\n"
+        "iload out 0 pulse(10u 110u 100n 20n 20n 380n 1u)\n"
+        ".options method=trap reltol=1e-6\n"
+        ".save v(out) i(vdd)\n"
+        ".tran 7n 4.3u\n"
+        ".end\n"
+    )
+
+    def test_period_and_source_cycles_match_meas_and_stream_on_caller_thread(self):
+        c = sumac.loads(self.PULSED)
+        caller = threading.get_ident()
+        streamed = []
+
+        def receive(cycle):
+            self.assertEqual(threading.get_ident(), caller)
+            streamed.append(cycle)
+
+        self.assertIsNone(c.cycles(["v(out)", "i(vdd)"], period=1e-6, origin=0.0, receive=receive))
+        returned = c.cycles(["v(out)", "i(vdd)"], period=1e-6, origin=0.0)
+        self.assertEqual(streamed, returned)
+        self.assertEqual(len(returned), 5)
+        self.assertEqual([cy.complete for cy in returned], [True, True, True, True, False])
+        self.assertAlmostEqual(returned[-1].duration, 0.3e-6, places=15)
+
+        total_q = sum(-cy["i(vdd)"].integ for cy in returned[:4])
+        expected_q = 4 * 50e-12 + 100e-12 * (returned[3]["out"].last - returned[0]["out"].first)
+        self.assertLess(abs(total_q - expected_q), 1e-4 * expected_q)
+
+        # Source-triggered cycles start at delay = 100 ns.
+        by_src = c.cycles(["out", "i(vdd)"], source="iload")
+        self.assertEqual(len(by_src), 5)
+        self.assertAlmostEqual(by_src[0].start, 100e-9, places=18)
+        self.assertTrue(by_src[3].complete)
+        self.assertFalse(by_src[4].complete)
+
+        # Compare cycle 2 bit-for-bit against .meas on the same deck.
+        cy2 = returned[2]
+        meas_deck = self.PULSED.replace(
+            ".end\n",
+            f".param ta={cy2.start!r} tb={cy2.end!r}\n"
+            ".meas tran q integ i(vdd) from=ta to=tb\n"
+            ".meas tran r rms i(vdd) from=ta to=tb\n"
+            ".meas tran hi max v(out) from=ta to=tb\n"
+            ".meas tran lo min v(out) from=ta to=tb\n"
+            ".end\n",
+        )
+        m = sumac.loads(meas_deck).simulate()[0].measures
+        self.assertEqual(cy2["i(vdd)"].integ, m["q"].value)
+        self.assertEqual(cy2["i(vdd)"].rms, m["r"].value)
+        self.assertEqual(cy2["v(out)"].max, m["hi"].value)
+        self.assertEqual(cy2["v(out)"].min, m["lo"].value)
+
+    def test_crossing_trigger_callback_stop_exceptions_and_reentrancy(self):
+        ring_path = os.path.join(os.path.dirname(ROOT), "examples", "ring.cir")
+        c = sumac.load(ring_path)
+        cycles = c.cycles(["v(a)", "i(vdd)"], trigger="v(a)", level=0.9, edge="rise", origin=0.5e-9, holdoff=100e-12)
+        self.assertGreaterEqual(len(cycles), 10)
+        self.assertAlmostEqual(cycles[1].duration * 1e12, 399.4, delta=5.0)
+
+        # Returning False stops cleanly and raises sumac.Cancelled, even on a short
+        # run where the engine thread finishes before a slow receiver returns False.
+        seen = []
+        with self.assertRaises(sumac.Cancelled):
+            c.cycles(
+                ["v(a)"],
+                trigger="v(a)",
+                level=0.9,
+                edge=sumac.EDGE_RISE,
+                receive=lambda cy: (seen.append(cy.index), False)[1] if cy.index == 2 else None,
+            )
+        self.assertEqual(seen, [2])
+
+        short_c = sumac.loads(self.PULSED)
+        with self.assertRaises(sumac.Cancelled):
+            short_c.cycles(
+                ["v(out)"],
+                period=1e-6,
+                origin=0.0,
+                receive=lambda cy: (time.sleep(0.05), False)[1] if cy.index == 0 else None,
+            )
+        with self.assertRaises(sumac.Cancelled):
+            short_c.cycles(
+                ["v(out)"],
+                period=1e-6,
+                origin=0.0,
+                receive=lambda cy: False if cy.index == 4 else None,
+            )
+
+        # 300 cycles (> 64-item bounded mailbox) with a slow receiver lose nothing.
+        many_deck = (
+            "many\n"
+            "v1 in 0 pulse(0 1 0 5n 5n 45n 100n)\n"
+            "r1 in out 1k\n"
+            "c1 out 0 50p\n"
+            ".save v(out)\n"
+            ".tran 20n 30u\n"
+            ".end\n"
+        )
+        many_c = sumac.loads(many_deck)
+        expected_300 = many_c.cycles(["v(out)"], source="v1")
+        self.assertEqual(len(expected_300), 300)
+        slow_seen = []
+
+        def slow_recv(cy):
+            if cy.index % 30 == 0:
+                time.sleep(0.002)
+            slow_seen.append(cy)
+
+        self.assertIsNone(many_c.cycles(["v(out)"], source="v1", receive=slow_recv))
+        self.assertEqual(slow_seen, expected_300)
+
+        # Copy and pickle preserve Cycle objects across process boundaries.
+        import copy
+        import pickle
+
+        self.assertEqual(copy.copy(expected_300[0]), expected_300[0])
+        self.assertEqual(copy.deepcopy(expected_300[0]), expected_300[0])
+        self.assertEqual(pickle.loads(pickle.dumps(expected_300[0])), expected_300[0])
+
+        # External Cancel from another thread reports 'cancelled at t =' and attaches partial cycles.
+        flag = sumac.Cancel()
+        long_c = sumac.loads("l\nv1 in 0 pulse(0 1 0 1n 1n 500n 1u)\nr1 in out 1k\nc1 out 0 1n\n.tran 2n 10m 0 2n\n.end\n")
+        timer = threading.Timer(0.05, flag.request)
+        timer.start()
+        try:
+            with self.assertRaises(sumac.Cancelled) as caught:
+                long_c.cycles(["v(out)"], period=1e-6, cancel=flag)
+        finally:
+            timer.cancel()
+        self.assertIn("cancelled at t =", str(caught.exception))
+        self.assertIsInstance(caught.exception.cycles, list)
+
+        # max_rows raises SolveError with partial cycles attached.
+        with self.assertRaises(sumac.SolveError) as row_err:
+            short_c.cycles(["v(out)"], period=1e-6, origin=0.0, max_rows=35)
+        self.assertGreater(len(row_err.exception.cycles), 0)
+        self.assertFalse(row_err.exception.cycles[-1].complete)
+
+        # Custom exception raised in receive propagates intact; circuit re-entry raises StateError.
+        class Boom(RuntimeError):
+            pass
+
+        with self.assertRaises(Boom):
+            many_c.cycles(["v(out)"], source="v1", receive=lambda cy: (_ for _ in ()).throw(Boom("stop")) if cy.index == 100 else None)
+
+        with self.assertRaises(sumac.StateError):
+            c.cycles(["v(a)"], period=1e-9, receive=lambda _cy: c.run())
+
+        # Mistakes are caught with clear Python exceptions.
+        with self.assertRaises(TypeError):
+            c.cycles("v(a)", period=1e-9)
+        with self.assertRaises(TypeError):
+            c.cycles(["v(a)"], period=1e-9, periods=1.5)
+        with self.assertRaises(TypeError):
+            c.cycles(["v(a)"], period=1e-9, periods=True)
+        with self.assertRaises(ValueError):
+            c.cycles([], period=1e-9)
+        with self.assertRaises(ValueError):
+            c.cycles(["v(a)"], period=1e-9, source="vdd")
+        with self.assertRaises(ValueError):
+            c.cycles(["v(a)"], trigger="v(a)")
+        with self.assertRaises(ValueError):
+            c.cycles(["v(a)"], period=1e-9, edge="sideways")
+        with self.assertRaises(ValueError):
+            c.cycles(["v(a)"], period=1e-9, holdoff=1e-12)
+        with self.assertRaises(ValueError):
+            short_c.cycles(["v(out)"], trigger="@iload", level=50e-6)
+
+
 if __name__ == "__main__":
     unittest.main()

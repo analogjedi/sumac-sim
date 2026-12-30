@@ -1,0 +1,89 @@
+Independent repeat on Apple M3 Max
+First session 2026-12-28T17:33:20+00:00 · second 2026-12-28T18:30:05+00:00
+Both sessions must qualify independently. Medians stay separate.
+Paired and extra rows show Sumac / ngspice time. Below 1 means Sumac was faster.
+Scaling, default and throughput show speedup over the named baseline. Above 1 is a gain.
+Drift is the larger of the two changes in median seconds, relative to the smaller median.
+Stable requires at most 5% drift and agreement about the faster side. The full tables give errors.
+
+## 1e-3
+Common comparisons 7. Eligible in first 8, second 8.
+case                      first     second    drift      stable
+adder_1000                 1.485x     1.481x     0.38%    yes
+bandgap_startup            0.949x     0.947x     0.34%    yes
+buck                       0.722x     0.731x     1.44%    yes
+chargepump_pll             0.789x     0.804x     1.77%    yes
+dickson                    0.753x     0.746x     0.95%    yes
+ring31                     1.236x     1.219x     1.03%    yes
+strongarm                  0.618x     0.618x     0.46%    yes
+Stable comparisons 7 of 7.
+Lower median time on the stable subset, Sumac 5, ngspice 2.
+Range of stable time ratios over both sessions 0.618 to 1.485.
+
+## scaling
+Common comparisons 10. Eligible in first 10, second 10.
+case                      first     second    drift      stable
+adder_1000 2/1             1.395x     1.397x     0.52%    yes
+adder_1000 4/1             1.734x     1.730x     0.34%    yes
+chain100 2/1               1.221x     1.224x     0.49%    yes
+chain100 4/1               1.273x     1.270x     0.31%    yes
+chain200 2/1               1.330x     1.327x     0.29%    yes
+chain200 4/1               1.449x     1.397x     3.78%    yes
+chain400 2/1               1.339x     1.302x     3.03%    yes
+chain400 4/1               1.647x     1.617x     2.04%    yes
+chain800 2/1               1.411x     1.410x     0.47%    yes
+chain800 4/1               1.703x     1.734x     2.27%    yes
+Stable comparisons 10 of 10.
+
+## extra
+Common comparisons 10. Eligible in first 10, second 10.
+case                      first     second    drift      stable
+code_0                     1.684x     1.730x     1.92%    yes
+gring_a                    1.864x     1.871x     0.79%    yes
+gring_c                    2.614x     2.687x     1.62%    yes
+late_lc                    2.012x     2.021x     0.81%    yes
+lc_a                       2.968x     3.013x     0.78%    yes
+lc_b                       2.772x     2.779x     0.51%    yes
+pcm                        2.007x     1.998x     0.65%    yes
+pierce                     2.407x     2.421x     0.62%    yes
+sar_a                      1.805x     1.864x     2.15%    yes
+sar_b                      1.740x     1.768x     0.88%    yes
+Stable comparisons 10 of 10.
+Lower median time on the stable subset, Sumac 0, ngspice 10.
+Range of stable time ratios over both sessions 1.684 to 3.013.
+
+## default
+Common comparisons 7. Eligible in first 8, second 7.
+case                      first     second    drift      stable
+bandgap_startup auto/1     0.995x     0.984x     2.98%    yes
+buck auto/1                1.000x     1.001x     0.75%    no
+chargepump_pll auto/1      0.997x     0.993x     0.69%    yes
+dickson auto/1             1.008x     0.997x     0.68%    no
+ring31 auto/1              1.004x     1.000x     0.32%    no
+sc_integrator auto/1       1.006x     0.999x     0.41%    no
+strongarm auto/1           1.010x     1.007x     0.28%    yes
+Stable comparisons 3 of 7.
+
+## 1e-2
+Common comparisons 0. Eligible in first 9, second 0.
+
+## 1e-4
+Common comparisons 8. Eligible in first 8, second 9.
+case                      first     second    drift      stable
+adder_1000                 3.813x     3.823x     0.58%    yes
+bandgap_startup            0.993x     0.954x     2.42%    yes
+buck                       0.838x     0.849x     1.46%    yes
+chargepump_pll             1.288x     1.299x     0.46%    yes
+dickson                    0.765x     0.739x     2.46%    yes
+ring31                     3.481x     3.521x     0.75%    yes
+sc_integrator              0.828x     0.834x     0.95%    yes
+strongarm                  1.036x     1.036x     0.51%    yes
+Stable comparisons 8 of 8.
+Lower median time on the stable subset, Sumac 4, ngspice 4.
+Range of stable time ratios over both sessions 0.739 to 3.823.
+
+## throughput
+Common comparisons 1. Eligible in first 2, second 1.
+case                      first     second    drift      stable
+processes 4/1              3.806x     3.807x     0.05%    yes
+Stable comparisons 1 of 1.

@@ -37,6 +37,7 @@ progress reports and cancelling.
 
 from ._circuit import Circuit, load, loads
 from ._control import Cancel, Progress
+from ._cycle import EDGE_CROSS, EDGE_FALL, EDGE_RISE, Cycle, CycleSignal
 from ._errors import (
     ArgumentError,
     BuildError,
@@ -68,6 +69,11 @@ __all__ = [
     "POINT",
     "AFTER",
     "WITHIN",
+    "Cycle",
+    "CycleSignal",
+    "EDGE_CROSS",
+    "EDGE_RISE",
+    "EDGE_FALL",
     "Simulation",
     "Growing",
     "Cancel",

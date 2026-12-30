@@ -8,13 +8,29 @@
 use crate::circuit::{noticed, CircuitBody, SumacCircuit};
 use crate::handle::*;
 use crate::result::{SumacResult, ResultBody};
-use sumac::{Error, ErrorKind, Mark, Memory, PlotInfo, Run, Sink};
+use sumac::post::{CycleEdge, CycleView};
+use sumac::{CycleSink, CycleSpec, Error, ErrorKind, Mark, Memory, PlotInfo, Run, Sink};
 use std::ffi::{c_char, c_double, c_int, c_void};
 use std::ptr;
 
 pub const SUMAC_ROW_POINT: u8 = 0;
 pub const SUMAC_ROW_AFTER: u8 = 1;
 pub const SUMAC_ROW_WITHIN: u8 = 2;
+
+pub const SUMAC_EDGE_CROSS: c_int = 0;
+pub const SUMAC_EDGE_RISE: c_int = 1;
+pub const SUMAC_EDGE_FALL: c_int = 2;
+
+pub const SUMAC_CYCLE_INTEG: usize = 0;
+pub const SUMAC_CYCLE_AVG: usize = 1;
+pub const SUMAC_CYCLE_RMS: usize = 2;
+pub const SUMAC_CYCLE_MIN: usize = 3;
+pub const SUMAC_CYCLE_MIN_AT: usize = 4;
+pub const SUMAC_CYCLE_MAX: usize = 5;
+pub const SUMAC_CYCLE_MAX_AT: usize = 6;
+pub const SUMAC_CYCLE_PP: usize = 7;
+pub const SUMAC_CYCLE_FIRST: usize = 8;
+pub const SUMAC_CYCLE_LAST: usize = 9;
 
 // A mark is handed to C where it stands, as one byte.
 const _: () = assert!(
@@ -38,6 +54,19 @@ pub type SumacChunk = Option<
         columns: usize,
         values: *const c_double,
         marks: *const u8,
+    ) -> c_int,
+>;
+
+pub type SumacCycleFn = Option<
+    unsafe extern "C" fn(
+        user: *mut c_void,
+        index: u64,
+        start: c_double,
+        end: c_double,
+        points: u64,
+        complete: c_int,
+        count: usize,
+        values: *const c_double,
     ) -> c_int,
 >;
 
@@ -244,5 +273,95 @@ pub unsafe extern "C" fn sumac_circuit_tran_stream(
             send: &mut send,
         };
         run(c, &mut sink)?.error().cloned().map_or(Ok(()), Err)
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn sumac_circuit_tran_cycles(
+    circuit: *mut SumacCircuit,
+    max_rows: usize,
+    count: usize,
+    signals: *const *const c_char,
+    origin: c_double,
+    period: c_double,
+    periods: u64,
+    trigger: *const c_char,
+    level: c_double,
+    edge: c_int,
+    holdoff: c_double,
+    receive: SumacCycleFn,
+    user: *mut c_void,
+) -> c_int {
+    call(circuit, |c| {
+        c.warnings.clear();
+        let receive = receive.ok_or_else(|| argument("receive is a null pointer"))?;
+        if count == 0 {
+            return Err(argument("count is 0: ask for at least one signal"));
+        }
+        let names = array(signals, count, "signals")?
+            .iter()
+            .map(|&s| string(s, "signal"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let origin_opt = if origin.is_nan() { None } else { Some(origin) };
+        let spec = if trigger.is_null() {
+            CycleSpec::Period { origin: origin_opt, period, periods }
+        } else {
+            let trig = string(trigger, "trigger")?;
+            if trig.starts_with('@') && !trig.contains('[') {
+                CycleSpec::Source { source: trig.to_string(), origin: origin_opt, periods }
+            } else {
+                let dir = match edge {
+                    SUMAC_EDGE_CROSS => CycleEdge::Cross,
+                    SUMAC_EDGE_RISE => CycleEdge::Rise,
+                    SUMAC_EDGE_FALL => CycleEdge::Fall,
+                    _ => {
+                        return Err(argument(format!(
+                            "edge: {edge} is not SUMAC_EDGE_CROSS, SUMAC_EDGE_RISE or SUMAC_EDGE_FALL"
+                        )))
+                    }
+                };
+                CycleSpec::Crossing {
+                    signal: trig.to_string(),
+                    level,
+                    edge: dir,
+                    origin: origin_opt,
+                    holdoff,
+                    periods,
+                    peak: None,
+                }
+            }
+        };
+        let numbers = count.checked_mul(10).ok_or_else(|| argument(format!("{count} signals are not possible")))?;
+        let mut flat = Vec::new();
+        reserve(&mut flat, numbers)?;
+        let mut send = |_: &[String], view: CycleView<'_>| {
+            flat.clear();
+            for sig in view.signals {
+                flat.extend_from_slice(&sig.as_array());
+            }
+            receive(
+                user,
+                view.index,
+                view.start,
+                view.end,
+                view.points,
+                c_int::from(view.complete),
+                count,
+                flat.as_ptr(),
+            ) == 0
+        };
+        let mut sink = CycleSink::new(&c.design, &spec, &names, false, max_rows, &mut send)?;
+        let mut tell = c.watch.tell();
+        let mut control = c.watch.control(ptr::null(), &mut tell);
+        sink = sink.with_cancel(control.cancel().clone());
+        let mut run = c
+            .design
+            .run_transient_into(&mut sink, &mut control)
+            .map_err(|e| noticed(&mut c.warnings, e))?;
+        if run.error().is_none() && run.cancelled().is_none() {
+            run.warnings.extend(sink.end_warnings());
+        }
+        c.warnings = run.warnings.iter().chain(&run.notes).map(|w| text(w.as_str())).collect();
+        run.error().cloned().map_or(Ok(()), Err)
     })
 }

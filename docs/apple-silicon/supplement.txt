@@ -1,0 +1,40 @@
+Independent repeat on Apple M3 Max
+First session 2026-12-28T17:33:20+00:00 · second 2026-12-28T19:00:39+00:00
+Both sessions must qualify independently. Medians stay separate.
+Paired and extra rows show Sumac / ngspice time. Below 1 means Sumac was faster.
+Scaling, default and throughput show speedup over the named baseline. Above 1 is a gain.
+Drift is the larger of the two changes in median seconds, relative to the smaller median.
+Stable requires at most 5% drift and agreement about the faster side. The full tables give errors.
+
+## 1e-3
+Not run in both sessions.
+
+## scaling
+Not run in both sessions.
+
+## extra
+Not run in both sessions.
+
+## default
+Not run in both sessions.
+
+## 1e-2
+Common comparisons 8. Eligible in first 9, second 8.
+case                      first     second    drift      stable
+adder_1000                 1.015x     1.005x     1.38%    yes
+bandgap_startup            0.946x     0.973x     2.59%    yes
+buck                       0.757x     0.744x     2.37%    yes
+chargepump_pll             0.681x     0.691x     2.43%    yes
+dickson                    0.727x     0.741x     3.00%    yes
+ring31                     1.066x     1.072x     0.59%    yes
+sc_integrator              0.504x     0.496x     1.24%    yes
+strongarm                  0.510x     0.511x     1.49%    yes
+Stable comparisons 8 of 8.
+Lower median time on the stable subset, Sumac 6, ngspice 2.
+Range of stable time ratios over both sessions 0.496 to 1.072.
+
+## 1e-4
+Not run in both sessions.
+
+## throughput
+Not run in both sessions.

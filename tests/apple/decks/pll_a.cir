@@ -1,0 +1,101 @@
+* integer-N loop, 10 MHz in, 80 MHz out
+.lib "@SKY@" ss
+.include "@FETS@"
+.subckt inv in out vdd wn=1 wp=2 l=0.15 k=1
+Xp out in vdd vdd pfet w={wp} l={l} copies={k}
+Xn out in 0 0 nfet w={wn} l={l} copies={k}
+.ends inv
+.subckt nand2 a b out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xn1 out a mid 0 nfet w=2 l=0.15
+Xn2 mid b 0 0 nfet w=2 l=0.15
+.ends nand2
+.subckt nor2 a b out vdd
+Xp1 mid a vdd vdd pfet w=4 l=0.15
+Xp2 out b mid vdd pfet w=4 l=0.15
+Xn1 out a 0 0 nfet w=1 l=0.15
+Xn2 out b 0 0 nfet w=1 l=0.15
+.ends nor2
+.subckt nand3 a b c out vdd
+Xp1 out a vdd vdd pfet w=2 l=0.15
+Xp2 out b vdd vdd pfet w=2 l=0.15
+Xp3 out c vdd vdd pfet w=2 l=0.15
+Xn1 out a m1 0 nfet w=3 l=0.15
+Xn2 m1 b m2 0 nfet w=3 l=0.15
+Xn3 m2 c 0 0 nfet w=3 l=0.15
+.ends nand3
+.subckt vco vc out vdd
+Rmin pb 0 90k
+Xi pb vc src 0 nfet w=4 l=0.5
+Ri src 0 16k
+Xpb pb pb vdd vdd pfet w=4 l=0.5
+Xpm nb pb vdd vdd pfet w=4 l=0.5
+Xnb nb nb 0 0 nfet w=2 l=0.5
+X1 n5 n1 pb nb vdd stage
+X2 n1 n2 pb nb vdd stage
+X3 n2 n3 pb nb vdd stage
+X4 n3 n4 pb nb vdd stage
+X5 n4 n5 pb nb vdd stage
+Xo1 n5 o1 vdd inv wn=0.65 wp=1.3
+Xo2 o1 o2 vdd inv wn=0.65 wp=1.3
+Xo3 o2 out vdd inv wn=1 wp=2
+.ends vco
+.subckt stage in out pb nb vdd
+Xp1 sp pb vdd vdd pfet w=4 l=0.5
+Xp2 out in sp vdd pfet w=2 l=0.15
+Xn2 out in sn 0 nfet w=1 l=0.15
+Xn1 sn nb 0 0 nfet w=2 l=0.5
+Cl out 0 15f
+.ends stage
+* a flip-flop that divides by two: master and slave of transmission gates
+.subckt half clk q vdd
+Xc1 clk cb vdd inv
+Xc2 cb c vdd inv
+Xg1 qb cb m 0 nfet w=1 l=0.15
+Xg2 qb c m vdd pfet w=2 l=0.15
+Xi1 m mb vdd inv
+Xi2 mb mf vdd inv
+Xg3 mf c m 0 nfet w=1 l=0.15
+Xg4 mf cb m vdd pfet w=2 l=0.15
+Xg5 mb c s 0 nfet w=1 l=0.15
+Xg6 mb cb s vdd pfet w=2 l=0.15
+Xi3 s q vdd inv
+Xi4 q qb vdd inv
+Xg7 qb cb s 0 nfet w=1 l=0.15
+Xg8 qb c s vdd pfet w=2 l=0.15
+.ends half
+* the 7474 with its data input high: q rises with clk and falls with clr
+.subckt edge clk clr q vdd
+Xa1 n4 n2 n1 vdd nand2
+Xa2 n1 clk clr n2 vdd nand3
+Xa3 n2 clk n4 n3 vdd nand3
+Xa4 n3 clr n4 vdd nand2
+Xa5 n2 qb q vdd nand2
+Xa6 q n3 clr qb vdd nand3
+.ends edge
+Vdd vdd 0 pwl(0 0 100n 1.8)
+Vref ref 0 pulse(0 1.8 200n 200p 200p 4.9799999999999996e-08 1e-07)
+Xosc vc osc vdd vco
+Xd1 osc q1 vdd half
+Xd2 q1 q2 vdd half
+Xd3 q2 div vdd half
+* phase and frequency detector: both outputs high clears both
+Xu ref clr up vdd edge
+Xd div clr dn vdd edge
+Xr1 up dn r1 vdd nand2
+Xr2 r1 r2 vdd inv l=0.5
+Xr3 r2 clr vdd inv l=0.5
+Gup 0 vc up 0 1.1111111111111112e-05
+Gdn vc 0 dn 0 1.1111111111111112e-05
+C1 vc 0 3.5e-12
+R2 vc vz 14000.0
+C2 vz 0 5e-11
+Rleak vc 0 1000000000.0
+.save v(vc) v(vz) v(div) v(ref) v(up) v(dn) v(osc) i(vdd)
+*WIN 0 1u
+*WIN 1u 3u
+*WIN 5u 6u
+*OSC osc div
+.tran 1e-09 6e-06
+.end

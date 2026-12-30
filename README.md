@@ -36,12 +36,13 @@ Clone https://github.com/analogjedi/sumac-sim into this folder, read its AGENTS.
 my system, show me the command and wait for my yes. At the end, explain the report to me.
 ```
 
-It builds Sumac, checks four circuits against known answers, races ngspice on SkyWater transistors and runs
-[the check](docs/manual.md#the-check), which takes 10 to 30 minutes and no hands. (The wrong answers that we know of are
-not in it: they have [a test of their own](#the-record).) You get a report with your own processor in it, and it stays
-on your machine until you send it. No agent at hand? Then you are the agent: `python3 tools/first-run --all`.
+It builds Sumac, checks four circuits against known answers, races ngspice on SkyWater transistors and runs [the
+check](docs/manual.md#the-check), which takes no hands, 10 to 30 minutes on a fast machine and 45 to 80 on a small one.
+(The wrong answers that we know of are not in it: they have [a test of their own](#the-record).) You get a report with
+your own processor in it, and it stays on your machine until you send it. No agent at hand? Then you are the agent:
+`python3 tools/first-run --all`.
 
-> **Status: early (0.1.0).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.1.1).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -72,6 +73,9 @@ fast, dependable core that other people, and other programs, build on. The versi
   LTspice's `.step`, whose steps run side by side on all cores.
 - **Noise you can see.** White noise, 1/f noise and random steps in a transient analysis, with `trnoise` and
   `trrandom` as in ngspice, but with the same numbers on every run and every machine. Stimuli from a file, too.
+- **Long runs without the waveform.** `--cycle-summary` writes the mean, RMS, integral and extremes of each switching
+  period to a CSV file while the run goes on, in constant memory. C and Python [can do it as
+  well](docs/manual.md#per-cycle-summaries).
 - **Two open kits, as they are published.** SkyWater 130 and [GF180MCU](docs/manual.md#gf180mcu), with their corners and
   their statistics.
 - **The same bits every time.** The result is bit-identical for any number of threads and on every platform below,
@@ -103,6 +107,10 @@ Honesty is cheaper now than later:
   transistors the current of the gate driver's supply can show spikes of thousands of amperes, with exit code 0 beside
   two warnings. The means over whole periods are right. 50 to 100 pF from the switched node and from the output to
   ground cure it, and [the manual](docs/manual.md#where-to-be-careful) says how to recognize it.
+- A second one, found after 0.1.0: with `method=gear` or `trbdf2` a steep clamp written as a behavioral source with its
+  bias in the same expression can stay where it is, at 400 V where 1.6 mV is right, with exit code 0 and no warning.
+  With the default method that takes a charge whose expression contains the time, or one point of a DC sweep. The
+  default method and a source of its own for the bias [cure it](docs/manual.md#where-to-be-careful).
 - Some circuits crawl. That boost can take fifty times as long as in ngspice or not end at all, and one of three PLLs
   with SkyWater flip-flops had no end at `reltol=1e-6`. [What
   helps](docs/manual.md#stops-although-there-is-an-answer).
@@ -150,19 +158,29 @@ ours, and `families.py` next to it runs them again. (Seven of the 66 families wa
 skipped without. The numbers are a Mac's, and a PC with Linux gave the same.) We publish our wrong answers as a test
 that you can run. Ask your vendor for theirs.
 
-**What it costs.** We made it right first, and fast is under way. On our nine transient benchmarks, one thread against one
-on an i7-13700KF, at the default tolerance, the last build that raced took 0.63 to 0.93 times the time of ngspice 47 on
-six and 1.4 to 1.5 times on three: a ring oscillator, an adder of a thousand transistors, and a start-up of 400 steps. On
-those three the true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At `reltol=1e-4` it took up to 3.8 times as
-long, and is right to 0.01 % on the same three. If the true error must be below 0.1 %, Sumac took 0.19 to 0.79 times as
-long on the eight that ngspice gets that right. This version needs 19 to 30 % fewer instructions than that build and has
-not raced yet.
+**What it costs.** We made it right first, and fast is under way. These are our nine transient benchmarks at the default
+tolerance, one thread against one of ngspice 47:
+
+- **On an Intel Core i7-13700KF** a build before 0.1.0 took 0.63 to 0.93 times as long as ngspice on six and 1.4 to 1.5
+  times on three: a ring oscillator, nine separate 4-bit adders (1,008 transistors together), and a start-up of 400
+  steps. 0.1.0 needs 19 to 30 % fewer instructions than that build and has not raced there yet.
+- **On an Apple M3 Max** 0.1.0, whose engine this version has, gave steady times on seven of the nine. It took 0.62 to
+  0.80 times as long on four, and 1.2 and 1.5 times on the ring and the adders. On the start-up it took 0.95 times as
+  long, which is no clear win: the clocks of the two programs may differ by as much.
+
+On the ring, the adders and the start-up our true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At
+`reltol=1e-4` Sumac took up to 3.8 times as long, on both machines, and is right to 0.01 % on the same three. If the
+true error must be below 0.1 %, it took 0.19 to 0.79 times as long on the i7, on the eight that ngspice gets that right.
+On the Mac four threads ran the adders 1.73 times as fast as one. ngspice can use several as well. We timed it with one
+only, and in trial runs that do not count as measurements it was ahead with four. [The report](docs/apple-silicon.md)
+has the times, what was left out, and the command that repeats it.
 
 On small power circuits ngspice is faster. Of the first forty of our list, at the default tolerance, Sumac gets 38 right
 and ngspice 26, 25 of them the same. On the 23 of these that need no kit a whole run takes 1.5 times the instructions of
 one of ngspice in the mean, up to 4 times, and most often tens of milliseconds. Nor is that all: of nineteen circuits
 that nobody had run before, thirteen took 1.7 to 3.6 times as long as in ngspice, oscillators, PLLs, SAR converters and
-a boost, and six 0.8 to 1.5 times. (On most of the slow ones ngspice's answer was wrong at that tolerance.) [The
+a boost, and six 0.8 to 1.5 times. (On most of the slow ones ngspice's answer was wrong at that tolerance. On the
+slowest, the boost, ours has [the wrong current](docs/manual.md#where-to-be-careful) named above.) [The
 table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept the steps of your circuit short, and
 `tools/wp.py` compares at the same true error.
 
@@ -234,9 +252,9 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 
 | Platform | State |
 |---|---|
-| macOS on Apple silicon | Where it is developed. The full check passes. |
-| Linux, arm64 | Not yet checked for this version. Up to 0.0.4 the full check passed in a container and, without every kit device against ngspice, on GitHub's Ubuntu 24.04 machines. |
-| Linux, x86-64 | The full check passes on an Intel Core i7-13700KF with Ubuntu 22.04, in the usual build and in the one for older processors, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (AMD) 0.0.4 passed it without every kit device against ngspice. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
+| macOS on Apple silicon | Where it is developed. The full check passes on an Apple M3 Max. On GitHub's macOS 15 (a virtual Apple M1) 0.1.0 passed it without every kit device against ngspice. |
+| Linux, arm64 | On GitHub's Ubuntu 24.04 machines (Neoverse-N2) 0.1.0 passed the check without every kit device against ngspice, and the tests of models in Verilog. The full check last passed at 0.0.4, in a container. |
+| Linux, x86-64 | 0.1.0 passed the full check on an Intel Core i7-13700KF with Ubuntu 22.04, in the usual build and in the one for older processors, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (Intel Xeon 6973P-C) it passed the same as on arm64. The last version that passed on AMD is 0.0.5. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 

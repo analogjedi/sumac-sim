@@ -62,7 +62,7 @@ extern "C" {
 #endif
 
 #define SUMAC_API_VERSION_MAJOR 0
-#define SUMAC_API_VERSION_MINOR 5
+#define SUMAC_API_VERSION_MINOR 6
 
 /* Status of a call. */
 #define SUMAC_OK 0
@@ -254,7 +254,7 @@ int sumac_circuit_run(sumac_circuit *circuit, const char *raw_path, int format, 
                              * straight lines between all rows hold the charge that has
                              * flowed. It does not say what flows at this moment. */
 
-/* The next two functions do the one transient analysis of a circuit. A circuit
+/* The next three functions do the one transient analysis of a circuit. A circuit
  * that asks for anything else as well, or for none, is SUMAC_ERR_ARGUMENT.
  * Steps, rows, numbers, warnings, progress and cancelling are those of
  * sumac_circuit_run, to the last bit. No row is left out: a run that has more
@@ -298,6 +298,85 @@ typedef int (*sumac_chunk)(void *user, size_t rows, size_t columns, const double
  * handed out. */
 int sumac_circuit_tran_stream(sumac_circuit *circuit, size_t max_rows, size_t chunk_bytes,
                               size_t count, const char *const *signals, sumac_chunk receive,
+                              void *user);
+
+/* Which crossings of a level start a cycle. */
+#define SUMAC_EDGE_CROSS 0
+#define SUMAC_EDGE_RISE 1
+#define SUMAC_EDGE_FALL 2
+
+/* The ten numbers of each signal in a cycle, in their order in values. */
+#define SUMAC_CYCLE_INTEG 0  /* integral over the cycle, from all rows */
+#define SUMAC_CYCLE_AVG 1    /* mean over the cycle, from all rows */
+#define SUMAC_CYCLE_RMS 2    /* root-mean-square over the cycle, from all rows */
+#define SUMAC_CYCLE_MIN 3    /* smallest value at the solved rows */
+#define SUMAC_CYCLE_MIN_AT 4 /* time of the first place where min is reached */
+#define SUMAC_CYCLE_MAX 5    /* largest value at the solved rows */
+#define SUMAC_CYCLE_MAX_AT 6 /* time of the first place where max is reached */
+#define SUMAC_CYCLE_PP 7     /* max - min */
+#define SUMAC_CYCLE_FIRST 8  /* value at start, from the solved rows */
+#define SUMAC_CYCLE_LAST 9   /* value at end, from the solved rows */
+
+/* Receives one cycle as soon as its end is passed. index counts from 0, start
+ * and end are its times in seconds (end > start), points is the number of
+ * solved rows in (start, end], and complete is 1 for a whole cycle and 0 for
+ * one that the end of the run, the end of the last pulse of a PULSE with a
+ * count, a limit, cancelling or a failure cut short. values holds 10 * count
+ * numbers, ten SUMAC_CYCLE_ values for each signal in the order asked for,
+ * valid until the function returns.
+ *
+ * It is called on the thread that called sumac_circuit_tran_cycles, which
+ * waits for it: other handles may be used, this circuit refuses every call with
+ * SUMAC_ERR_STATE, no longjmp and no C++ exception. Return 0 to go on. After
+ * any other number, or after sumac_cancel_request, it is not called again and
+ * the run ends with SUMAC_ERR_CANCELLED without handing out an open cycle.
+ * When a step failure or max_rows stops the run inside an open cycle, one
+ * trailing partial cycle (complete 0) is handed out before the non-zero status
+ * is returned. */
+typedef int (*sumac_cycle_fn)(void *user, uint64_t index, double start, double end,
+                              uint64_t points, int complete, size_t count,
+                              const double *values);
+
+/* Summarise each cycle of the one transient analysis of a circuit without
+ * keeping the waveform. Steps, rows, warnings, progress and cancelling are
+ * those of sumac_circuit_run, to the last bit. signals are count >= 1 names of
+ * recorded signals, each once and without time. max_rows 0 means no limit. A
+ * program that steps by hand with sumac_sim gets no cycle summaries.
+ *
+ * Three ways to mark the cycles:
+ *   - fixed period: trigger is NULL, period > 0 is the length of a cycle in
+ *     seconds, periods >= 1 multiplies it (level, edge and holdoff are
+ *     ignored);
+ *   - repeating source: trigger begins with '@' and has no '[' ("@vclk"),
+ *     naming an independent PULSE, undamped SIN or repeating PWL source, and
+ *     periods >= 1 is how many of its periods make one cycle (period, level,
+ *     edge and holdoff are ignored; for a PULSE with a finite pulse count, no
+ *     cycle is started after its last pulse);
+ *   - crossing of a recorded signal: trigger names a recorded signal ("v(clk)",
+ *     "i(vdd)", "@m1[id]"), level is the threshold, edge is SUMAC_EDGE_,
+ *     holdoff >= 0 is the dead time after a crossing, and periods >= 1 is how
+ *     many crossings make one cycle (period is ignored). A crossing counts only
+ *     after the signal has moved away from level by more than vntol (for a
+ *     voltage) or abstol (for a current; other units have no floor). Signals
+ *     that swing less than that around level give no cycles, and a decaying one
+ *     stops starting cycles once its swing falls below it, with a warning
+ *     naming the count and option; lower vntol or abstol to count smaller
+ *     swings. If resting noise is larger than that before the signal starts,
+ *     set origin after the quiet part or pick a level away from rest.
+ * origin >= 0 is when cycles or crossing searches begin; NaN means the first
+ * recorded time of the transient analysis, or with a repeating source its delay
+ * (for repeating PWL, delay plus the start of the repeated part).
+ *
+ * INTEG, AVG and RMS integrate the straight lines through all rows (POINT,
+ * AFTER, WITHIN), whereas MIN, MAX, PP, FIRST and LAST look at solved rows
+ * (POINT, AFTER) only, as .meas does. A peak between two solved points is not
+ * in MIN, MAX or PP, and a conduction pulse narrower than a step that moves no
+ * stored charge leaves no trace unless TMAX resolves it; on a step where a
+ * switch jumps, RMS of a source current integrates the jump-crossing step. */
+int sumac_circuit_tran_cycles(sumac_circuit *circuit, size_t max_rows, size_t count,
+                              const char *const *signals, double origin, double period,
+                              uint64_t periods, const char *trigger, double level,
+                              int edge, double holdoff, sumac_cycle_fn receive,
                               void *user);
 
 /* ---- Everything a netlist asks for -------------------------------------- */
