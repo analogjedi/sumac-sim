@@ -1,0 +1,48 @@
+* Eleven inverters of SkyWater 130 at 1.8 V, chasing each other's tail at 1.93 GHz.
+*
+*   sumac run examples/sky130/ring.cir --raw ring.raw
+*   python3 examples/look.py ring.raw
+*   python3 examples/look.py ring.raw n1
+*
+* SKY130 in the environment names the folder of the kit with sky130.lib.spice:
+* python3 tools/first-run --kit sky130 fetches it and prints the line that does so.
+*
+* Look for: the period of v(n1) is 518.5 ps. An edge goes around the ring twice until it is
+* back as it was, so one inverter takes a twenty-second part of that, 23.6 ps. That is without
+* wires, which every layout has.
+*
+* The corners: with ss instead of tt it is 739.6 ps, and with ff 388.1 ps.
+*
+* Widths and lengths are in micrometers and stand without a unit, areas in square micrometers:
+* the kit sets .option scale=1u. With w=1u the run stops, for no card fits a transistor that is
+* a millionth of a micrometer wide.
+*
+* A transistor of this kit has no drain and source areas unless you give it some, which here
+* are those of a diffusion 0.29 um long. Without ad, as, pd and ps this ring would promise
+* 445 ps.
+
+.lib "$SKY130/sky130.lib.spice" tt
+
+vdd vdd 0 1.8
+
+x1  n1  n2  vdd inverter
+x2  n2  n3  vdd inverter
+x3  n3  n4  vdd inverter
+x4  n4  n5  vdd inverter
+x5  n5  n6  vdd inverter
+x6  n6  n7  vdd inverter
+x7  n7  n8  vdd inverter
+x8  n8  n9  vdd inverter
+x9  n9  n10 vdd inverter
+x10 n10 n11 vdd inverter
+x11 n11 n1  vdd inverter
+.ic v(n1)=0
+
+.subckt inverter in out vdd
+xn out in 0   0   sky130_fd_pr__nfet_01v8 w=1 l=0.15 ad=0.29 as=0.29 pd=2.58 ps=2.58
+xp out in vdd vdd sky130_fd_pr__pfet_01v8 w=2 l=0.15 ad=0.58 as=0.58 pd=4.58 ps=4.58
+.ends
+
+.tran 1p 10n
+.save v(n1) v(n2) i(vdd)
+.end

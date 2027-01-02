@@ -114,6 +114,9 @@ impl DeviceBatch for Open {
     fn moves_charge_by_itself(&self) -> bool {
         self.batch.moves_charge_by_itself()
     }
+    fn stores_anything(&self) -> bool {
+        self.batch.stores_anything()
+    }
     fn counts_along(&self) -> bool {
         self.batch.counts_along()
     }
@@ -134,6 +137,9 @@ impl DeviceBatch for Open {
     }
     fn internals(&self, cx: &EvalCx<'_>, instance: usize, out: &mut [f64]) {
         self.batch.internals(cx, instance, out)
+    }
+    fn some_internals(&self, cx: &EvalCx<'_>, wanted: &[(usize, usize)], out: &mut Vec<f64>) {
+        self.batch.some_internals(cx, wanted, out)
     }
     fn paths(&self) -> Paths {
         self.batch.paths()

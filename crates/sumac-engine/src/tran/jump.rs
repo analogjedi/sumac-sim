@@ -136,9 +136,15 @@ pub(super) struct TakenBack {
     memory: Vec<f64>,
     jumps: bool,
     slopes_known: bool,
+    fast_burst: bool,
+    burst_drawn: u32,
+    last_step_drawn: bool,
+    undrawn_recorded_steps: u64,
+    just_switched: bool,
     departure: Option<Departure>,
     gone_back: bool,
     rows: HeldRows,
+    source_tracker: crate::source_charges::SourceTrackerSnapshot,
 }
 
 /// Where a jump began, and how it was crossed.
@@ -149,6 +155,10 @@ pub(super) struct Departure {
     pub(super) q0: Vec<f64>,
     memory: Vec<f64>,
     jumps: bool,
+    fast_burst: bool,
+    burst_drawn: u32,
+    undrawn_recorded_steps: u64,
+    just_switched: bool,
     pub(super) hold: Hold,
     /// The last crossing took so long, and none may take longer than this.
     length: f64,
@@ -489,12 +499,17 @@ impl Stepper {
 
     /// The jump begins at the committed point.
     fn depart(&mut self, length: f64, longest: f64, moved: bool) {
+        self.source_tracker.save_checkpoint();
         self.departure = Some(Departure {
             time: self.from(),
             x: self.history.newest().to_vec(),
             q0: self.q0.clone(),
             memory: self.values.memory.clone(),
             jumps: self.jumps,
+            fast_burst: self.fast_burst,
+            burst_drawn: self.burst_drawn,
+            undrawn_recorded_steps: self.undrawn_recorded_steps,
+            just_switched: self.just_switched,
             hold: self.hold,
             length,
             longest,
@@ -518,9 +533,15 @@ impl Stepper {
                 memory: self.values.memory.clone(),
                 jumps: self.jumps,
                 slopes_known: self.slopes_known,
+                fast_burst: self.fast_burst,
+                burst_drawn: self.burst_drawn,
+                last_step_drawn: self.last_step_drawn,
+                undrawn_recorded_steps: self.undrawn_recorded_steps,
+                just_switched: self.just_switched,
                 departure: self.departure.clone(),
                 gone_back: self.gone_back,
                 rows: self.held_rows(),
+                source_tracker: self.source_tracker.snapshot(),
             }));
         }
         if !self.may_last_longer() {
@@ -540,6 +561,10 @@ impl Stepper {
         self.q0.copy_from_slice(&d.q0);
         self.values.memory.copy_from_slice(&d.memory);
         self.jumps = d.jumps;
+        self.fast_burst = d.fast_burst;
+        self.burst_drawn = d.burst_drawn;
+        self.undrawn_recorded_steps = d.undrawn_recorded_steps;
+        self.just_switched = d.just_switched;
         self.slopes_known = false;
         if landed {
             self.drop_row();
@@ -550,6 +575,8 @@ impl Stepper {
     /// again: the next proposal finds everything as this one did.
     pub fn discard(&mut self) {
         self.proposal = None;
+        self.drawing_now = false;
+        self.noisy_undeclared.copy_from_slice(&self.noisy_kept);
         (self.leap, self.refusals) = self.leap_kept;
         self.breaks.forget();
         if std::mem::take(&mut self.inner.written) {
@@ -570,8 +597,14 @@ impl Stepper {
         self.history.restore(was.points);
         (self.q0, self.values.memory) = (was.q0, was.memory);
         (self.jumps, self.slopes_known) = (was.jumps, was.slopes_known);
+        self.fast_burst = was.fast_burst;
+        self.burst_drawn = was.burst_drawn;
+        self.last_step_drawn = was.last_step_drawn;
+        self.undrawn_recorded_steps = was.undrawn_recorded_steps;
+        self.just_switched = was.just_switched;
         (self.departure, self.gone_back) = (was.departure, was.gone_back);
         self.hold_rows(was.rows);
+        self.source_tracker.restore(was.source_tracker);
     }
     fn may_last_longer(&self) -> bool {
         self.departure.as_ref().is_some_and(|d| d.length < d.longest)
@@ -827,6 +860,10 @@ impl Stepper {
         self.q0.copy_from_slice(&self.q1);
         self.rate0.copy_from_slice(&self.rate1);
         self.keep_point();
+        if !self.draws {
+            self.source_tracker.set_initial_currents(&self.current_there);
+            self.just_switched = false;
+        }
         core.drive.at(0.0, &mut self.drive0);
         self.h = self.first_step(core, given.h);
         let known = self.reduced.matrix(&core.eq, &self.values, 100.0 / self.h, &mut self.solver.a, &mut core.pool)

@@ -18,5 +18,6 @@ sumac-netlist = { path = "../sumac-netlist" }
 sumac-device = { path = "../sumac-device" }
 sumac-models = { path = "../sumac-models" }
 sumac-bsim4 = { path = "../sumac-bsim4" }
+sumac-psp103 = { path = "../sumac-psp103" }
 sumac-engine = { path = "../sumac-engine" }
 sumac-script = { path = "../sumac-script" }

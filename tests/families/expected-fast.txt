@@ -1,0 +1,1807 @@
+# One row for each circuit and setting of families.py, which says what the circuits are. The last number of a
+# setting is reltol.
+# right: within the family's limits of the truth. WRONG: exit code 0 and a result that is not. stop: no result,
+# and a message. CRASH: neither, or no end within the time allowed.
+# ngspice 47 ran at the same reltol and its default options otherwise. "meter" in a setting is an ammeter in
+# series, not the integrator that the manual recommends.
+# The circuits were picked because they hurt one simulator or another. The counts say nothing about yours.
+# After each WRONG of Sumac stands what is wrong. "?" there means that nobody has said yet.
+# setting                                    sumac ngspice
+idiode: n=0.1 5V 0.01                        right  WRONG
+idiode: n=0.1 5V 0.001                       right  WRONG
+idiode: n=0.1 5V 0.0001                      right  right
+idiode: n=0.1 5V 1e-05                       right  right
+idiode: n=0.01 5V 0.01                       right  WRONG
+idiode: n=0.01 5V 0.001                      right  WRONG
+idiode: n=0.01 5V 0.0001                     right  WRONG
+idiode: n=0.01 5V 1e-05                      right  right
+idiode: n=0.001 5V 0.01                      right  WRONG
+idiode: n=0.001 5V 0.001                     right  WRONG
+idiode: n=0.001 5V 0.0001                    right  WRONG
+idiode: n=0.001 5V 1e-05                     right  WRONG
+idiode: n=0.1 48V 0.01                       right  WRONG
+idiode: n=0.1 48V 0.001                      right  WRONG
+idiode: n=0.1 48V 0.0001                     right  WRONG
+idiode: n=0.1 48V 1e-05                      right  right
+idiode: n=0.01 48V 0.01                      right  WRONG
+idiode: n=0.01 48V 0.001                     right  WRONG
+idiode: n=0.01 48V 0.0001                    right  WRONG
+idiode: n=0.01 48V 1e-05                     right  WRONG
+idiode: n=0.001 48V 0.01                     right  WRONG
+idiode: n=0.001 48V 0.001                    right  WRONG
+idiode: n=0.001 48V 0.0001                   right  WRONG
+idiode: n=0.001 48V 1e-05                    right  WRONG
+idiode: n=0.1 400V 0.01                      right  WRONG
+idiode: n=0.1 400V 0.001                     right  WRONG
+idiode: n=0.1 400V 0.0001                    right  WRONG
+idiode: n=0.1 400V 1e-05                     right  WRONG
+idiode: n=0.01 400V 0.01                     right  WRONG
+idiode: n=0.01 400V 0.001                    right  WRONG
+idiode: n=0.01 400V 0.0001                   right  WRONG
+idiode: n=0.01 400V 1e-05                    right  WRONG
+idiode: n=0.001 400V 0.01                    right  WRONG
+idiode: n=0.001 400V 0.001                   right  WRONG
+idiode: n=0.001 400V 0.0001                  right  WRONG
+idiode: n=0.001 400V 1e-05                   right  WRONG
+bclamp: 25mV 5V 0.01                         right  right
+bclamp: 25mV 5V 0.001                        right  right
+bclamp: 25mV 5V 0.0001                       right  right
+bclamp: 25mV 5V 1e-05                        right  right
+bclamp: 2mV 5V 0.01                          right  right
+bclamp: 2mV 5V 0.001                         right  right
+bclamp: 2mV 5V 0.0001                        right  right
+bclamp: 2mV 5V 1e-05                         right  right
+bclamp: 0.2mV 5V 0.01                        right  right
+bclamp: 0.2mV 5V 0.001                       right  right
+bclamp: 0.2mV 5V 0.0001                      right  right
+bclamp: 0.2mV 5V 1e-05                       right  right
+bclamp: 25mV 48V 0.01                        right  right
+bclamp: 25mV 48V 0.001                       right  right
+bclamp: 25mV 48V 0.0001                      right  right
+bclamp: 25mV 48V 1e-05                       right  right
+bclamp: 2mV 48V 0.01                         right  right
+bclamp: 2mV 48V 0.001                        right  right
+bclamp: 2mV 48V 0.0001                       right  right
+bclamp: 2mV 48V 1e-05                        right  right
+bclamp: 0.2mV 48V 0.01                       right  right
+bclamp: 0.2mV 48V 0.001                      right  right
+bclamp: 0.2mV 48V 0.0001                     right  right
+bclamp: 0.2mV 48V 1e-05                      right  right
+bclamp: 25mV 400V 0.01                       right  right
+bclamp: 25mV 400V 0.001                      right  right
+bclamp: 25mV 400V 0.0001                     right  right
+bclamp: 25mV 400V 1e-05                      right  right
+bclamp: 2mV 400V 0.01                        right  right
+bclamp: 2mV 400V 0.001                       right  right
+bclamp: 2mV 400V 0.0001                      right  right
+bclamp: 2mV 400V 1e-05                       right  right
+bclamp: 0.2mV 400V 0.01                      right  right
+bclamp: 0.2mV 400V 0.001                     right  right
+bclamp: 0.2mV 400V 0.0001                    right  right
+bclamp: 0.2mV 400V 1e-05                     right  right
+steep: diode 25000uV 5V 0.001                right  right
+steep: diode 25000uV 5V 1e-05                right  right
+steep: source 25000uV 5V 0.001               right  right
+steep: source 25000uV 5V 1e-05               right  right
+steep: diode 2500uV 5V 0.001                 right  WRONG
+steep: diode 2500uV 5V 1e-05                 right  right
+steep: source 2500uV 5V 0.001                right  right
+steep: source 2500uV 5V 1e-05                right  right
+steep: diode 250uV 5V 0.001                  right  WRONG
+steep: diode 250uV 5V 1e-05                  right  right
+steep: source 250uV 5V 0.001                 right  right
+steep: source 250uV 5V 1e-05                 right  right
+steep: diode 25uV 5V 0.001                   right  WRONG
+steep: diode 25uV 5V 1e-05                   right  WRONG
+steep: source 25uV 5V 0.001                  right  right
+steep: source 25uV 5V 1e-05                  right  right
+steep: diode 2.5uV 5V 0.001                  right  WRONG
+steep: diode 2.5uV 5V 1e-05                  right  WRONG
+steep: source 2.5uV 5V 0.001                 right  right
+steep: source 2.5uV 5V 1e-05                 right  right
+steep: diode 1uV 5V 0.001                    right  WRONG
+steep: diode 1uV 5V 1e-05                    right  WRONG
+steep: source 1uV 5V 0.001                   right  right
+steep: source 1uV 5V 1e-05                   right  right
+steep: diode 25000uV 48V 0.001               right  WRONG
+steep: diode 25000uV 48V 1e-05               right  right
+steep: source 25000uV 48V 0.001              right  right
+steep: source 25000uV 48V 1e-05              right  right
+steep: diode 2500uV 48V 0.001                right  WRONG
+steep: diode 2500uV 48V 1e-05                right  right
+steep: source 2500uV 48V 0.001               right  right
+steep: source 2500uV 48V 1e-05               right  right
+steep: diode 250uV 48V 0.001                 right  WRONG
+steep: diode 250uV 48V 1e-05                 right  WRONG
+steep: source 250uV 48V 0.001                right  right
+steep: source 250uV 48V 1e-05                right  right
+steep: diode 25uV 48V 0.001                  right  WRONG
+steep: diode 25uV 48V 1e-05                  right  WRONG
+steep: source 25uV 48V 0.001                 right  right
+steep: source 25uV 48V 1e-05                 right  right
+steep: diode 2.5uV 48V 0.001                 right  WRONG
+steep: diode 2.5uV 48V 1e-05                 right  WRONG
+steep: source 2.5uV 48V 0.001                right  right
+steep: source 2.5uV 48V 1e-05                right  right
+steep: diode 1uV 48V 0.001                   right  WRONG
+steep: diode 1uV 48V 1e-05                   right  WRONG
+steep: source 1uV 48V 0.001                  right  right
+steep: source 1uV 48V 1e-05                  right  right
+steep: diode 25000uV 400V 0.001              right  WRONG
+steep: diode 25000uV 400V 1e-05              right  right
+steep: source 25000uV 400V 0.001             right  right
+steep: source 25000uV 400V 1e-05             right  right
+steep: diode 2500uV 400V 0.001               right  WRONG
+steep: diode 2500uV 400V 1e-05               right  WRONG
+steep: source 2500uV 400V 0.001              right  right
+steep: source 2500uV 400V 1e-05              right  right
+steep: diode 250uV 400V 0.001                right  WRONG
+steep: diode 250uV 400V 1e-05                right  WRONG
+steep: source 250uV 400V 0.001               right  right
+steep: source 250uV 400V 1e-05               right  right
+steep: diode 25uV 400V 0.001                 right  WRONG
+steep: diode 25uV 400V 1e-05                 right  WRONG
+steep: source 25uV 400V 0.001                right  right
+steep: source 25uV 400V 1e-05                right  right
+steep: diode 2.5uV 400V 0.001                right  right
+steep: diode 2.5uV 400V 1e-05                right  right
+steep: source 2.5uV 400V 0.001               right  right
+steep: source 2.5uV 400V 1e-05               right  right
+steep: diode 1uV 400V 0.001                  right  right
+steep: diode 1uV 400V 1e-05                  right  right
+steep: source 1uV 400V 0.001                 right  right
+steep: source 1uV 400V 1e-05                 right  right
+dcclamp: diode 2586uV 5V 0A 0.001            right  WRONG
+dcclamp: diode 2586uV 5V 0A 1e-06            right  right
+dcclamp: diode 2586uV 5V 0.001A 0.001        right  right
+dcclamp: diode 2586uV 5V 0.001A 1e-06        right  right
+dcclamp: diode 258.6uV 5V 0A 0.001           right  WRONG
+dcclamp: diode 258.6uV 5V 0A 1e-06           right  right
+dcclamp: diode 258.6uV 5V 0.001A 0.001       right  right
+dcclamp: diode 258.6uV 5V 0.001A 1e-06       right  right
+dcclamp: diode 25.86uV 5V 0A 0.001           right  WRONG
+dcclamp: diode 25.86uV 5V 0A 1e-06           right  right
+dcclamp: diode 25.86uV 5V 0.001A 0.001       right  right
+dcclamp: diode 25.86uV 5V 0.001A 1e-06       right  right
+dcclamp: diode 1uV 5V 0A 0.001               right  WRONG
+dcclamp: diode 1uV 5V 0A 1e-06               right  WRONG
+dcclamp: diode 1uV 5V 0.001A 0.001           right  right
+dcclamp: diode 1uV 5V 0.001A 1e-06           right  right
+dcclamp: source 25000uV 5V 0A 0.001          right  right
+dcclamp: source 25000uV 5V 0A 1e-06          right  right
+dcclamp: source 25000uV 5V 0.001A 0.001      right  right
+dcclamp: source 25000uV 5V 0.001A 1e-06      right  right
+dcclamp: source 2000uV 5V 0A 0.001           right  right
+dcclamp: source 2000uV 5V 0A 1e-06           right  right
+dcclamp: source 2000uV 5V 0.001A 0.001       right  right
+dcclamp: source 2000uV 5V 0.001A 1e-06       right  right
+dcclamp: source 200uV 5V 0A 0.001            right  right
+dcclamp: source 200uV 5V 0A 1e-06            right  right
+dcclamp: source 200uV 5V 0.001A 0.001        right  right
+dcclamp: source 200uV 5V 0.001A 1e-06        right  right
+dcclamp: source 1uV 5V 0A 0.001              right  right
+dcclamp: source 1uV 5V 0A 1e-06              right  right
+dcclamp: source 1uV 5V 0.001A 0.001          right  right
+dcclamp: source 1uV 5V 0.001A 1e-06          right  right
+dcclamp: diode 2586uV 48V 0A 0.001           right  WRONG
+dcclamp: diode 2586uV 48V 0A 1e-06           right  right
+dcclamp: diode 2586uV 48V 0.001A 0.001       right  right
+dcclamp: diode 2586uV 48V 0.001A 1e-06       right  right
+dcclamp: diode 258.6uV 48V 0A 0.001          right  WRONG
+dcclamp: diode 258.6uV 48V 0A 1e-06          right  right
+dcclamp: diode 258.6uV 48V 0.001A 0.001      right  right
+dcclamp: diode 258.6uV 48V 0.001A 1e-06      right  right
+dcclamp: diode 25.86uV 48V 0A 0.001          right  WRONG
+dcclamp: diode 25.86uV 48V 0A 1e-06          right  WRONG
+dcclamp: diode 25.86uV 48V 0.001A 0.001      right  right
+dcclamp: diode 25.86uV 48V 0.001A 1e-06      right  right
+dcclamp: diode 1uV 48V 0A 0.001              right  WRONG
+dcclamp: diode 1uV 48V 0A 1e-06              right  right
+dcclamp: diode 1uV 48V 0.001A 0.001          right  right
+dcclamp: diode 1uV 48V 0.001A 1e-06          right  right
+dcclamp: source 25000uV 48V 0A 0.001         right  right
+dcclamp: source 25000uV 48V 0A 1e-06         right  right
+dcclamp: source 25000uV 48V 0.001A 0.001     right  right
+dcclamp: source 25000uV 48V 0.001A 1e-06     right  right
+dcclamp: source 2000uV 48V 0A 0.001          right  right
+dcclamp: source 2000uV 48V 0A 1e-06          right  right
+dcclamp: source 2000uV 48V 0.001A 0.001      right  right
+dcclamp: source 2000uV 48V 0.001A 1e-06      right  right
+dcclamp: source 200uV 48V 0A 0.001           right  right
+dcclamp: source 200uV 48V 0A 1e-06           right  right
+dcclamp: source 200uV 48V 0.001A 0.001       right  right
+dcclamp: source 200uV 48V 0.001A 1e-06       right  right
+dcclamp: source 1uV 48V 0A 0.001             right  right
+dcclamp: source 1uV 48V 0A 1e-06             right  right
+dcclamp: source 1uV 48V 0.001A 0.001         right  right
+dcclamp: source 1uV 48V 0.001A 1e-06         right  right
+dcclamp: diode 2586uV 400V 0A 0.001          right  WRONG
+dcclamp: diode 2586uV 400V 0A 1e-06          right  right
+dcclamp: diode 2586uV 400V 0.001A 0.001      right  right
+dcclamp: diode 2586uV 400V 0.001A 1e-06      right  right
+dcclamp: diode 258.6uV 400V 0A 0.001         right  WRONG
+dcclamp: diode 258.6uV 400V 0A 1e-06         right  WRONG
+dcclamp: diode 258.6uV 400V 0.001A 0.001     right  right
+dcclamp: diode 258.6uV 400V 0.001A 1e-06     right  right
+dcclamp: diode 25.86uV 400V 0A 0.001         right  WRONG
+dcclamp: diode 25.86uV 400V 0A 1e-06         right  WRONG
+dcclamp: diode 25.86uV 400V 0.001A 0.001     right  right
+dcclamp: diode 25.86uV 400V 0.001A 1e-06     right  right
+dcclamp: diode 1uV 400V 0A 0.001             right  right
+dcclamp: diode 1uV 400V 0A 1e-06             right  right
+dcclamp: diode 1uV 400V 0.001A 0.001         right  right
+dcclamp: diode 1uV 400V 0.001A 1e-06         right  right
+dcclamp: source 25000uV 400V 0A 0.001        right  right
+dcclamp: source 25000uV 400V 0A 1e-06        right  right
+dcclamp: source 25000uV 400V 0.001A 0.001    right  right
+dcclamp: source 25000uV 400V 0.001A 1e-06    right  right
+dcclamp: source 2000uV 400V 0A 0.001         right  right
+dcclamp: source 2000uV 400V 0A 1e-06         right  right
+dcclamp: source 2000uV 400V 0.001A 0.001     right  right
+dcclamp: source 2000uV 400V 0.001A 1e-06     right  right
+dcclamp: source 200uV 400V 0A 0.001          right  right
+dcclamp: source 200uV 400V 0A 1e-06          right  right
+dcclamp: source 200uV 400V 0.001A 0.001      right  right
+dcclamp: source 200uV 400V 0.001A 1e-06      right  right
+dcclamp: source 1uV 400V 0A 0.001            right  right
+dcclamp: source 1uV 400V 0A 1e-06            right  right
+dcclamp: source 1uV 400V 0.001A 0.001        right  right
+dcclamp: source 1uV 400V 0.001A 1e-06        right  right
+dcsweep: diode 2586uV 5V up                  right  WRONG
+dcsweep: diode 2586uV 5V down                right  WRONG
+dcsweep: diode 2586uV 5V rail                right  right
+dcsweep: diode 258.6uV 5V up                 right  WRONG
+dcsweep: diode 258.6uV 5V down               right  WRONG
+dcsweep: diode 258.6uV 5V rail               right  right
+dcsweep: diode 25.86uV 5V up                 right  WRONG
+dcsweep: diode 25.86uV 5V down               right  WRONG
+dcsweep: diode 25.86uV 5V rail               right  right
+dcsweep: diode 1uV 5V up                     right  WRONG
+dcsweep: diode 1uV 5V down                   right  WRONG
+dcsweep: diode 1uV 5V rail                   right  right
+dcsweep: source 25000uV 5V up                right  right
+dcsweep: source 25000uV 5V down              right  right
+dcsweep: source 25000uV 5V rail              right  right
+dcsweep: source 2000uV 5V up                 right  right
+dcsweep: source 2000uV 5V down               right  right
+dcsweep: source 2000uV 5V rail               right  right
+dcsweep: source 200uV 5V up                  right  right
+dcsweep: source 200uV 5V down                right  right
+dcsweep: source 200uV 5V rail                right  right
+dcsweep: source 1uV 5V up                    right  right
+dcsweep: source 1uV 5V down                  right  right
+dcsweep: source 1uV 5V rail                  right  right
+dcsweep: diode 2586uV 48V up                 right  WRONG
+dcsweep: diode 2586uV 48V down               right  WRONG
+dcsweep: diode 2586uV 48V rail               right  right
+dcsweep: diode 258.6uV 48V up                right  WRONG
+dcsweep: diode 258.6uV 48V down              right  WRONG
+dcsweep: diode 258.6uV 48V rail              right  right
+dcsweep: diode 25.86uV 48V up                right  WRONG
+dcsweep: diode 25.86uV 48V down              right  WRONG
+dcsweep: diode 25.86uV 48V rail              right  right
+dcsweep: diode 1uV 48V up                    right  WRONG
+dcsweep: diode 1uV 48V down                  right  WRONG
+dcsweep: diode 1uV 48V rail                  right  right
+dcsweep: source 25000uV 48V up               right  right
+dcsweep: source 25000uV 48V down             right  right
+dcsweep: source 25000uV 48V rail             right  right
+dcsweep: source 2000uV 48V up                right  right
+dcsweep: source 2000uV 48V down              right  right
+dcsweep: source 2000uV 48V rail              right  right
+dcsweep: source 200uV 48V up                 right  right
+dcsweep: source 200uV 48V down               right  right
+dcsweep: source 200uV 48V rail               right  right
+dcsweep: source 1uV 48V up                   right  right
+dcsweep: source 1uV 48V down                 right  right
+dcsweep: source 1uV 48V rail                 right  right
+dcsweep: diode 2586uV 400V up                right  WRONG
+dcsweep: diode 2586uV 400V down              right  WRONG
+dcsweep: diode 2586uV 400V rail              right  right
+dcsweep: diode 258.6uV 400V up               right  WRONG
+dcsweep: diode 258.6uV 400V down             right  WRONG
+dcsweep: diode 258.6uV 400V rail             right  right
+dcsweep: diode 25.86uV 400V up               right  WRONG
+dcsweep: diode 25.86uV 400V down             right  WRONG
+dcsweep: diode 25.86uV 400V rail             right  right
+dcsweep: diode 1uV 400V up                   right  right
+dcsweep: diode 1uV 400V down                 right  WRONG
+dcsweep: diode 1uV 400V rail                 right  right
+dcsweep: source 25000uV 400V up              right  right
+dcsweep: source 25000uV 400V down            right  right
+dcsweep: source 25000uV 400V rail            right  right
+dcsweep: source 2000uV 400V up               right  right
+dcsweep: source 2000uV 400V down             right  right
+dcsweep: source 2000uV 400V rail             right  right
+dcsweep: source 200uV 400V up                right  right
+dcsweep: source 200uV 400V down              right  right
+dcsweep: source 200uV 400V rail              right  right
+dcsweep: source 1uV 400V up                  right  right
+dcsweep: source 1uV 400V down                right  right
+dcsweep: source 1uV 400V rail                right  right
+switch: 100V node 0.01                       right  right
+switch: 100V node 0.001                      right  right
+switch: 100V node 0.0001                     right  right
+switch: 100V to ground 0.01                  right  right
+switch: 100V to ground 0.001                 right  right
+switch: 100V to ground 0.0001                right  right
+switch: 100V 1pF 0.01                        right  WRONG
+switch: 100V 1pF 0.001                       right  right
+switch: 100V 1pF 0.0001                      right  right
+switch: 100V 1nF 0.01                        right  WRONG
+switch: 100V 1nF 0.001                       right  right
+switch: 100V 1nF 0.0001                      right  right
+switch: 5V 0.01                              right  WRONG
+switch: 5V 0.001                             right  WRONG
+switch: 5V 0.0001                            right  right
+switch: 1.8V 0.01                            right  WRONG
+switch: 1.8V 0.001                           right  WRONG
+switch: 1.8V 0.0001                          right  WRONG
+switch: 12V 0.01                             right  WRONG
+switch: 12V 0.001                            right  WRONG
+switch: 12V 0.0001                           right  right
+switch: 100V step 1u 0.01                    right  right
+switch: 100V step 1u 0.001                   right  right
+switch: 100V step 1u 0.0001                  right  right
+switch: 100V step 100u 0.01                  right  WRONG
+switch: 100V step 100u 0.001                 right  WRONG
+switch: 100V step 100u 0.0001                right  right
+switch: 48V 0.01                             right  right
+switch: 48V 0.001                            right  right
+switch: 48V 0.0001                           right  right
+switch: comparator 0.01                      right  right
+switch: comparator 0.001                     right  right
+switch: comparator 0.0001                    right  right
+switch: comparator 1pF 0.01                  right  right
+switch: comparator 1pF 0.001                 right  right
+switch: comparator 1pF 0.0001                right  WRONG
+switch: bang-bang 0.01                       right  right
+switch: bang-bang 0.001                      right  right
+switch: bang-bang 0.0001                     right  right
+switch: sample and hold 0.01                 right  right
+switch: sample and hold 0.001                right  WRONG
+switch: sample and hold 0.0001               right  right
+switch: relay 0.01                           right  right
+switch: relay 0.001                          right  right
+switch: relay 0.0001                         right  right
+jump: ramp 0.01                              right  right
+jump: ramp 0.001                             right  right
+jump: ramp 0.0001                            right  right
+jump: ramp 1e-05                             right  right
+jump: sine 0.01                              right  right
+jump: sine 0.001                             right  right
+jump: sine 0.0001                            right  right
+jump: sine 1e-05                             right  right
+jump: sine RC 0.01                           right  WRONG
+jump: sine RC 0.001                          right  WRONG
+jump: sine RC 0.0001                         right  right
+jump: sine RC 1e-05                          right  right
+jump: hysteresis 0.01                        right  right
+jump: hysteresis 0.001                       right  right
+jump: hysteresis 0.0001                      right  right
+jump: hysteresis 1e-05                       right  right
+event: buck 0.01                             right  right
+event: buck 0.001                            right  right
+event: buck 0.0001                           right  right
+event: buck 1e-05                            right  right
+event: chain 0.01                            right  right
+event: chain 0.001                           right  right
+event: chain 0.0001                          right  right
+event: chain 1e-05                           right  right
+event: quantizer 0.01                        right  right
+event: quantizer 0.001                       right  right
+event: quantizer 0.0001                      right  right
+event: quantizer 1e-05                       right  right
+event: fine quantizer 0.01                   right  right
+event: fine quantizer 0.001                  right  right
+event: fine quantizer 0.0001                 right  right
+event: fine quantizer 1e-05                  right  right
+event: flip-flop 0.01                        right  right
+event: flip-flop 0.001                       right  WRONG
+event: flip-flop 0.0001                      right  right
+event: flip-flop 1e-05                       right  right
+event: ideal diode 0.01                      right  right
+event: ideal diode 0.001                     right  right
+event: ideal diode 0.0001                    right  right
+event: ideal diode 1e-05                     right  right
+event: diode by cases 0.01                   right  right
+event: diode by cases 0.001                  right  right
+event: diode by cases 0.0001                 right  right
+event: diode by cases 1e-05                  right  right
+relax: 00 1.00e-07                           right  WRONG
+relax: 01 1.26e-07                           right  WRONG
+relax: 02 1.58e-07                           right  right
+relax: 03 2.00e-07                           right  WRONG
+relax: 04 2.51e-07                           right  WRONG
+relax: 05 3.16e-07                           right  right
+relax: 06 3.98e-07                           right  right
+relax: 07 5.01e-07                           right  WRONG
+relax: 08 6.31e-07                           right  right
+relax: 09 7.94e-07                           right  WRONG
+relax: 10 1.00e-06                           right  right
+relax: 11 1.26e-06                           right  WRONG
+relax: 12 1.58e-06                           right  WRONG
+relax: 13 2.00e-06                           right  right
+relax: 14 2.51e-06                           right  WRONG
+relax: 15 3.16e-06                           right  WRONG
+relax: 16 3.98e-06                           right  WRONG
+relax: 17 5.01e-06                           right  WRONG
+relax: 18 6.31e-06                           right  WRONG
+relax: 19 7.94e-06                           right  right
+relax: 20 1.00e-05                           right  WRONG
+relax: 21 1.26e-05                           right  right
+relax: 22 1.58e-05                           right  WRONG
+relax: 23 2.00e-05                           right  WRONG
+relax: 24 2.51e-05                           right  WRONG
+relax: 25 3.16e-05                           right  right
+relax: 26 3.98e-05                           right  WRONG
+relax: 27 5.01e-05                           right  WRONG
+relax: 28 6.31e-05                           right  WRONG
+relax: 29 7.94e-05                           right  WRONG
+relax: 30 1.00e-04                           right  WRONG
+relax: 31 1.26e-04                           right  WRONG
+relax: 32 1.58e-04                           right  right
+relax: 33 2.00e-04                           right  WRONG
+relax: 34 2.51e-04                           right  right
+relax: 35 3.16e-04                           right  right
+relax: 36 3.98e-04                           right  WRONG
+relax: 37 5.01e-04                           right  WRONG
+relax: 38 6.31e-04                           right  right
+relax: 39 7.94e-04                           right  right
+relax: 40 1.00e-03                           right  WRONG
+current: n=1 5V 0.01                         right  WRONG
+current: n=1 5V 0.001                        right  WRONG
+current: n=1 5V 0.0001                       right  WRONG
+current: n=0.1 5V 0.01                       WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.1 5V 0.001                      WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.1 5V 0.0001                     right  WRONG
+current: n=0.01 5V 0.01                      WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.01 5V 0.001                     right  WRONG
+current: n=0.01 5V 0.0001                    right  WRONG
+current: n=1 48V 0.01                        WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=1 48V 0.001                       right  WRONG
+current: n=1 48V 0.0001                      right  WRONG
+current: n=0.1 48V 0.01                      WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.1 48V 0.001                     WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.1 48V 0.0001                    right  WRONG
+current: n=0.01 48V 0.01                     WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.01 48V 0.001                    right  WRONG
+current: n=0.01 48V 0.0001                   right  WRONG
+current: n=1 400V 0.01                       WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=1 400V 0.001                      right  WRONG
+current: n=1 400V 0.0001                     right  WRONG
+current: n=0.1 400V 0.01                     WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.1 400V 0.001                    right  WRONG
+current: n=0.1 400V 0.0001                   right  WRONG
+current: n=0.01 400V 0.01                    WRONG  WRONG   undrawn step leaves rail source current i(vr) unprojected; charge_c + q_mismatch_c holds total charge
+current: n=0.01 400V 0.001                   right  WRONG
+current: n=0.01 400V 0.0001                  right  WRONG
+zener: bv=5.1 nbv=1 0.01                     right  right
+zener: bv=5.1 nbv=1 0.001                    right  right
+zener: bv=5.1 nbv=1 0.0001                   right  right
+zener: bv=5.1 nbv=1 cj 0.01                  right  right
+zener: bv=5.1 nbv=1 cj 0.001                 right  right
+zener: bv=5.1 nbv=1 cj 0.0001                right  right
+zener: bv=5.1 nbv=0.1 0.01                   right  WRONG
+zener: bv=5.1 nbv=0.1 0.001                  right  WRONG
+zener: bv=5.1 nbv=0.1 0.0001                 right  right
+zener: bv=5.1 nbv=0.1 cj 0.01                right  WRONG
+zener: bv=5.1 nbv=0.1 cj 0.001               right  WRONG
+zener: bv=5.1 nbv=0.1 cj 0.0001              right  right
+zener: bv=5.1 nbv=0.01 0.01                  right  WRONG
+zener: bv=5.1 nbv=0.01 0.001                 right  WRONG
+zener: bv=5.1 nbv=0.01 0.0001                right  WRONG
+zener: bv=5.1 nbv=0.01 cj 0.01               right  WRONG
+zener: bv=5.1 nbv=0.01 cj 0.001              right  WRONG
+zener: bv=5.1 nbv=0.01 cj 0.0001             right  right
+zener: bv=51 nbv=1 0.01                      right  right
+zener: bv=51 nbv=1 0.001                     right  right
+zener: bv=51 nbv=1 0.0001                    right  right
+zener: bv=51 nbv=1 cj 0.01                   right  right
+zener: bv=51 nbv=1 cj 0.001                  right  right
+zener: bv=51 nbv=1 cj 0.0001                 right  right
+zener: bv=51 nbv=0.1 0.01                    right  WRONG
+zener: bv=51 nbv=0.1 0.001                   right  WRONG
+zener: bv=51 nbv=0.1 0.0001                  right  WRONG
+zener: bv=51 nbv=0.1 cj 0.01                 right  WRONG
+zener: bv=51 nbv=0.1 cj 0.001                right  WRONG
+zener: bv=51 nbv=0.1 cj 0.0001               right  right
+zener: bv=51 nbv=0.01 0.01                   right  right
+zener: bv=51 nbv=0.01 0.001                  right  WRONG
+zener: bv=51 nbv=0.01 0.0001                 right  right
+zener: bv=51 nbv=0.01 cj 0.01                right  stop
+zener: bv=51 nbv=0.01 cj 0.001               right  right
+zener: bv=51 nbv=0.01 cj 0.0001              right  right
+zener: bv=510 nbv=1 0.01                     right  right
+zener: bv=510 nbv=1 0.001                    right  right
+zener: bv=510 nbv=1 0.0001                   right  right
+zener: bv=510 nbv=1 cj 0.01                  right  WRONG
+zener: bv=510 nbv=1 cj 0.001                 right  WRONG
+zener: bv=510 nbv=1 cj 0.0001                right  right
+zener: bv=510 nbv=0.1 0.01                   right  right
+zener: bv=510 nbv=0.1 0.001                  right  right
+zener: bv=510 nbv=0.1 0.0001                 right  right
+zener: bv=510 nbv=0.1 cj 0.01                right  WRONG
+zener: bv=510 nbv=0.1 cj 0.001               right  WRONG
+zener: bv=510 nbv=0.1 cj 0.0001              right  right
+zener: bv=510 nbv=0.01 0.01                  right  right
+zener: bv=510 nbv=0.01 0.001                 right  right
+zener: bv=510 nbv=0.01 0.0001                right  right
+zener: bv=510 nbv=0.01 cj 0.01               right  WRONG
+zener: bv=510 nbv=0.01 cj 0.001              right  right
+zener: bv=510 nbv=0.01 cj 0.0001             right  right
+scale: 25000uV 1V 0.001                      right  right
+scale: 25000uV 1V 1e-05                      right  right
+scale: 25000uV 30V 0.001                     right  right
+scale: 25000uV 30V 1e-05                     right  right
+scale: 25000uV 1000V 0.001                   right  right
+scale: 25000uV 1000V 1e-05                   right  right
+scale: 25000uV 10000V 0.001                  right  right
+scale: 25000uV 10000V 1e-05                  right  right
+scale: 1000uV 1V 0.001                       right  right
+scale: 1000uV 1V 1e-05                       right  right
+scale: 1000uV 30V 0.001                      right  right
+scale: 1000uV 30V 1e-05                      right  right
+scale: 1000uV 1000V 0.001                    right  right
+scale: 1000uV 1000V 1e-05                    right  right
+scale: 1000uV 10000V 0.001                   right  right
+scale: 1000uV 10000V 1e-05                   right  right
+scale: 30uV 1V 0.001                         right  right
+scale: 30uV 1V 1e-05                         right  right
+scale: 30uV 30V 0.001                        right  right
+scale: 30uV 30V 1e-05                        right  right
+scale: 30uV 1000V 0.001                      right  right
+scale: 30uV 1000V 1e-05                      right  right
+scale: 30uV 10000V 0.001                     right  right
+scale: 30uV 10000V 1e-05                     right  right
+scale: 1uV 1V 0.001                          right  WRONG
+scale: 1uV 1V 1e-05                          right  WRONG
+scale: 1uV 30V 0.001                         right  WRONG
+scale: 1uV 30V 1e-05                         right  WRONG
+scale: 1uV 1000V 0.001                       right  WRONG
+scale: 1uV 1000V 1e-05                       right  WRONG
+scale: 1uV 10000V 0.001                      right  WRONG
+scale: 1uV 10000V 1e-05                      right  WRONG
+flyback: 48V n=1 jump 0.001                  WRONG  WRONG   clamp time off by 1.4 % (limit 1.0 %) on undrawn steps after post-switch drawn burst
+flyback: 48V n=1 jump 0.0001                 right  WRONG
+flyback: 48V n=1 edge 10ns 0.001             right  WRONG
+flyback: 48V n=1 edge 10ns 0.0001            right  WRONG
+flyback: 48V n=0.1 jump 0.001                right  WRONG
+flyback: 48V n=0.1 jump 0.0001               right  WRONG
+flyback: 48V n=0.1 edge 10ns 0.001           right  WRONG
+flyback: 48V n=0.1 edge 10ns 0.0001          right  WRONG
+flyback: 48V n=0.01 jump 0.001               right  WRONG
+flyback: 48V n=0.01 jump 0.0001              right  WRONG
+flyback: 48V n=0.01 edge 10ns 0.001          right  WRONG
+flyback: 48V n=0.01 edge 10ns 0.0001         right  right
+flyback: 400V n=1 jump 0.001                 right  WRONG
+flyback: 400V n=1 jump 0.0001                right  WRONG
+flyback: 400V n=1 edge 10ns 0.001            right  WRONG
+flyback: 400V n=1 edge 10ns 0.0001           right  WRONG
+flyback: 400V n=0.1 jump 0.001               WRONG  WRONG   clamp time off by 1.3 % (limit 1.0 %) on undrawn steps after post-switch drawn burst
+flyback: 400V n=0.1 jump 0.0001              right  WRONG
+flyback: 400V n=0.1 edge 10ns 0.001          right  WRONG
+flyback: 400V n=0.1 edge 10ns 0.0001         right  WRONG
+flyback: 400V n=0.01 jump 0.001              right  WRONG
+flyback: 400V n=0.01 jump 0.0001             right  WRONG
+flyback: 400V n=0.01 edge 10ns 0.001         right  WRONG
+flyback: 400V n=0.01 edge 10ns 0.0001        right  WRONG
+bridge: L 10V n=1 0.001                      right  right
+bridge: L 10V n=1 0.0001                     right  right
+bridge: L 10V n=0.01 0.001                   right  right
+bridge: L 10V n=0.01 0.0001                  right  right
+bridge: L 100V n=1 0.001                     right  right
+bridge: L 100V n=1 0.0001                    right  right
+bridge: L 100V n=0.01 0.001                  right  right
+bridge: L 100V n=0.01 0.0001                 right  right
+bridge: L 1000V n=1 0.001                    right  right
+bridge: L 1000V n=1 0.0001                   right  right
+bridge: L 1000V n=0.01 0.001                 right  right
+bridge: L 1000V n=0.01 0.0001                right  right
+bridge: C 10V n=1 0.001                      right  right
+bridge: C 10V n=1 0.0001                     right  stop
+bridge: C 10V n=0.01 0.001                   right  stop
+bridge: C 10V n=0.01 0.0001                  right  stop
+bridge: C 100V n=1 0.001                     right  stop
+bridge: C 100V n=1 0.0001                    right  stop
+bridge: C 100V n=0.01 0.001                  right  right
+bridge: C 100V n=0.01 0.0001                 right  stop
+bridge: C 1000V n=1 0.001                    right  right
+bridge: C 1000V n=1 0.0001                   right  stop
+bridge: C 1000V n=0.01 0.001                 right  right
+bridge: C 1000V n=0.01 0.0001                right  stop
+thyristor: 30deg 10ohm jump 0.001            right  right
+thyristor: 30deg 10ohm jump 0.0001           right  right
+thyristor: 30deg 10ohm edge 1us 0.001        right  right
+thyristor: 30deg 10ohm edge 1us 0.0001       right  right
+thyristor: 30deg 1000ohm jump 0.001          right  right
+thyristor: 30deg 1000ohm jump 0.0001         right  right
+thyristor: 30deg 1000ohm edge 1us 0.001      right  right
+thyristor: 30deg 1000ohm edge 1us 0.0001     right  right
+thyristor: 90deg 10ohm jump 0.001            right  right
+thyristor: 90deg 10ohm jump 0.0001           right  right
+thyristor: 90deg 10ohm edge 1us 0.001        right  right
+thyristor: 90deg 10ohm edge 1us 0.0001       right  right
+thyristor: 90deg 1000ohm jump 0.001          right  right
+thyristor: 90deg 1000ohm jump 0.0001         right  right
+thyristor: 90deg 1000ohm edge 1us 0.001      right  right
+thyristor: 90deg 1000ohm edge 1us 0.0001     right  right
+thyristor: 150deg 10ohm jump 0.001           right  right
+thyristor: 150deg 10ohm jump 0.0001          right  right
+thyristor: 150deg 10ohm edge 1us 0.001       right  right
+thyristor: 150deg 10ohm edge 1us 0.0001      right  right
+thyristor: 150deg 1000ohm jump 0.001         right  right
+thyristor: 150deg 1000ohm jump 0.0001        right  right
+thyristor: 150deg 1000ohm edge 1us 0.001     right  right
+thyristor: 150deg 1000ohm edge 1us 0.0001    right  right
+halfbridge: n=1 jump no C 0.01               right  right
+halfbridge: n=1 jump no C 0.001              right  right
+halfbridge: n=1 jump no C 0.0001             right  right
+halfbridge: n=1 jump 100pF 0.01              right  right
+halfbridge: n=1 jump 100pF 0.001             right  WRONG
+halfbridge: n=1 jump 100pF 0.0001            right  WRONG
+halfbridge: n=1 edge 10ns no C 0.01          right  right
+halfbridge: n=1 edge 10ns no C 0.001         right  right
+halfbridge: n=1 edge 10ns no C 0.0001        right  right
+halfbridge: n=1 edge 10ns 100pF 0.01         right  right
+halfbridge: n=1 edge 10ns 100pF 0.001        right  WRONG
+halfbridge: n=1 edge 10ns 100pF 0.0001       right  right
+halfbridge: n=0.01 jump no C 0.01            right  right
+halfbridge: n=0.01 jump no C 0.001           right  right
+halfbridge: n=0.01 jump no C 0.0001          right  right
+halfbridge: n=0.01 jump 100pF 0.01           right  right
+halfbridge: n=0.01 jump 100pF 0.001          right  WRONG
+halfbridge: n=0.01 jump 100pF 0.0001         right  WRONG
+halfbridge: n=0.01 edge 10ns no C 0.01       right  right
+halfbridge: n=0.01 edge 10ns no C 0.001      right  right
+halfbridge: n=0.01 edge 10ns no C 0.0001     right  right
+halfbridge: n=0.01 edge 10ns 100pF 0.01      right  right
+halfbridge: n=0.01 edge 10ns 100pF 0.001     right  right
+halfbridge: n=0.01 edge 10ns 100pF 0.0001    right  right
+hyst: tanh 25000uV no C 0.001                right  stop
+hyst: tanh 25000uV no C 0.0001               right  stop
+hyst: tanh 25000uV 1pF 0.001                 right  WRONG
+hyst: tanh 25000uV 1pF 0.0001                right  WRONG
+hyst: tanh 1000uV no C 0.001                 right  WRONG
+hyst: tanh 1000uV no C 0.0001                right  WRONG
+hyst: tanh 1000uV 1pF 0.001                  right  WRONG
+hyst: tanh 1000uV 1pF 0.0001                 right  WRONG
+hyst: tanh 30uV no C 0.001                   right  right
+hyst: tanh 30uV no C 0.0001                  right  right
+hyst: tanh 30uV 1pF 0.001                    right  WRONG
+hyst: tanh 30uV 1pF 0.0001                   right  WRONG
+hyst: tanh 1uV no C 0.001                    right  right
+hyst: tanh 1uV no C 0.0001                   right  right
+hyst: tanh 1uV 1pF 0.001                     right  WRONG
+hyst: tanh 1uV 1pF 0.0001                    right  WRONG
+hyst: table 25000uV no C 0.001               right  stop
+hyst: table 25000uV no C 0.0001              right  stop
+hyst: table 25000uV 1pF 0.001                right  right
+hyst: table 25000uV 1pF 0.0001               right  right
+hyst: table 1000uV no C 0.001                right  right
+hyst: table 1000uV no C 0.0001               right  WRONG
+hyst: table 1000uV 1pF 0.001                 right  WRONG
+hyst: table 1000uV 1pF 0.0001                right  WRONG
+hyst: table 30uV no C 0.001                  right  right
+hyst: table 30uV no C 0.0001                 right  right
+hyst: table 30uV 1pF 0.001                   right  WRONG
+hyst: table 30uV 1pF 0.0001                  right  WRONG
+hyst: table 1uV no C 0.001                   right  right
+hyst: table 1uV no C 0.0001                  right  right
+hyst: table 1uV 1pF 0.001                    right  WRONG
+hyst: table 1uV 1pF 0.0001                   right  WRONG
+instant: RC +1V 0s apart at 3.3us            right  right
+instant: RC +1V 0s apart at 3us              right  right
+instant: RC +1V 1e-15s apart at 3.3us        right  right
+instant: RC +1V 1e-15s apart at 3us          right  right
+instant: RC +1V 1e-12s apart at 3.3us        right  right
+instant: RC +1V 1e-12s apart at 3us          right  right
+instant: RC +1V 1e-09s apart at 3.3us        right  right
+instant: RC +1V 1e-09s apart at 3us          right  right
+instant: RC +1V 1e-07s apart at 3.3us        right  right
+instant: RC +1V 1e-07s apart at 3us          right  right
+instant: RC -1V 0s apart at 3.3us            right  right
+instant: RC -1V 0s apart at 3us              right  right
+instant: RC -1V 1e-15s apart at 3.3us        right  right
+instant: RC -1V 1e-15s apart at 3us          right  right
+instant: RC -1V 1e-12s apart at 3.3us        right  right
+instant: RC -1V 1e-12s apart at 3us          right  right
+instant: RC -1V 1e-09s apart at 3.3us        right  right
+instant: RC -1V 1e-09s apart at 3us          right  right
+instant: RC -1V 1e-07s apart at 3.3us        right  right
+instant: RC -1V 1e-07s apart at 3us          right  right
+instant: RLC at 0.3033us 0.001               right  right
+instant: RLC at 0.3033us 0.0001              right  right
+instant: RLC at 0.3us 0.001                  right  right
+instant: RLC at 0.3us 0.0001                 right  right
+chatter: h=0.3 ron=100 0.001                 right  WRONG
+chatter: h=0.3 ron=100 0.0001                right  WRONG
+chatter: h=0.3 ron=1 0.001                   right  WRONG
+chatter: h=0.3 ron=1 0.0001                  right  WRONG
+chatter: h=0.03 ron=100 0.001                right  WRONG
+chatter: h=0.03 ron=100 0.0001               right  WRONG
+chatter: h=0.03 ron=1 0.001                  right  WRONG
+chatter: h=0.03 ron=1 0.0001                 right  WRONG
+chatter: h=0.001 ron=100 0.001               right  right
+chatter: h=0.001 ron=100 0.0001              right  WRONG
+chatter: h=0.001 ron=1 0.001                 right  WRONG
+chatter: h=0.001 ron=1 0.0001                right  WRONG
+chatter: h=0.0001 ron=100 0.001              right  right
+chatter: h=0.0001 ron=100 0.0001             right  WRONG
+chatter: h=0.0001 ron=1 0.001                right  right
+chatter: h=0.0001 ron=1 0.0001               right  right
+chatter: h=1e-06 ron=100 0.001               right  right
+chatter: h=1e-06 ron=100 0.0001              right  right
+chatter: h=1e-06 ron=1 0.001                 right  right
+chatter: h=1e-06 ron=1 0.0001                right  right
+chatter: h=0 ron=100 0.001                   right  stop
+chatter: h=0 ron=100 0.0001                  right  stop
+chatter: h=0 ron=1 0.001                     right  stop
+chatter: h=0 ron=1 0.0001                    right  stop
+ophyst: op 25000uV in=1.5                    right  right
+ophyst: tran 25000uV in=1.5                  right  right
+ophyst: op 25000uV in=2                      right  right
+ophyst: tran 25000uV in=2                    right  right
+ophyst: op 25000uV in=2.5                    right  right
+ophyst: tran 25000uV in=2.5                  right  right
+ophyst: op 25000uV in=3                      right  right
+ophyst: tran 25000uV in=3                    right  right
+ophyst: op 25000uV in=3.5                    right  right
+ophyst: tran 25000uV in=3.5                  right  right
+ophyst: sweep up 25000uV                     right  right
+ophyst: sweep down 25000uV                   right  right
+ophyst: op 1000uV in=1.5                     right  right
+ophyst: tran 1000uV in=1.5                   right  right
+ophyst: op 1000uV in=2                       right  right
+ophyst: tran 1000uV in=2                     right  right
+ophyst: op 1000uV in=2.5                     right  right
+ophyst: tran 1000uV in=2.5                   right  right
+ophyst: op 1000uV in=3                       right  right
+ophyst: tran 1000uV in=3                     right  right
+ophyst: op 1000uV in=3.5                     right  right
+ophyst: tran 1000uV in=3.5                   right  right
+ophyst: sweep up 1000uV                      right  right
+ophyst: sweep down 1000uV                    right  right
+ophyst: op 1uV in=1.5                        right  right
+ophyst: tran 1uV in=1.5                      right  right
+ophyst: op 1uV in=2                          right  right
+ophyst: tran 1uV in=2                        right  right
+ophyst: op 1uV in=2.5                        right  right
+ophyst: tran 1uV in=2.5                      right  right
+ophyst: op 1uV in=3                          right  right
+ophyst: tran 1uV in=3                        right  right
+ophyst: op 1uV in=3.5                        right  right
+ophyst: tran 1uV in=3.5                      right  right
+ophyst: sweep up 1uV                         right  right
+ophyst: sweep down 1uV                       right  right
+ophyst: switch in its band, control 0.6V     right  right
+ophyst: switch in its band, control 1V       right  right
+ophyst: switch in its band, control 1.4V     right  right
+ophyst: switch holding itself                right  right
+sky: switch n=1 0.01                         right  WRONG
+sky: switch n=1 0.001                        WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected rail currents i(vr), i(vdd)
+sky: switch n=1 0.0001                       right  WRONG
+sky: coil n=1 0.01                           right  WRONG
+sky: coil n=1 0.001                          right  WRONG
+sky: coil n=1 0.0001                         right  WRONG
+sky: switch n=0.01 0.01                      WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected rail currents i(vr), i(vdd)
+sky: switch n=0.01 0.001                     WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected rail currents i(vr), i(vdd)
+sky: switch n=0.01 0.0001                    WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected rail currents i(vr), i(vdd)
+sky: coil n=0.01 0.01                        right  WRONG
+sky: coil n=0.01 0.001                       right  WRONG
+sky: coil n=0.01 0.0001                      right  WRONG
+sky: oscillator comparison 0.01              right  WRONG
+sky: oscillator comparison 0.001             right  WRONG
+sky: oscillator comparison 0.0001            right  WRONG
+sky: oscillator tanh 0.01                    right  WRONG
+sky: oscillator tanh 0.001                   right  WRONG
+sky: oscillator tanh 0.0001                  right  WRONG
+sliver: ramp end 1 apart                     right  right
+sliver: ramp end 3 apart                     right  right
+sliver: ramp end 10 apart                    right  right
+sliver: ramp end 30 apart                    right  right
+sliver: ramp end 100 apart                   right  right
+sliver: ramp end 300 apart                   right  stop
+sliver: ramp end 1000 apart                  right  WRONG
+sliver: ramp end 3000 apart                  right  right
+sliver: ramp end 5000 apart                  right  right
+sliver: ramp end 10000 apart                 right  right
+sliver: ramp end 100000 apart                right  right
+sliver: ramp end 1000000 apart               right  right
+sliver: ramp end 10000000 apart              right  right
+sliver: ramp corner 1 apart                  right  right
+sliver: ramp corner 3 apart                  right  right
+sliver: ramp corner 10 apart                 right  right
+sliver: ramp corner 30 apart                 right  right
+sliver: ramp corner 100 apart                right  right
+sliver: ramp corner 300 apart                right  right
+sliver: ramp corner 1000 apart               right  right
+sliver: ramp corner 3000 apart               right  WRONG
+sliver: ramp corner 5000 apart               right  right
+sliver: ramp corner 10000 apart              right  right
+sliver: ramp corner 100000 apart             right  right
+sliver: ramp corner 1000000 apart            right  right
+sliver: ramp corner 10000000 apart           right  right
+sliver: ramp jump 1 apart                    right  right
+sliver: ramp jump 3 apart                    right  right
+sliver: ramp jump 10 apart                   right  right
+sliver: ramp jump 30 apart                   right  right
+sliver: ramp jump 100 apart                  right  right
+sliver: ramp jump 300 apart                  right  right
+sliver: ramp jump 1000 apart                 right  right
+sliver: ramp jump 3000 apart                 right  WRONG
+sliver: ramp jump 5000 apart                 right  right
+sliver: ramp jump 10000 apart                right  right
+sliver: ramp jump 100000 apart               right  right
+sliver: ramp jump 1000000 apart              right  right
+sliver: ramp jump 10000000 apart             right  right
+sliver: pump end 1 apart                     right  right
+sliver: pump end 3 apart                     right  right
+sliver: pump end 10 apart                    right  right
+sliver: pump end 30 apart                    right  right
+sliver: pump end 100 apart                   right  right
+sliver: pump end 300 apart                   right  stop
+sliver: pump end 1000 apart                  right  right
+sliver: pump end 3000 apart                  right  right
+sliver: pump end 5000 apart                  right  right
+sliver: pump end 10000 apart                 right  right
+sliver: pump end 100000 apart                right  right
+sliver: pump end 1000000 apart               right  right
+sliver: pump end 10000000 apart              right  right
+sliver: pump corner 1 apart                  right  right
+sliver: pump corner 3 apart                  right  right
+sliver: pump corner 10 apart                 right  right
+sliver: pump corner 30 apart                 right  right
+sliver: pump corner 100 apart                right  right
+sliver: pump corner 300 apart                right  right
+sliver: pump corner 1000 apart               right  right
+sliver: pump corner 3000 apart               right  right
+sliver: pump corner 5000 apart               right  right
+sliver: pump corner 10000 apart              WRONG  right   1-point backward-Euler sliver step across 8.5e-18 s corner gap shifts i(vclk) by 6.0 uA
+sliver: pump corner 100000 apart             WRONG  right   1-point backward-Euler sliver step across 7.7e-18 s corner gap shifts i(vclk) by 6.6 uA
+sliver: pump corner 1000000 apart            right  right
+sliver: pump corner 10000000 apart           right  right
+sliver: pump jump 1 apart                    right  right
+sliver: pump jump 3 apart                    right  right
+sliver: pump jump 10 apart                   right  right
+sliver: pump jump 30 apart                   right  right
+sliver: pump jump 100 apart                  right  right
+sliver: pump jump 300 apart                  right  right
+sliver: pump jump 1000 apart                 right  right
+sliver: pump jump 3000 apart                 right  right
+sliver: pump jump 5000 apart                 right  right
+sliver: pump jump 10000 apart                right  right
+sliver: pump jump 100000 apart               right  right
+sliver: pump jump 1000000 apart              right  right
+sliver: pump jump 10000000 apart             right  right
+through: zener n=1 0A 0.01                   right  WRONG
+through: zener n=1 0A 0.001                  right  right
+through: zener n=1 0A 0.0001                 right  right
+through: zener n=1 0.1A 0.01                 right  WRONG
+through: zener n=1 0.1A 0.001                right  right
+through: zener n=1 0.1A 0.0001               right  right
+through: zener n=1 1A 0.01                   right  WRONG
+through: zener n=1 1A 0.001                  right  right
+through: zener n=1 1A 0.0001                 right  right
+through: zener n=1 10A 0.01                  right  WRONG
+through: zener n=1 10A 0.001                 right  right
+through: zener n=1 10A 0.0001                right  right
+through: rail n=1 0A 0.01                    right  WRONG
+through: rail n=1 0A 0.001                   right  right
+through: rail n=1 0A 0.0001                  right  right
+through: rail n=1 0.1A 0.01                  right  WRONG
+through: rail n=1 0.1A 0.001                 right  right
+through: rail n=1 0.1A 0.0001                right  right
+through: rail n=1 1A 0.01                    right  WRONG
+through: rail n=1 1A 0.001                   right  right
+through: rail n=1 1A 0.0001                  right  right
+through: rail n=1 10A 0.01                   right  WRONG
+through: rail n=1 10A 0.001                  right  right
+through: rail n=1 10A 0.0001                 right  right
+through: rail n=0.01 0A 0.01                 right  WRONG
+through: rail n=0.01 0A 0.001                right  WRONG
+through: rail n=0.01 0A 0.0001               right  WRONG
+through: rail n=0.01 0.1A 0.01               right  WRONG
+through: rail n=0.01 0.1A 0.001              right  WRONG
+through: rail n=0.01 0.1A 0.0001             right  WRONG
+through: rail n=0.01 1A 0.01                 right  WRONG
+through: rail n=0.01 1A 0.001                right  WRONG
+through: rail n=0.01 1A 0.0001               right  WRONG
+through: rail n=0.01 10A 0.01                right  WRONG
+through: rail n=0.01 10A 0.001               right  WRONG
+through: rail n=0.01 10A 0.0001              right  WRONG
+held: sine trap 0.01                         right  right
+held: sine trap 0.001                        right  WRONG
+held: sine trap 0.0001                       right  WRONG
+held: sine trap 1e-05                        right  WRONG
+held: sine trap 1e-06                        right  WRONG
+held: sine gear 0.01                         right  right
+held: sine gear 0.001                        WRONG  WRONG   gear does not draw its steps: current 20.7 reltol off
+held: sine gear 0.0001                       WRONG  WRONG   gear does not draw its steps: current 23.3 reltol off
+held: sine gear 1e-05                        WRONG  WRONG   gear does not draw its steps: current 23.8 reltol off
+held: sine gear 1e-06                        WRONG  WRONG   gear does not draw its steps: current 32.8 reltol off
+held: sine trbdf2 0.01                       right  right
+held: sine trbdf2 0.001                      right  WRONG
+held: sine trbdf2 0.0001                     right  WRONG
+held: sine trbdf2 1e-05                      WRONG  WRONG   trbdf2 does not draw its steps: current 29.2 reltol off
+held: sine trbdf2 1e-06                      WRONG  WRONG   trbdf2 does not draw its steps: current 93.7 reltol off
+held: edges trap 0.01                        right  right
+held: edges trap 0.001                       right  WRONG
+held: edges trap 0.0001                      right  WRONG
+held: edges trap 1e-05                       right  WRONG
+held: edges trap 1e-06                       right  WRONG
+held: edges gear 0.01                        right  right
+held: edges gear 0.001                       WRONG  WRONG   gear does not draw its steps: charge 49.8 tolerances off
+held: edges gear 0.0001                      WRONG  WRONG   gear does not draw its steps: charge 251 tolerances off
+held: edges gear 1e-05                       WRONG  WRONG   gear does not draw its steps: charge 176 tolerances off
+held: edges gear 1e-06                       WRONG  WRONG   gear does not draw its steps: current 30.7 reltol off, charge 300 tolerances off
+held: edges trbdf2 0.01                      right  right
+held: edges trbdf2 0.001                     WRONG  WRONG   trbdf2 does not draw its steps: charge 48.7 tolerances off
+held: edges trbdf2 0.0001                    WRONG  WRONG   trbdf2 does not draw its steps: charge 247 tolerances off
+held: edges trbdf2 1e-05                     WRONG  WRONG   trbdf2 does not draw its steps: charge 170 tolerances off
+held: edges trbdf2 1e-06                     WRONG  WRONG   trbdf2 does not draw its steps: charge 294 tolerances off
+ammeter: steady 0A 0.01                      right  right
+ammeter: steady 0A 0.001                     right  right
+ammeter: steady 0A 0.0001                    right  right
+ammeter: steady 0A read 0.01                 right  right
+ammeter: steady 0A read 0.001                right  right
+ammeter: steady 0A read 0.0001               right  right
+ammeter: steady 1A 0.01                      right  right
+ammeter: steady 1A 0.001                     right  right
+ammeter: steady 1A 0.0001                    right  right
+ammeter: steady 1A read 0.01                 right  right
+ammeter: steady 1A read 0.001                right  right
+ammeter: steady 1A read 0.0001               right  right
+ammeter: steady 100A 0.01                    right  right
+ammeter: steady 100A 0.001                   right  right
+ammeter: steady 100A 0.0001                  right  right
+ammeter: steady 100A read 0.01               right  right
+ammeter: steady 100A read 0.001              right  right
+ammeter: steady 100A read 0.0001             right  right
+ammeter: sine 0A 0.01                        right  right
+ammeter: sine 0A 0.001                       right  right
+ammeter: sine 0A 0.0001                      right  right
+ammeter: sine 0A read 0.01                   right  right
+ammeter: sine 0A read 0.001                  right  right
+ammeter: sine 0A read 0.0001                 right  right
+ammeter: sine 1A 0.01                        right  right
+ammeter: sine 1A 0.001                       right  right
+ammeter: sine 1A 0.0001                      right  right
+ammeter: sine 1A read 0.01                   right  right
+ammeter: sine 1A read 0.001                  right  right
+ammeter: sine 1A read 0.0001                 right  right
+ammeter: sine 100A 0.01                      right  right
+ammeter: sine 100A 0.001                     right  right
+ammeter: sine 100A 0.0001                    right  right
+ammeter: sine 100A read 0.01                 right  right
+ammeter: sine 100A read 0.001                right  right
+ammeter: sine 100A read 0.0001               right  right
+tristate: 50mV step 40u no C 0.01            right  right
+tristate: 50mV step 40u no C 0.001           right  WRONG
+tristate: 50mV step 40u no C 0.0001          right  WRONG
+tristate: 50mV step 40u 1fF 0.01             right  right
+tristate: 50mV step 40u 1fF 0.001            right  WRONG
+tristate: 50mV step 40u 1fF 0.0001           right  WRONG
+tristate: 50mV step 2u no C 0.01             right  WRONG
+tristate: 50mV step 2u no C 0.001            right  right
+tristate: 50mV step 2u no C 0.0001           right  WRONG
+tristate: 50mV step 2u 1fF 0.01              right  WRONG
+tristate: 50mV step 2u 1fF 0.001             right  WRONG
+tristate: 50mV step 2u 1fF 0.0001            right  WRONG
+tristate: 5mV step 40u no C 0.01             right  right
+tristate: 5mV step 40u no C 0.001            right  right
+tristate: 5mV step 40u no C 0.0001           right  right
+tristate: 5mV step 40u 1fF 0.01              right  right
+tristate: 5mV step 40u 1fF 0.001             right  right
+tristate: 5mV step 40u 1fF 0.0001            right  right
+tristate: 5mV step 2u no C 0.01              right  WRONG
+tristate: 5mV step 2u no C 0.001             right  WRONG
+tristate: 5mV step 2u no C 0.0001            right  right
+tristate: 5mV step 2u 1fF 0.01               right  WRONG
+tristate: 5mV step 2u 1fF 0.001              right  right
+tristate: 5mV step 2u 1fF 0.0001             right  WRONG
+tristate: 0.5mV step 40u no C 0.01           right  right
+tristate: 0.5mV step 40u no C 0.001          right  right
+tristate: 0.5mV step 40u no C 0.0001         right  right
+tristate: 0.5mV step 40u 1fF 0.01            right  right
+tristate: 0.5mV step 40u 1fF 0.001           right  right
+tristate: 0.5mV step 40u 1fF 0.0001          right  right
+tristate: 0.5mV step 2u no C 0.01            right  right
+tristate: 0.5mV step 2u no C 0.001           right  right
+tristate: 0.5mV step 2u no C 0.0001          right  right
+tristate: 0.5mV step 2u 1fF 0.01             right  right
+tristate: 0.5mV step 2u 1fF 0.001            right  right
+tristate: 0.5mV step 2u 1fF 0.0001           right  right
+race: tanh 10mV 0.1 0.001                    right  WRONG
+race: tanh 10mV 0.1 0.0001                   right  WRONG
+race: tanh 10mV 0.5 0.001                    right  WRONG
+race: tanh 10mV 0.5 0.0001                   right  WRONG
+race: tanh 10mV 0.9 0.001                    right  WRONG
+race: tanh 10mV 0.9 0.0001                   right  WRONG
+race: tanh 10mV 0.99 0.001                   right  WRONG
+race: tanh 10mV 0.99 0.0001                  right  WRONG
+race: tanh 10mV 1.01 0.001                   right  WRONG
+race: tanh 10mV 1.01 0.0001                  right  WRONG
+race: tanh 10mV 1.1 0.001                    right  WRONG
+race: tanh 10mV 1.1 0.0001                   right  WRONG
+race: tanh 10mV 2 0.001                      right  WRONG
+race: tanh 10mV 2 0.0001                     right  WRONG
+race: tanh 10mV 10 0.001                     right  WRONG
+race: tanh 10mV 10 0.0001                    right  WRONG
+race: tanh 0.1mV 0.1 0.001                   right  WRONG
+race: tanh 0.1mV 0.1 0.0001                  right  WRONG
+race: tanh 0.1mV 0.5 0.001                   right  WRONG
+race: tanh 0.1mV 0.5 0.0001                  right  WRONG
+race: tanh 0.1mV 0.9 0.001                   right  WRONG
+race: tanh 0.1mV 0.9 0.0001                  right  WRONG
+race: tanh 0.1mV 0.99 0.001                  right  WRONG
+race: tanh 0.1mV 0.99 0.0001                 right  WRONG
+race: tanh 0.1mV 1.01 0.001                  right  WRONG
+race: tanh 0.1mV 1.01 0.0001                 right  WRONG
+race: tanh 0.1mV 1.1 0.001                   right  WRONG
+race: tanh 0.1mV 1.1 0.0001                  right  WRONG
+race: tanh 0.1mV 2 0.001                     right  WRONG
+race: tanh 0.1mV 2 0.0001                    right  WRONG
+race: tanh 0.1mV 10 0.001                    right  WRONG
+race: tanh 0.1mV 10 0.0001                   right  WRONG
+race: comparison 0.1 0.001                   stop   stop
+race: comparison 0.5 0.001                   stop   stop
+race: comparison 0.9 0.001                   stop   stop
+race: comparison 0.99 0.001                  stop   stop
+race: comparison 1.01 0.001                  stop   stop
+race: comparison 1.1 0.001                   stop   stop
+race: comparison 2 0.001                     stop   stop
+race: comparison 10 0.001                    stop   stop
+race: ring of 3 10mV 0.001                   stop   stop
+race: ring of 3 10mV 0.0001                  stop   stop
+race: ring of 5 10mV 0.001                   stop   stop
+race: ring of 5 10mV 0.0001                  stop   stop
+race: ring of 3 0.1mV 0.001                  stop   stop
+race: ring of 3 0.1mV 0.0001                 stop   stop
+race: ring of 5 0.1mV 0.001                  stop   stop
+race: ring of 5 0.1mV 0.0001                 stop   stop
+coils: L2=0.1mH roff=1e+06 0.01              right  WRONG
+coils: L2=0.1mH roff=1e+06 0.001             right  WRONG
+coils: L2=0.1mH roff=1e+06 0.0001            right  WRONG
+coils: L2=0.1mH roff=1e+06 1e-05             right  WRONG
+coils: L2=0.1mH roff=1e+09 0.01              right  WRONG
+coils: L2=0.1mH roff=1e+09 0.001             right  WRONG
+coils: L2=0.1mH roff=1e+09 0.0001            right  WRONG
+coils: L2=0.1mH roff=1e+09 1e-05             right  WRONG
+coils: L2=1mH roff=1e+06 0.01                right  WRONG
+coils: L2=1mH roff=1e+06 0.001               WRONG  WRONG   undrawn step at tail of 1.9 MV open-switch decay leaves v(x) off by 23 reltol of 12 V (limit 20)
+coils: L2=1mH roff=1e+06 0.0001              right  WRONG
+coils: L2=1mH roff=1e+06 1e-05               right  WRONG
+coils: L2=1mH roff=1e+09 0.01                right  WRONG
+coils: L2=1mH roff=1e+09 0.001               right  WRONG
+coils: L2=1mH roff=1e+09 0.0001              right  WRONG
+coils: L2=1mH roff=1e+09 1e-05               right  WRONG
+coils: L2=10mH roff=1e+06 0.01               right  WRONG
+coils: L2=10mH roff=1e+06 0.001              right  WRONG
+coils: L2=10mH roff=1e+06 0.0001             right  WRONG
+coils: L2=10mH roff=1e+06 1e-05              WRONG  WRONG   undrawn step at tail of open-switch decay leaves v(x) off by 38 reltol of 12 V (limit 20)
+coils: L2=10mH roff=1e+09 0.01               right  WRONG
+coils: L2=10mH roff=1e+09 0.001              right  WRONG
+coils: L2=10mH roff=1e+09 0.0001             right  WRONG
+coils: L2=10mH roff=1e+09 1e-05              right  WRONG
+caploop: C2=0.1nF 0.01                       right  right
+caploop: C2=0.1nF 0.001                      right  right
+caploop: C2=0.1nF 0.0001                     right  WRONG
+caploop: C2=0.1nF meter 0.01                 right  right
+caploop: C2=0.1nF meter 0.001                right  right
+caploop: C2=0.1nF meter 0.0001               right  WRONG
+caploop: C2=0.1nF C0 0.01                    right  right
+caploop: C2=0.1nF C0 0.001                   right  right
+caploop: C2=0.1nF C0 0.0001                  right  WRONG
+caploop: C2=0.1nF C0 meter 0.01              right  right
+caploop: C2=0.1nF C0 meter 0.001             right  right
+caploop: C2=0.1nF C0 meter 0.0001            right  WRONG
+caploop: C2=1nF 0.01                         right  right
+caploop: C2=1nF 0.001                        right  right
+caploop: C2=1nF 0.0001                       right  WRONG
+caploop: C2=1nF meter 0.01                   right  right
+caploop: C2=1nF meter 0.001                  right  right
+caploop: C2=1nF meter 0.0001                 right  WRONG
+caploop: C2=1nF C0 0.01                      right  right
+caploop: C2=1nF C0 0.001                     right  right
+caploop: C2=1nF C0 0.0001                    right  WRONG
+caploop: C2=1nF C0 meter 0.01                right  right
+caploop: C2=1nF C0 meter 0.001               right  right
+caploop: C2=1nF C0 meter 0.0001              right  WRONG
+caploop: C2=10nF 0.01                        right  right
+caploop: C2=10nF 0.001                       right  right
+caploop: C2=10nF 0.0001                      right  WRONG
+caploop: C2=10nF meter 0.01                  right  right
+caploop: C2=10nF meter 0.001                 right  right
+caploop: C2=10nF meter 0.0001                right  WRONG
+caploop: C2=10nF C0 0.01                     right  right
+caploop: C2=10nF C0 0.001                    right  right
+caploop: C2=10nF C0 0.0001                   right  WRONG
+caploop: C2=10nF C0 meter 0.01               right  right
+caploop: C2=10nF C0 meter 0.001              right  right
+caploop: C2=10nF C0 meter 0.0001             right  WRONG
+uicfight: C across V 0.01                    right  WRONG
+uicfight: C across V 0.001                   right  WRONG
+uicfight: C across V 0.0001                  right  WRONG
+uicfight: C across V 1e-05                   right  WRONG
+uicfight: C loop 0.01                        right  WRONG
+uicfight: C loop 0.001                       right  WRONG
+uicfight: C loop 0.0001                      right  WRONG
+uicfight: C loop 1e-05                       right  WRONG
+uicfight: C parallel 0.01                    right  right
+uicfight: C parallel 0.001                   right  right
+uicfight: C parallel 0.0001                  right  right
+uicfight: C parallel 1e-05                   right  right
+uicfight: L behind I 0.01                    right  WRONG
+uicfight: L behind I 0.001                   right  WRONG
+uicfight: L behind I 0.0001                  right  WRONG
+uicfight: L behind I 1e-05                   right  WRONG
+uicfight: L series 0.01                      right  WRONG
+uicfight: L series 0.001                     right  WRONG
+uicfight: L series 0.0001                    right  WRONG
+uicfight: L series 1e-05                     right  WRONG
+uicfight: C free 0.01                        right  right
+uicfight: C free 0.001                       right  right
+uicfight: C free 0.0001                      right  right
+uicfight: C free 1e-05                       right  right
+uicfight: C across sine 0.01                 right  WRONG
+uicfight: C across sine 0.001                right  WRONG
+uicfight: C across sine 0.0001               right  WRONG
+uicfight: C across sine 1e-05                right  WRONG
+pump: n=1 C2=10nF jump 0.01                  right  right
+pump: n=1 C2=10nF jump 0.001                 right  WRONG
+pump: n=1 C2=10nF jump 0.0001                WRONG  WRONG   undrawn step omits intermediate charge-accounting rows on pulsed clock and supply currents
+pump: n=1 C2=10nF edge 10ns 0.01             right  right
+pump: n=1 C2=10nF edge 10ns 0.001            right  WRONG
+pump: n=1 C2=10nF edge 10ns 0.0001           right  WRONG
+pump: n=1 C2=1nF jump 0.01                   right  right
+pump: n=1 C2=1nF jump 0.001                  right  WRONG
+pump: n=1 C2=1nF jump 0.0001                 WRONG  WRONG   undrawn step omits intermediate charge-accounting rows on pulsed clock and supply currents
+pump: n=1 C2=1nF edge 10ns 0.01              right  right
+pump: n=1 C2=1nF edge 10ns 0.001             right  WRONG
+pump: n=1 C2=1nF edge 10ns 0.0001            right  WRONG
+pump: n=0.1 C2=10nF jump 0.01                right  WRONG
+pump: n=0.1 C2=10nF jump 0.001               right  WRONG
+pump: n=0.1 C2=10nF jump 0.0001              right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.01           right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.001          right  WRONG
+pump: n=0.1 C2=10nF edge 10ns 0.0001         right  WRONG
+pump: n=0.1 C2=1nF jump 0.01                 right  WRONG
+pump: n=0.1 C2=1nF jump 0.001                right  WRONG
+pump: n=0.1 C2=1nF jump 0.0001               right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.01            right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.001           right  WRONG
+pump: n=0.1 C2=1nF edge 10ns 0.0001          right  WRONG
+pump: n=0.01 C2=10nF jump 0.01               right  right
+pump: n=0.01 C2=10nF jump 0.001              right  WRONG
+pump: n=0.01 C2=10nF jump 0.0001             right  WRONG
+pump: n=0.01 C2=10nF edge 10ns 0.01          right  right
+pump: n=0.01 C2=10nF edge 10ns 0.001         right  WRONG
+pump: n=0.01 C2=10nF edge 10ns 0.0001        right  WRONG
+pump: n=0.01 C2=1nF jump 0.01                right  right
+pump: n=0.01 C2=1nF jump 0.001               right  WRONG
+pump: n=0.01 C2=1nF jump 0.0001              right  WRONG
+pump: n=0.01 C2=1nF edge 10ns 0.01           right  right
+pump: n=0.01 C2=1nF edge 10ns 0.001          WRONG  WRONG   undrawn step omits intermediate charge-accounting rows on pulsed clock and supply currents
+pump: n=0.01 C2=1nF edge 10ns 0.0001         right  WRONG
+hbuck: ripple 2V n=1 T/50 0.001              right  WRONG
+hbuck: ripple 2V n=1 T/50 0.0001             right  WRONG
+hbuck: ripple 2V n=1 T/5 0.001               right  WRONG
+hbuck: ripple 2V n=1 T/5 0.0001              right  WRONG
+hbuck: ripple 2V n=0.01 T/50 0.001           right  WRONG
+hbuck: ripple 2V n=0.01 T/50 0.0001          right  WRONG
+hbuck: ripple 2V n=0.01 T/5 0.001            right  WRONG
+hbuck: ripple 2V n=0.01 T/5 0.0001           right  WRONG
+hbuck: ripple 0.5V n=1 T/50 0.001            right  right
+hbuck: ripple 0.5V n=1 T/50 0.0001           right  WRONG
+hbuck: ripple 0.5V n=1 T/5 0.001             right  WRONG
+hbuck: ripple 0.5V n=1 T/5 0.0001            right  WRONG
+hbuck: ripple 0.5V n=0.01 T/50 0.001         right  right
+hbuck: ripple 0.5V n=0.01 T/50 0.0001        right  WRONG
+hbuck: ripple 0.5V n=0.01 T/5 0.001          right  WRONG
+hbuck: ripple 0.5V n=0.01 T/5 0.0001         right  WRONG
+hbuck: ripple 0.1V n=1 T/50 0.001            right  right
+hbuck: ripple 0.1V n=1 T/50 0.0001           right  WRONG
+hbuck: ripple 0.1V n=1 T/5 0.001             right  WRONG
+hbuck: ripple 0.1V n=1 T/5 0.0001            right  WRONG
+hbuck: ripple 0.1V n=0.01 T/50 0.001         right  right
+hbuck: ripple 0.1V n=0.01 T/50 0.0001        right  WRONG
+hbuck: ripple 0.1V n=0.01 T/5 0.001          right  WRONG
+hbuck: ripple 0.1V n=0.01 T/5 0.0001         right  WRONG
+relay: 1k +-2V T/50 0.001                    right  WRONG
+relay: 1k +-2V T/50 0.0001                   right  WRONG
+relay: 1k +-2V T/5 0.001                     right  WRONG
+relay: 1k +-2V T/5 0.0001                    right  WRONG
+relay: 1k +-0.2V T/50 0.001                  right  WRONG
+relay: 1k +-0.2V T/50 0.0001                 right  WRONG
+relay: 1k +-0.2V T/5 0.001                   right  WRONG
+relay: 1k +-0.2V T/5 0.0001                  right  WRONG
+relay: 10k +-2V T/50 0.001                   right  WRONG
+relay: 10k +-2V T/50 0.0001                  right  WRONG
+relay: 10k +-2V T/5 0.001                    right  WRONG
+relay: 10k +-2V T/5 0.0001                   right  WRONG
+relay: 10k +-0.2V T/50 0.001                 right  WRONG
+relay: 10k +-0.2V T/50 0.0001                right  WRONG
+relay: 10k +-0.2V T/5 0.001                  right  WRONG
+relay: 10k +-0.2V T/5 0.0001                 right  WRONG
+relay: 125k +-2V T/50 0.001                  right  WRONG
+relay: 125k +-2V T/50 0.0001                 right  WRONG
+relay: 125k +-2V T/5 0.001                   right  WRONG
+relay: 125k +-2V T/5 0.0001                  right  WRONG
+relay: 125k +-0.2V T/50 0.001                right  WRONG
+relay: 125k +-0.2V T/50 0.0001               right  WRONG
+relay: 125k +-0.2V T/5 0.001                 right  WRONG
+relay: 125k +-0.2V T/5 0.0001                right  WRONG
+clampenergy: 48V n=1 0.001                   right  WRONG
+clampenergy: 48V n=1 0.0001                  right  stop
+clampenergy: 48V n=0.01 0.001                right  stop
+clampenergy: 48V n=0.01 0.0001               right  stop
+clampenergy: 48V n=0.0001 0.001              right  stop
+clampenergy: 48V n=0.0001 0.0001             right  stop
+clampenergy: 48V n=4e-05 0.001               right  stop
+clampenergy: 48V n=4e-05 0.0001              right  stop
+clampenergy: 400V n=1 0.001                  right  WRONG
+clampenergy: 400V n=1 0.0001                 right  WRONG
+clampenergy: 400V n=0.01 0.001               right  stop
+clampenergy: 400V n=0.01 0.0001              right  stop
+clampenergy: 400V n=0.0001 0.001             right  stop
+clampenergy: 400V n=0.0001 0.0001            right  stop
+clampenergy: 400V n=4e-05 0.001              right  stop
+clampenergy: 400V n=4e-05 0.0001             right  stop
+clampenergy: 10000V n=1 0.001                right  stop
+clampenergy: 10000V n=1 0.0001               right  stop
+clampenergy: 10000V n=0.01 0.001             right  stop
+clampenergy: 10000V n=0.01 0.0001            right  WRONG
+clampenergy: 10000V n=0.0001 0.001           right  stop
+clampenergy: 10000V n=0.0001 0.0001          right  stop
+clampenergy: 10000V n=4e-05 0.001            right  stop
+clampenergy: 10000V n=4e-05 0.0001           right  stop
+floor: at 1e-06s 0 instants 0.001            right  right
+floor: at 1e-06s 0 instants 0.0001           right  right
+floor: at 1e-06s 0.3 instants 0.001          right  right
+floor: at 1e-06s 0.3 instants 0.0001         right  right
+floor: at 1e-06s 0.9 instants 0.001          right  right
+floor: at 1e-06s 0.9 instants 0.0001         right  right
+floor: at 1e-06s 1.1 instants 0.001          right  right
+floor: at 1e-06s 1.1 instants 0.0001         right  right
+floor: at 1e-06s 3 instants 0.001            right  right
+floor: at 1e-06s 3 instants 0.0001           right  right
+floor: at 1e-06s 10 instants 0.001           right  right
+floor: at 1e-06s 10 instants 0.0001          right  right
+floor: at 1e-06s 1000 instants 0.001         right  WRONG
+floor: at 1e-06s 1000 instants 0.0001        right  WRONG
+floor: at 1e-06s 1e+06 instants 0.001        right  WRONG
+floor: at 1e-06s 1e+06 instants 0.0001       right  WRONG
+floor: at 1e-06s 1e+09 instants 0.001        right  WRONG
+floor: at 1e-06s 1e+09 instants 0.0001       right  WRONG
+floor: at 0.001s 0 instants 0.001            right  right
+floor: at 0.001s 0 instants 0.0001           right  right
+floor: at 0.001s 0.3 instants 0.001          right  right
+floor: at 0.001s 0.3 instants 0.0001         right  right
+floor: at 0.001s 0.9 instants 0.001          right  right
+floor: at 0.001s 0.9 instants 0.0001         right  right
+floor: at 0.001s 1.1 instants 0.001          WRONG  WRONG   the window between the two events comes out as 5.4 resolutions of the time instead of 1.1
+floor: at 0.001s 1.1 instants 0.0001         WRONG  WRONG   the window between the two events comes out as 5.4 resolutions of the time instead of 1.1
+floor: at 0.001s 3 instants 0.001            right  WRONG
+floor: at 0.001s 3 instants 0.0001           right  WRONG
+floor: at 0.001s 10 instants 0.001           right  WRONG
+floor: at 0.001s 10 instants 0.0001          right  WRONG
+floor: at 0.001s 1000 instants 0.001         right  WRONG
+floor: at 0.001s 1000 instants 0.0001        right  WRONG
+floor: at 0.001s 1e+06 instants 0.001        right  WRONG
+floor: at 0.001s 1e+06 instants 0.0001       right  WRONG
+floor: at 0.001s 1e+09 instants 0.001        right  WRONG
+floor: at 0.001s 1e+09 instants 0.0001       right  WRONG
+skylatch: d=0.1V no C 0.01                   right  right
+skylatch: d=0.1V no C 0.001                  right  right
+skylatch: d=0.1V no C 0.0001                 right  WRONG
+skylatch: d=0.1V 10fF 0.01                   right  right
+skylatch: d=0.1V 10fF 0.001                  right  right
+skylatch: d=0.1V 10fF 0.0001                 right  WRONG
+skylatch: d=0.001V no C 0.01                 right  right
+skylatch: d=0.001V no C 0.001                right  WRONG
+skylatch: d=0.001V no C 0.0001               right  WRONG
+skylatch: d=0.001V 10fF 0.01                 right  right
+skylatch: d=0.001V 10fF 0.001                right  right
+skylatch: d=0.001V 10fF 0.0001               right  WRONG
+skylatch: d=1e-05V no C 0.01                 right  right
+skylatch: d=1e-05V no C 0.001                right  WRONG
+skylatch: d=1e-05V no C 0.0001               right  WRONG
+skylatch: d=1e-05V 10fF 0.01                 right  right
+skylatch: d=1e-05V 10fF 0.001                right  right
+skylatch: d=1e-05V 10fF 0.0001               right  WRONG
+skylatch: d=1e-07V no C 0.01                 right  right
+skylatch: d=1e-07V no C 0.001                right  WRONG
+skylatch: d=1e-07V no C 0.0001               right  WRONG
+skylatch: d=1e-07V 10fF 0.01                 right  right
+skylatch: d=1e-07V 10fF 0.001                right  right
+skylatch: d=1e-07V 10fF 0.0001               right  WRONG
+tgate: w=1um to 0.9V 0.01                    right  right
+tgate: w=1um to 0.9V 0.001                   right  WRONG
+tgate: w=1um to 0.9V 0.0001                  right  WRONG
+tgate: w=1um to 1.8V 0.01                    right  right
+tgate: w=1um to 1.8V 0.001                   right  WRONG
+tgate: w=1um to 1.8V 0.0001                  right  WRONG
+tgate: w=1um together 0.01                   right  WRONG
+tgate: w=1um together 0.001                  right  WRONG
+tgate: w=1um together 0.0001                 right  WRONG
+tgate: w=10um to 0.9V 0.01                   right  right
+tgate: w=10um to 0.9V 0.001                  right  right
+tgate: w=10um to 0.9V 0.0001                 right  right
+tgate: w=10um to 1.8V 0.01                   right  right
+tgate: w=10um to 1.8V 0.001                  right  right
+tgate: w=10um to 1.8V 0.0001                 right  right
+tgate: w=10um together 0.01                  right  WRONG
+tgate: w=10um together 0.001                 right  WRONG
+tgate: w=10um together 0.0001                right  WRONG
+unseen: 1uV 1uF 2ps 0.01                     WRONG  right   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 2ps 0.001                    WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 2ps 0.0001                   WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 2ps 1e-05                    WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 20ps 0.01                    WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 20ps 0.001                   WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 20ps 0.0001                  WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 20ps 1e-05                   WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 200ps 0.01                   right  right
+unseen: 1uV 1uF 200ps 0.001                  WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 200ps 0.0001                 WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 1uV 1uF 200ps 1e-05                  WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 2ps 0.01                  WRONG  right   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 2ps 0.001                 WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 2ps 0.0001                WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 2ps 1e-05                 WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 20ps 0.01                 WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 20ps 0.001                WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 20ps 0.0001               WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 20ps 1e-05                WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 200ps 0.01                right  right
+unseen: 10uV 0.1uF 200ps 0.001               WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 200ps 0.0001              WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+unseen: 10uV 0.1uF 200ps 1e-05               WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected source current i(v1)
+wavestart: 1000MHz 10n direct 0.01           right  WRONG
+wavestart: 1000MHz 10n direct 0.001          right  WRONG
+wavestart: 1000MHz 10n direct 0.0001         right  WRONG
+wavestart: 1000MHz 10n tap 0.01              right  WRONG
+wavestart: 1000MHz 10n tap 0.001             right  WRONG
+wavestart: 1000MHz 10n tap 0.0001            right  WRONG
+wavestart: 1000MHz 20n direct 0.01           right  WRONG
+wavestart: 1000MHz 20n direct 0.001          right  WRONG
+wavestart: 1000MHz 20n direct 0.0001         right  WRONG
+wavestart: 1000MHz 20n tap 0.01              right  WRONG
+wavestart: 1000MHz 20n tap 0.001             right  WRONG
+wavestart: 1000MHz 20n tap 0.0001            right  WRONG
+wavestart: 1000MHz 100n direct 0.01          right  WRONG
+wavestart: 1000MHz 100n direct 0.001         right  WRONG
+wavestart: 1000MHz 100n direct 0.0001        right  WRONG
+wavestart: 1000MHz 100n tap 0.01             right  WRONG
+wavestart: 1000MHz 100n tap 0.001            right  WRONG
+wavestart: 1000MHz 100n tap 0.0001           right  WRONG
+wavestart: 1000MHz 1u direct 0.01            right  WRONG
+wavestart: 1000MHz 1u direct 0.001           right  WRONG
+wavestart: 1000MHz 1u direct 0.0001          right  WRONG
+wavestart: 1000MHz 1u tap 0.01               right  WRONG
+wavestart: 1000MHz 1u tap 0.001              right  WRONG
+wavestart: 1000MHz 1u tap 0.0001             right  WRONG
+wavestart: 100MHz 10n direct 0.01            right  WRONG
+wavestart: 100MHz 10n direct 0.001           right  WRONG
+wavestart: 100MHz 10n direct 0.0001          right  WRONG
+wavestart: 100MHz 10n tap 0.01               right  WRONG
+wavestart: 100MHz 10n tap 0.001              right  WRONG
+wavestart: 100MHz 10n tap 0.0001             right  WRONG
+wavestart: 100MHz 20n direct 0.01            right  WRONG
+wavestart: 100MHz 20n direct 0.001           right  WRONG
+wavestart: 100MHz 20n direct 0.0001          right  WRONG
+wavestart: 100MHz 20n tap 0.01               right  WRONG
+wavestart: 100MHz 20n tap 0.001              right  WRONG
+wavestart: 100MHz 20n tap 0.0001             right  WRONG
+wavestart: 100MHz 100n direct 0.01           right  WRONG
+wavestart: 100MHz 100n direct 0.001          right  WRONG
+wavestart: 100MHz 100n direct 0.0001         right  WRONG
+wavestart: 100MHz 100n tap 0.01              right  WRONG
+wavestart: 100MHz 100n tap 0.001             right  WRONG
+wavestart: 100MHz 100n tap 0.0001            right  WRONG
+wavestart: 100MHz 1u direct 0.01             right  WRONG
+wavestart: 100MHz 1u direct 0.001            right  WRONG
+wavestart: 100MHz 1u direct 0.0001           right  WRONG
+wavestart: 100MHz 1u tap 0.01                right  WRONG
+wavestart: 100MHz 1u tap 0.001               right  WRONG
+wavestart: 100MHz 1u tap 0.0001              right  WRONG
+observed: zener meter 1A 0.001               right  WRONG
+observed: zener meter 10A 0.01               right  WRONG
+observed: zener meter 10A 0.001              right  WRONG
+observed: zener meter 10A 0.0001             right  right
+observed: zener leak 1A 0.001                right  WRONG
+observed: zener leak 10A 0.01                right  WRONG
+observed: zener leak 10A 0.001               right  WRONG
+observed: zener leak 10A 0.0001              right  right
+observed: loaded rail 1A 0.001               right  WRONG
+observed: loaded rail 10A 0.01               right  WRONG
+observed: loaded rail 10A 0.001              right  WRONG
+observed: loaded rail 10A 0.0001             right  right
+observed: loaded rail meter 1A 0.001         right  WRONG
+observed: loaded rail meter 10A 0.01         right  WRONG
+observed: loaded rail meter 10A 0.001        right  WRONG
+observed: loaded rail meter 10A 0.0001       right  right
+observed: loaded rail leak 1A 0.001          right  WRONG
+observed: loaded rail leak 10A 0.01          right  WRONG
+observed: loaded rail leak 10A 0.001         right  WRONG
+observed: loaded rail leak 10A 0.0001        right  right
+offset: n=1 beside 1A 0.01                   right  right
+offset: n=1 beside 1A 0.001                  right  right
+offset: n=1 inside 0.1A 0.01                 right  WRONG
+offset: gear n=1 inside 0.1A 0.01            right  WRONG
+offset: trbdf2 n=1 inside 0.1A 0.01          right  WRONG
+offset: n=1 inside 0.1A 0.001                right  right
+offset: gear n=1 inside 0.1A 0.001           right  right
+offset: trbdf2 n=1 inside 0.1A 0.001         right  right
+offset: n=1 inside 1A 0.01                   right  WRONG
+offset: gear n=1 inside 1A 0.01              right  WRONG
+offset: trbdf2 n=1 inside 1A 0.01            right  WRONG
+offset: n=1 inside 1A 0.001                  right  WRONG
+offset: gear n=1 inside 1A 0.001             right  WRONG
+offset: trbdf2 n=1 inside 1A 0.001           right  WRONG
+offset: n=1 inside 10A 0.01                  right  WRONG
+offset: gear n=1 inside 10A 0.01             right  WRONG
+offset: trbdf2 n=1 inside 10A 0.01           right  WRONG
+offset: n=1 inside 10A 0.001                 right  WRONG
+offset: gear n=1 inside 10A 0.001            right  WRONG
+offset: trbdf2 n=1 inside 10A 0.001          right  WRONG
+offset: pulse n=1 10A 0.01                   right  WRONG
+offset: gear pulse n=1 10A 0.01              right  WRONG
+offset: trbdf2 pulse n=1 10A 0.01            right  WRONG
+offset: pulse n=1 10A 0.001                  right  WRONG
+offset: gear pulse n=1 10A 0.001             right  WRONG
+offset: trbdf2 pulse n=1 10A 0.001           right  WRONG
+offset: n=0.01 beside 1A 0.01                right  right
+offset: n=0.01 beside 1A 0.001               right  right
+offset: n=0.01 inside 0.1A 0.01              right  WRONG
+offset: gear n=0.01 inside 0.1A 0.01         right  WRONG
+offset: trbdf2 n=0.01 inside 0.1A 0.01       right  WRONG
+offset: n=0.01 inside 0.1A 0.001             right  WRONG
+offset: gear n=0.01 inside 0.1A 0.001        right  WRONG
+offset: trbdf2 n=0.01 inside 0.1A 0.001      right  WRONG
+offset: n=0.01 inside 1A 0.01                right  WRONG
+offset: gear n=0.01 inside 1A 0.01           right  WRONG
+offset: trbdf2 n=0.01 inside 1A 0.01         right  WRONG
+offset: n=0.01 inside 1A 0.001               right  WRONG
+offset: gear n=0.01 inside 1A 0.001          right  WRONG
+offset: trbdf2 n=0.01 inside 1A 0.001        right  WRONG
+offset: n=0.01 inside 10A 0.01               right  WRONG
+offset: gear n=0.01 inside 10A 0.01          right  WRONG
+offset: trbdf2 n=0.01 inside 10A 0.01        right  WRONG
+offset: n=0.01 inside 10A 0.001              right  WRONG
+offset: gear n=0.01 inside 10A 0.001         right  WRONG
+offset: trbdf2 n=0.01 inside 10A 0.001       right  WRONG
+offset: n=0.01 inside 1A beside an RC 0.001  WRONG  WRONG   one row, 5 ps after the clamp has let go, is 43.5 V off: drawn steps, which without the RC there are none of
+offset: pulse n=0.01 10A 0.01                right  WRONG
+offset: gear pulse n=0.01 10A 0.01           right  WRONG
+offset: trbdf2 pulse n=0.01 10A 0.01         right  WRONG
+offset: pulse n=0.01 10A 0.001               right  WRONG
+offset: gear pulse n=0.01 10A 0.001          right  WRONG
+offset: trbdf2 pulse n=0.01 10A 0.001        right  WRONG
+offset: n=0.01 let go to -390 V 0.01         right  WRONG
+offset: n=0.01 let go to -390 V 0.001        right  WRONG
+offset: 12 V let go to -2100 V 0.01          right  WRONG
+offset: 12 V let go to -2100 V 0.001         right  WRONG
+offset: 0.26 mV inside 0.1A, 1.02 pF 0.001   WRONG  right   the first drawn step after the corner leaves the node 38 V below the clamp at 400 V; right at 1e-4
+offset: pulse smooth 1A 0.01                 right  WRONG
+offset: gear pulse smooth 1A 0.01            right  WRONG
+offset: trbdf2 pulse smooth 1A 0.01          right  WRONG
+offset: pulse smooth 1A 0.001                right  right
+offset: gear pulse smooth 1A 0.001           right  right
+offset: trbdf2 pulse smooth 1A 0.001         right  right
+stale: 48V n=0.1 0.1A 0.001                  right  right
+stale: 48V n=0.1 0.1A 0.0001                 right  WRONG
+stale: 48V n=0.1 10A 0.001                   right  right
+stale: 48V n=0.1 10A 0.0001                  right  WRONG
+stale: 48V n=0.01 0.1A 0.001                 right  WRONG
+stale: 48V n=0.01 0.1A 0.0001                right  WRONG
+stale: 48V n=0.01 10A 0.001                  right  WRONG
+stale: 48V n=0.01 10A 0.0001                 right  WRONG
+stale: 400V n=0.1 0.1A 0.001                 right  WRONG
+stale: 400V n=0.1 0.1A 0.0001                right  WRONG
+stale: 400V n=0.1 10A 0.001                  right  WRONG
+stale: 400V n=0.1 10A 0.0001                 right  WRONG
+stale: 5V n=0.01 0.1A 0.001                  right  right
+stale: 5V n=0.01 0.1A 0.0001                 right  WRONG
+stale: 5V n=0.01 10A 0.001                   right  right
+stale: 5V n=0.01 10A 0.0001                  right  WRONG
+creep: step 89u 0.01                         right  WRONG
+creep: step 89u 0.001                        right  WRONG
+creep: step 30u 0.01                         right  right
+creep: step 30u 0.001                        right  right
+kinkstart: n=1 step 220u 0.01                WRONG  WRONG   the first step after the corner, 13.6 us long, passes over the kink of the diode
+kinkstart: n=1 step 220u 0.001               WRONG  WRONG   the first step after the corner, 10.6 us long, passes over the kink of the diode
+kinkstart: n=1 step 220u 0.0001              WRONG  WRONG   the first step after the corner, 4.9 us long, passes over the kink of the diode
+kinkstart: n=1 step 220u 1e-05               right  WRONG
+kinkstart: n=1 step 22u 0.01                 right  WRONG
+kinkstart: n=1 step 22u 0.001                right  WRONG
+kinkstart: n=0.01 step 220u 0.01             WRONG  WRONG   the first step after the corner, 13.6 us long, passes over the kink of the diode
+kinkstart: n=0.01 step 220u 0.001            WRONG  WRONG   the first step after the corner, 10.6 us long, passes over the kink of the diode
+kinkstart: n=0.01 step 220u 0.0001           WRONG  WRONG   the first step after the corner, 4.9 us long, passes over the kink of the diode
+kinkstart: n=0.01 step 220u 1e-05            right  WRONG
+kinkstart: n=0.01 step 22u 0.01              right  WRONG
+kinkstart: n=0.01 step 22u 0.001             right  WRONG
+tunnel: W=10mV 0.01                          WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=10mV 0.001                         WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=10mV 0.0001                        WRONG  WRONG   the peak lies between two points: 2 of 54 rows are in it
+tunnel: W=5mV 0.01                           WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
+tunnel: W=5mV 0.001                          WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
+tunnel: W=5mV 0.0001                         WRONG  WRONG   the peak lies between two points: 1 of 54 rows are in it
+contradiction: source alone +1us 0.001       stop   stop
+contradiction: source beside RC +0.1us 0.01  stop   stop
+contradiction: source beside RC +0.1us 0.001 stop   stop
+contradiction: source beside RC +1us 0.01    stop   stop
+contradiction: source beside RC +1us 0.001   stop   stop
+contradiction: source beside RC +10us 0.01   stop   stop
+contradiction: switch alone +1us 0.001       stop   stop
+contradiction: switch beside RC +0.1us 0.01  stop   stop
+contradiction: switch beside RC +0.1us 0.001 stop   stop
+contradiction: switch beside RC +1us 0.01    stop   stop
+contradiction: switch beside RC +1us 0.001   stop   stop
+contradiction: switch beside RC +10us 0.01   stop   stop
+edges: edge 1u step 10u 0.01                 right  right
+edges: edge 1u step 10u 0.001                right  right
+edges: edge 1u step 10u 0.0001               right  WRONG
+edges: edge 1u step 10u 1e-05                right  WRONG
+edges: edge 10n step 10u 0.01                right  right
+edges: edge 10n step 10u 0.001               right  WRONG
+edges: edge 10n step 10u 0.0001              right  WRONG
+edges: edge 10n step 10u 1e-05               right  WRONG
+edges: edge 1n step 10u 0.01                 right  right
+edges: edge 1n step 10u 0.001                right  WRONG
+edges: edge 1n step 10u 0.0001               right  WRONG
+edges: edge 1n step 10u 1e-05                right  WRONG
+edges: edge 1n step 1u 0.01                  right  right
+edges: edge 1n step 1u 0.001                 right  WRONG
+edges: edge 1n step 1u 0.0001                right  WRONG
+edges: edge 1n step 1u 1e-05                 right  WRONG
+edges: edge 1p step 10u 0.01                 right  right
+edges: edge 1p step 10u 0.001                right  WRONG
+edges: edge 1p step 10u 0.0001               right  WRONG
+edges: edge 1p step 10u 1e-05                right  WRONG
+pwlsine: 8 points 0.001                      right  right
+pwlsine: 8 points 0.0001                     right  right
+pwlsine: 8 points 1e-05                      right  right
+pwlsine: 128 points 0.001                    right  right
+pwlsine: 128 points 0.0001                   right  right
+pwlsine: 128 points 1e-05                    right  right
+methods: gear caploop 0.01                   right  right
+methods: gear caploop 0.001                  WRONG  right   gear writes no rows for the charge, which is 178 reltol off
+methods: gear caploop 0.0001                 WRONG  WRONG   gear writes no rows for the charge, which is 1.78e3 reltol off
+methods: gear caploop C0 meter 0.01          right  right
+methods: gear caploop C0 meter 0.001         WRONG  right   gear writes no rows for the charge, which is 178 reltol off
+methods: gear caploop C0 meter 0.0001        WRONG  WRONG   gear writes no rows for the charge, which is 1.78e3 reltol off
+methods: gear pump jump 0.01                 WRONG  WRONG   gear writes no rows for the charge, which is 26.6 reltol off
+methods: gear pump jump 0.001                WRONG  WRONG   gear writes no rows for the charge, which is 2.21e3 reltol off
+methods: gear pump jump 0.0001               WRONG  WRONG   gear writes no rows for the charge, which is 319 reltol off
+methods: gear pump edge 10ns 0.01            WRONG  WRONG   gear writes no rows for the charge, which is 38.8 reltol off
+methods: gear pump edge 10ns 0.001           WRONG  WRONG   gear writes no rows for the charge, which is 153 reltol off
+methods: gear pump edge 10ns 0.0001          WRONG  WRONG   gear writes no rows for the charge, which is 411 reltol off
+methods: gear edge 10n 0.01                  right  right
+methods: gear edge 10n 0.001                 right  WRONG
+methods: gear edge 10n 0.0001                WRONG  WRONG   gear writes no rows for the charge, which is 122 reltol off
+methods: trbdf2 caploop 0.01                 WRONG  right   trbdf2 writes no rows for the charge, which is 24.2 reltol off
+methods: trbdf2 caploop 0.001                WRONG  right   trbdf2 writes no rows for the charge, which is 242 reltol off
+methods: trbdf2 caploop 0.0001               WRONG  WRONG   trbdf2 writes no rows for the charge, which is 2.42e3 reltol off
+methods: trbdf2 caploop C0 meter 0.01        WRONG  right   trbdf2 writes no rows for the charge, which is 24.2 reltol off
+methods: trbdf2 caploop C0 meter 0.001       WRONG  right   trbdf2 writes no rows for the charge, which is 242 reltol off
+methods: trbdf2 caploop C0 meter 0.0001      WRONG  WRONG   trbdf2 writes no rows for the charge, which is 2.42e3 reltol off
+methods: trbdf2 pump jump 0.01               WRONG  WRONG   trbdf2 writes no rows for the charge, which is 25.3 reltol off
+methods: trbdf2 pump jump 0.001              WRONG  WRONG   trbdf2 writes no rows for the charge, which is 227 reltol off
+methods: trbdf2 pump jump 0.0001             WRONG  WRONG   trbdf2 writes no rows for the charge, which is 155 reltol off
+methods: trbdf2 pump edge 10ns 0.01          WRONG  WRONG   trbdf2 writes no rows for the charge, which is 109 reltol off
+methods: trbdf2 pump edge 10ns 0.001         WRONG  WRONG   trbdf2 writes no rows for the charge, which is 421 reltol off
+methods: trbdf2 pump edge 10ns 0.0001        WRONG  WRONG   trbdf2 writes no rows for the charge, which is 429 reltol off
+methods: trbdf2 edge 10n 0.01                right  right
+methods: trbdf2 edge 10n 0.001               right  WRONG
+methods: trbdf2 edge 10n 0.0001              WRONG  WRONG   trbdf2 writes no rows for the charge, which is 122 reltol off
+pump5: edge 1ns step 0.1u 0.0001             right  WRONG
+pump5: edge 1ns step 1u 0.001                right  WRONG
+pump5: edge 1ns step 1u 0.0001               right  WRONG
+pump5: edge 1ns step 1u 1e-05                right  WRONG
+pump5: edge 10ns step 0.1u 0.0001            right  WRONG
+pump5: edge 10ns step 1u 0.001               right  WRONG
+pump5: edge 10ns step 1u 0.0001              right  WRONG
+pump5: edge 10ns step 1u 1e-05               right  WRONG
+varactor: ramp m=0.5 0.01                    right  right
+varactor: ramp m=0.5 0.001                   right  right
+varactor: ramp m=0.5 0.0001                  right  WRONG
+varactor: ramp m=0.5 1e-05                   right  WRONG
+varactor: swing m=0.5 0.01                   right  right
+varactor: swing m=0.5 0.001                  WRONG  WRONG   undrawn step across nonlinear junction capacitance leaves i(v1) unprojected and without charge rows
+varactor: swing m=0.5 0.0001                 WRONG  WRONG   undrawn step across nonlinear junction capacitance leaves i(v1) unprojected and without charge rows
+varactor: swing m=0.5 1e-05                  WRONG  WRONG   undrawn step across nonlinear junction capacitance leaves i(v1) unprojected and without charge rows
+varactor: ramp m=0.33 0.001                  right  right
+varactor: swing m=0.33 0.001                 right  right
+capjump: ramp 0.01                           WRONG  right   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: ramp 0.001                          right  WRONG
+capjump: ramp 0.0001                         WRONG  WRONG   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: ramp 1e-05                          WRONG  WRONG   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: swing 0.01                          WRONG  WRONG   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: swing 0.001                         WRONG  WRONG   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: swing 0.0001                        WRONG  WRONG   undrawn step across capacitance jump leaves i(v1) unprojected and without charge rows
+capjump: behind 1k 0.001                     right  right
+capjump: behind 1k 0.0001                    right  right
+twosrc: loop same instant 0.01               right  right
+twosrc: loop same instant 0.001              right  right
+twosrc: loop same instant 0.0001             right  WRONG
+twosrc: series same instant 0.01             right  right
+twosrc: series same instant 0.001            right  right
+twosrc: series same instant 0.0001           right  WRONG
+twosrc: loop 1ns later 0.01                  right  right
+twosrc: loop 1ns later 0.001                 right  right
+twosrc: loop 1ns later 0.0001                right  WRONG
+twosrc: series 1ns later 0.01                right  right
+twosrc: series 1ns later 0.001               right  right
+twosrc: series 1ns later 0.0001              right  WRONG
+cancel: 300V clock 0.01                      right  right
+cancel: 300V clock 0.001                     right  right
+cancel: 300V clock 0.0001                    right  right
+cancel: 300V no clock 0.0001                 right  right
+cancel: 3V clock 0.001                       right  right
+cancel: 3V clock 0.0001                      right  right
+cancel: 3V no clock 0.0001                   right  right
+growth: d=0.001V rest 0.001                  right  right
+growth: d=0.001V rest 0.0001                 right  right
+growth: d=0.001V rising 0.001                right  right
+growth: d=0.001V rising 0.0001               right  right
+growth: d=1e-09V rest 0.001                  right  right
+growth: d=1e-09V rest 0.0001                 right  WRONG
+growth: d=1e-09V rising 0.001                right  right
+growth: d=1e-09V rising 0.0001               right  WRONG
+icstart: at 0 ic uic step 100u 0.001         right  right
+icstart: at 0 ic uic step 1u 0.001           right  right
+icstart: at 0 ic uic step 1u 0.0001          right  right
+icstart: at 0 ic step 100u 0.001             right  right
+icstart: at 0 ic step 1u 0.001               right  right
+icstart: at 0 ic= uic step 100u 0.001        right  right
+icstart: at 0 ic= uic step 1u 0.001          right  right
+icstart: later ic uic step 100u 0.001        right  right
+icstart: later ic step 100u 0.001            right  right
+icstart: later ic= uic step 100u 0.001       right  right
+coilstop: at -5.22mA 0.01                    right  WRONG
+coilstop: at -5.22mA 0.001                   right  WRONG
+coilstop: at -11.2mA 0.01                    right  WRONG
+coilstop: at -11.2mA 0.001                   right  WRONG
+coilstop: at -11.2mA 0.0001                  right  right
+coilstop: at -19.1mA 0.01                    right  WRONG
+coilstop: at -19.1mA 0.001                   right  WRONG
+coilstop: at -38.9mA 0.01                    right  WRONG
+coilstop: at -38.9mA 0.001                   right  WRONG
+coilstop: at -118mA 0.01                     right  WRONG
+coilstop: at -118mA 0.001                    right  WRONG
+ringphase: 2.25 periods 0.01                 right  right
+ringphase: 2.25 periods 0.001                right  WRONG
+ringphase: 2.25 periods 0.0001               right  WRONG
+ringphase: 10.25 periods 0.01                right  WRONG
+ringphase: 10.25 periods 0.001               right  WRONG
+ringphase: 10.25 periods 0.0001              right  WRONG
+ringphase: 10.5 periods 0.01                 right  WRONG
+ringphase: 10.5 periods 0.001                right  WRONG
+ringphase: 10.5 periods 0.0001               right  WRONG
+ringphase: 30.25 periods 0.01                right  right
+ringphase: 30.25 periods 0.001               right  WRONG
+ringphase: 30.25 periods 0.0001              right  WRONG
+bridgeonset: 2.2nF 0.01                      WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+bridgeonset: 2.2nF 0.001                     WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+bridgeonset: 2.2nF ammeters 0.01             WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+bridgeonset: 2.2nF ammeters 0.001            WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+bridgeonset: 2.2nF ammeters 0.0001           right  WRONG
+bridgeonset: 22nF 0.01                       right  WRONG
+bridgeonset: 22nF 0.001                      WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+bridgeonset: 22nF 0.0001                     WRONG  WRONG   ringing on undrawn steps: i(v1) off by 0.43 % of its crest (limit 0.3 %)
+bridgeonset: 22nF ammeters 0.01              right  WRONG
+bridgeonset: 22nF ammeters 0.001             WRONG  WRONG   undrawn step omits intermediate charge-accounting rows and unprojected bridge input current i(v1)
+fluxwindow: at 0.001s 10 instants 0.001      right  WRONG
+fluxwindow: at 0.001s 1000 instants 0.001    right  WRONG
+fluxwindow: at 0.001s 10000 instants 0.001   right  WRONG
+fluxwindow: at 0.001s 100000 instants 0.001  right  WRONG
+fluxwindow: at 0.001s 100000 instants 0.0001 right  WRONG
+fluxwindow: at 0.001s 1e+06 instants 0.001   right  WRONG
+fluxwindow: at 1e-06s 10 instants 0.001      right  WRONG
+fluxwindow: at 1e-06s 10000 instants 0.001   right  WRONG
+fluxwindow: at 1e-06s 100000 instants 0.001  right  WRONG
+graze: level 0.9 0.01                        right  WRONG
+graze: level 0.9 0.001                       right  WRONG
+graze: level 0.98 0.01                       right  WRONG
+graze: level 0.98 0.0001                     right  WRONG
+graze: level 0.99 0.001                      right  WRONG
+graze: level 0.99 0.0001                     right  WRONG
+graze: level 0.995 0.001                     right  WRONG
+graze: level 0.995 0.0001                    right  WRONG
+struck: 1000ps Q=5 step 1u 0.001             right  WRONG
+struck: 1000ps Q=50 step 1u 0.001            right  WRONG
+struck: 1000ps Q=50 step 1u 0.0001           right  WRONG
+struck: 100ps Q=5 step 100u 0.001            right  WRONG
+struck: 100ps Q=5 step 100u 0.0001           right  right
+struck: 100ps Q=50 step 1u 0.001             right  WRONG
+late: return k=10 0.001                      right  right
+late: first k=10 0.001                       right  right
+late: return k=100 0.01                      right  right
+late: return k=100 0.001                     right  right
+late: return k=100 0.0001                    right  WRONG
+late: first k=100 0.01                       right  right
+late: first k=100 0.001                      right  right
+late: first k=100 0.0001                     right  WRONG
+late: return k=1000 0.01                     right  right
+late: return k=1000 0.001                    right  WRONG
+late: return k=1000 0.0001                   right  WRONG
+late: first k=1000 0.01                      right  right
+late: first k=1000 0.001                     right  WRONG
+late: first k=1000 0.0001                    right  WRONG
+tinywave: sin 0V 0.001                       right  right
+tinywave: sin 1nV 0.001                      right  right
+tinywave: sin 1nV 0.0001                     right  right
+tinywave: sin that dies 0.001                right  right
+tinywave: sin that dies 0.0001               right  right
+tinywave: exp that is over 0.001             right  right
+tinywave: sffm 0V 0.001                      right  right
+tinywave: am 0V 0.001                        right  right
+printstep: comparison step 0.25n 0.0001      right  WRONG
+printstep: comparison step 2n 0.0001         right  WRONG
+printstep: comparison step 8n 0.0001         right  WRONG
+printstep: tanh step 8n 0.0001               right  WRONG
+buckstep: 0.1V n=1 T/3 13T 0.01              right  right
+buckstep: 0.1V n=1 T/4 50.3T 0.01            right  right
+buckstep: 0.1V n=1 T/4 50.3T 0.001           right  WRONG
+buckstep: 0.1V n=1 T/6 12.5T 0.01            right  right
+buckstep: 0.1V n=1 T/6 12.5T 0.001           right  right
+buckstep: 0.1V n=1 T/7 13.2T 0.01            right  right
+buckstep: 0.1V n=1 T/7 13.2T 0.001           right  right
+buckstep: 0.1V n=1 T/10 12.7T 0.01           right  right
+buckstep: 0.1V n=1 T/20 13T 0.01             right  right
+buckstep: 0.1V n=1 T/20 50.3T 0.01           right  right
+buckstep: 0.1V n=0.01 T/3 13T 0.01           right  right
+buckstep: 0.1V n=0.01 T/4 50.3T 0.001        right  WRONG
+buckstep: 0.1V n=0.01 T/6 12.7T 0.001        right  right
+buckstep: 0.1V n=0.01 T/7 12.5T 0.01         right  right
+buckstep: 0.1V n=0.01 T/20 50.3T 0.01        right  right
+buckstep: 0.5V n=1 T/20 12.5T 0.01           right  right
+buckstep: 0.5V n=1 T/20 12.5T 0.001          right  WRONG
+buckstep: 0.5V n=1 T/20 13T 0.01             right  right
+buckstep: 0.5V n=1 T/20 50.3T 0.01           right  right
+rc_switch: 100pF 10ns 0.01                   right  right
+rc_switch: 100pF 10ns 0.001                  right  right
+rc_switch: 100pF 10ns 0.0001                 right  right
+rc_switch: 100pF 1ns 0.01                    right  right
+rc_switch: 100pF 1ns 0.001                   right  right
+rc_switch: 100pF 1ns 0.0001                  right  WRONG
+rc_switch: 1nF shifted 0.01                  right  WRONG
+rc_switch: 1nF shifted 0.001                 right  WRONG
+rc_switch: 1nF shifted 0.0001                right  WRONG
+buck: R=8ohm d=0.5u 0.001                    right  right
+buck: R=8ohm d=0.5u 0.0001                   right  right
+buck: R=8.39ohm d=0.551u 0.001               right  right
+buck: R=8.39ohm d=0.551u 0.0001              WRONG  WRONG   charge of i(v1) off by 0.59 % (limit 0.5 %) on undrawn steps
+buck: R=10.21ohm d=0.789u 0.001              right  right
+buck: R=10.21ohm d=0.789u 0.0001             right  WRONG
+buck: R=12.03ohm d=1.027u 0.001              right  right
+buck: R=12.03ohm d=1.027u 0.0001             right  right
+dickson_tank: 73.2uH 0.001                   right  right
+dickson_tank: 73.2uH 0.0001                  right  right
+dickson_tank: 20uH 0.001                     right  right
+dickson_tank: 20uH 0.0001                    right  right
+dickson_tank: 200uH 0.001                    right  right
+dickson_tank: 200uH 0.0001                   right  right
+dcm_buck: 12V roff=41.9k 0.01                right  right
+dcm_buck: 12V roff=41.9k 0.001               right  right
+dcm_buck: 12V roff=41.9k 0.0001              right  WRONG
+dcm_buck: 12V roff=10meg 0.001               right  right
+dcm_buck: 12V roff=10meg 0.0001              right  right
+dcm_buck: 24V pmos 0.001                     right  right
+dcm_buck: 24V pmos 0.0001                    right  right
+dcm_buck: 12V bleed 0.001                    right  right
+dcm_buck: 12V bleed 0.0001                   right  right
+pulsed_tank: Q=50 0.01                       right  WRONG
+pulsed_tank: Q=50 0.001                      right  WRONG
+pulsed_tank: Q=50 0.0001                     right  WRONG
+pulsed_tank: Q=1000 0.01                     right  WRONG
+pulsed_tank: Q=1000 0.001                    right  WRONG
+pulsed_tank: Q=1000 0.0001                   right  WRONG
+mains_bridge: 325V 0.01                      right  stop
+mains_bridge: 325V 0.001                     right  right
+mains_bridge: 325V 0.0001                    right  right
+mains_bridge: 17V 0.01                       right  right
+mains_bridge: 17V 0.001                      right  right
+mains_bridge: 17V 0.0001                     right  right

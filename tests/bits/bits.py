@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """One line of text for all that Sumac computes on this machine.
 
-    bits.py [--kit sky130.lib.spice] [--against LOG] PROGRAM LIBRARY
+    bits.py [--kit sky130.lib.spice] [--expected FILE] [--against LOG] PROGRAM LIBRARY
     bits.py --compare LOG LOG
 
 The same commit, netlist and options give the same results, bit for bit, on every
@@ -27,8 +27,9 @@ through the library and the Python package.  At last this program looks at which
 functions of the system the command and the library import: none that computes a number
 may be among them, unless there is only one right result.
 
-Exit status: 0 if all decks ran, both ways gave the same, no such function is imported
-and nothing differs from the other log; 1 if not; 2 for a wrong call.
+Exit status: 0 if all decks ran, both ways gave the same, no such function is imported,
+any --expected digests match and nothing differs from the other log; 1 if not; 2 for a
+wrong call.
 """
 import argparse
 import hashlib
@@ -429,6 +430,45 @@ def compare(mine, other):
     return not differ and not alone, said
 
 
+EXPECTED_LINE = re.compile(rf"(digest|kit digest)\s+([0-9a-f]{{{DIGITS}}})(?:\s+of\s+(\d+)\s+decks)?")
+
+
+def parse_expected(text):
+    """The expected digests from expected.txt: {'digest': (hex, count_or_None), ...}."""
+    found = {}
+    for raw_line in text.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        match = EXPECTED_LINE.fullmatch(line)
+        if not match or match.group(1) in found:
+            raise ValueError(f"cannot understand line {raw_line.strip()!r}")
+        found[match.group(1)] = (match.group(2), int(match.group(3)) if match.group(3) else None)
+    if "digest" not in found:
+        raise ValueError("there is no 'digest' line")
+    return found
+
+
+def check_expected(actual, expected, where):
+    """Compare {what: (digest, count)} against parse_expected().  Returns (ok, FAIL lines, summary note or None)."""
+    lines = []
+    for what, (got, count) in actual.items():
+        got_text = f"{got} of {count} decks"
+        if what not in expected:
+            lines.append(f"FAIL no expected {what} in {where}")
+            lines.append(f"FAIL if this is meant, put '{what} {got_text}' in {where}")
+            continue
+        want, want_count = expected[what]
+        same_count = want_count is None or want_count == count
+        if got != want or not same_count:
+            want_text = f"{want} of {want_count} decks" if want_count is not None else want
+            lines.append(f"FAIL {what} is {got_text}, expected {want_text} ({where})")
+            lines.append(f"FAIL if this change is meant to alter the bits, put '{what} {got_text}' in {where}")
+    if not lines:
+        return True, [], None
+    return False, lines, f"OTHER BITS than in {where} (update {where} if meant)"
+
+
 # ----------------------------------------------------------------------------
 
 def main():
@@ -437,6 +477,7 @@ def main():
     parser.add_argument("program", type=Path, help="the command 'sumac'")
     parser.add_argument("library", type=Path, help="the shared library sumac_capi")
     parser.add_argument("--kit", type=Path, metavar="FILE", help="sky130.lib.spice of the SkyWater 130 kit")
+    parser.add_argument("--expected", type=Path, metavar="FILE", help="expected digests (such as tests/bits/expected.txt)")
     parser.add_argument("--against", type=Path, metavar="LOG", help="what this program printed on another machine")
     parser.add_argument("--compare", action="store_true", help="run nothing, compare two logs")
     parser.add_argument("--work", type=Path, metavar="DIR", help="where to keep the results (default: nowhere)")
@@ -462,6 +503,12 @@ def main():
         print(said)
         return 0 if same else 1
     other = log_of(args.against) if args.against else None
+    expected = None
+    if args.expected:
+        try:
+            expected = parse_expected(log_of(args.expected))
+        except ValueError as error:
+            parser.error(f"{args.expected}: {error}")
     for path in (args.program, args.library, args.kit):
         if path and not path.is_file():
             parser.error(f"there is no file {path}")
@@ -475,7 +522,7 @@ def main():
     say(f"commit {commit()}")
     say(f"machine {machine()}")
     env = {name: value for name, value in os.environ.items() if name != "SUMAC_SKY130"}
-    good, summary = True, []
+    good, summary, actual = True, [], {}
     with tempfile.TemporaryDirectory() as nowhere:
         work = (args.work or Path(nowhere)).resolve()
         for folder, what, prefix in (("decks", "digest", ""), ("kit", "kit digest", "kit/")):
@@ -492,8 +539,10 @@ def main():
                 say(f"FAIL {prefix}{name}: {what_failed}")
             good = good and not wrong and len(digests) == len(decks)
             if len(digests) == len(decks):
-                say(f"{what} {total(digests)}")
-                summary.append(f"{what} {total(digests)} of {len(decks)} decks")
+                kind_total = total(digests)
+                actual[what] = (kind_total, len(decks))
+                say(f"{what} {kind_total}")
+                summary.append(f"{what} {kind_total} of {len(decks)} decks")
             else:
                 summary.append(f"no {what}, {len(decks) - len(digests)} of {len(decks)} decks gave no result")
             if wrong:
@@ -505,6 +554,13 @@ def main():
         if wrong:
             good = False
             summary.append(f"{path.name} {wrong}")
+    if expected is not None and actual:
+        same, said_lines, note = check_expected(actual, expected, args.expected)
+        for line in said_lines:
+            say(line)
+        if not same:
+            good = False
+            summary.append(note)
     if other is not None:
         same, said = compare("\n".join(lines), other)
         good = good and same

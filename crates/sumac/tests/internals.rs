@@ -69,6 +69,39 @@ fn transistor_values_agree_with_what_flows_outside() {
     assert!(of(tran, "@m.x1.mn[id]").iter().all(|&i| (i / id - 1.0).abs() < 1e-9));
 }
 
+/// The values of a device are worked out together wherever they stand in the list. Each
+/// must still come out under its own name.
+#[test]
+fn the_order_of_the_names_does_not_matter() {
+    let deck = |save: &str| {
+        format!(
+            "order
+.model n nmos level=54 version=4.5
+.model p nmos level=1 vto=0.5
+.model d d(is=1e-14)
+vg g 0 1.0
+vd d 0 1.2
+m1 d g 0 0 n w=2u l=0.5u
+m2 d g 0 0 n w=3u l=0.5u
+m3 d g 0 0 p w=3u l=0.5u
+i1 0 a 1m
+d1 a 0 d
+.save {save}
+.tran 1n 5n
+.end
+"
+        )
+    };
+    let names = ["@m1[gm]", "@m2[gm]", "@m3[gm]", "@d1[gd]", "@m1[vth]", "@m2[id]", "@m3[id]", "@m1[id]", "@m2[vth]"];
+    let mixed = run(&deck(&names.join(" ")));
+    for name in names {
+        let alone = run(&deck(name));
+        let values = alone[0].signal(name).unwrap();
+        assert!(values[0] != 0.0);
+        assert_eq!(mixed[0].signal(name).unwrap(), values, "{name}");
+    }
+}
+
 #[test]
 fn a_diode_in_a_temperature_sweep() {
     let deck = "diode\n.option reltol=1e-9\n.model d d(is=1e-14)\ni1 0 a 1m\nd1 a 0 d\n.save v(a) @d1[id]\n.dc temp 0 100 50\n.end\n";
@@ -87,6 +120,31 @@ fn a_value_the_device_does_not_have_is_refused() {
     let e = design(deck).run().unwrap_err();
     assert_eq!(e.kind, ErrorKind::Unsupported);
     assert!(e.to_string().contains("d1") && e.to_string().contains("gm"), "{e}");
+}
+
+/// Elements whose current can be saved do not claim to have nothing.
+#[test]
+fn the_refusal_names_the_current_of_an_element_that_has_one() {
+    let deck = "t
+v1 a 0 1
+r1 a b 1k
+c1 b 0 1p
+l1 b 0 1n
+i1 0 b 1m
+e1 e 0 a 0 2
+b1 k 0 v=v(a)*2
+b2 0 b i=v(a)*1u
+s1 b 0 a 0 sw
+.model sw sw(vt=2)
+";
+    let run = |save: &str| design(&format!("{deck}.save {save}\n.op\n.end\n")).run();
+    for device in ["v1", "r1", "c1", "l1", "i1", "e1", "b1", "b2"] {
+        assert!(run(&format!("@{device}[i]")).is_ok(), "{device}");
+        let known = if device == "b1" { "v, i" } else { "i" };
+        let expected = format!("cannot save 'p' of '{device}': it has no value of that name, but {known}");
+        assert!(run(&format!("@{device}[p]")).unwrap_err().to_string().ends_with(&expected), "{device}");
+    }
+    assert!(run("@s1[i]").unwrap_err().to_string().ends_with("it has no internal values"));
 }
 
 /// A diode that stores charge, behind a resistor. The 0 V source measures what

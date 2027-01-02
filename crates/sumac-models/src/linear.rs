@@ -303,7 +303,7 @@ fn resistor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> R
 
 fn capacitor(c: &Circuit, id: DeviceId, card: Option<&Card>, s: &mut System) -> Result<(), BuildError> {
     let d = &c.devices[id as usize];
-    only(d, &["c", "tc1", "tc2", "l", "w", "m", "ic", "temp", "dtemp"])?;
+    only(d, &["c", "tc1", "tc2", "l", "w", "m", "ic", "temp", "dtemp", "scale"])?;
     let [p, n] = nodes(d)?;
     let value = capacitance(c, d, card)?.actual();
     if !value.is_finite() {
@@ -325,7 +325,13 @@ fn capacitance(c: &Circuit, d: &Device, card: Option<&Card>) -> Result<Adjustabl
             None => from_geometry(d, k)?,
         },
     };
-    let factor = temperature_factor(c, d, card, temperature(c, d)?);
+    let mut factor = temperature_factor(c, d, card, temperature(c, d)?);
+    if let Some(scale) = d.params.get("scale") {
+        if !scale.is_finite() {
+            return Err(error(d, format!("the scale factor is {scale}")));
+        }
+        factor *= scale;
+    }
     Ok(Adjustable { what: Quantity::Capacitance, value, factor, copies: multiplier(d)?, ac: None })
 }
 

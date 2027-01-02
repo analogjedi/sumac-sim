@@ -35,7 +35,16 @@ in ``result``, or in ``outcome`` if it was ``simulate``. See ``Circuit.run`` for
 progress reports and cancelling.
 """
 
-from ._circuit import Circuit, load, loads
+from ._circuit import (
+    NUMERIC_CERTIFIED,
+    NUMERIC_STRICT,
+    PRESET_ACCURATE,
+    PRESET_FAST,
+    PRESET_GOLDEN,
+    Circuit,
+    load,
+    loads,
+)
 from ._control import Cancel, Progress
 from ._cycle import EDGE_CROSS, EDGE_FALL, EDGE_RISE, Cycle, CycleSignal
 from ._errors import (
@@ -74,6 +83,11 @@ __all__ = [
     "EDGE_CROSS",
     "EDGE_RISE",
     "EDGE_FALL",
+    "NUMERIC_STRICT",
+    "NUMERIC_CERTIFIED",
+    "PRESET_GOLDEN",
+    "PRESET_ACCURATE",
+    "PRESET_FAST",
     "Simulation",
     "Growing",
     "Cancel",

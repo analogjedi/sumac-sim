@@ -115,6 +115,57 @@ class Compare(unittest.TestCase):
         self.assertEqual(bits.compare(log({"one": "a"}), "pass a\npass b\n"), (False, "there is no digest of a deck in the other log"))
 
 
+class Expected(unittest.TestCase):
+    def test_expected_file_in_tree_is_well_formed(self):
+        expected = bits.parse_expected((HERE / "expected.txt").read_text())
+        self.assertIn("digest", expected)
+        self.assertIn("kit digest", expected)
+        self.assertEqual(expected["digest"][1], len(list((HERE / "decks").glob("*.cir"))))
+        self.assertEqual(expected["kit digest"][1], len(list((HERE / "kit").glob("*.cir"))))
+
+    def test_matching_with_and_without_kit(self):
+        expected = bits.parse_expected("# comment\ndigest 5179e9c462905ecf of 48 decks\nkit digest 9cada73f240396ce of 4 decks\n")
+        self.assertEqual(bits.check_expected({"digest": ("5179e9c462905ecf", 48), "kit digest": ("9cada73f240396ce", 4)},
+                                             expected, Path("tests/bits/expected.txt")),
+                         (True, [], None))
+        self.assertEqual(bits.check_expected({"digest": ("5179e9c462905ecf", 48)},
+                                             expected, Path("tests/bits/expected.txt")),
+                         (True, [], None))
+
+    def test_differing_digest_names_both_and_says_how_to_update(self):
+        expected = bits.parse_expected("digest 5179e9c462905ecf of 48 decks\nkit digest 9cada73f240396ce of 4 decks\n")
+        same, lines, note = bits.check_expected({"digest": ("12ce562a3d0c3b03", 48), "kit digest": ("9cada73f240396ce", 4)},
+                                                expected, Path("tests/bits/expected.txt"))
+        self.assertFalse(same)
+        self.assertEqual(lines, [
+            "FAIL digest is 12ce562a3d0c3b03 of 48 decks, expected 5179e9c462905ecf of 48 decks (tests/bits/expected.txt)",
+            "FAIL if this change is meant to alter the bits, put 'digest 12ce562a3d0c3b03 of 48 decks' in tests/bits/expected.txt",
+        ])
+        self.assertEqual(note, "OTHER BITS than in tests/bits/expected.txt (update tests/bits/expected.txt if meant)")
+
+    def test_differing_kit_digest_or_deck_count_fails(self):
+        expected = bits.parse_expected("digest 5179e9c462905ecf of 48 decks\nkit digest 9cada73f240396ce of 4 decks\n")
+        same, lines, _ = bits.check_expected({"digest": ("5179e9c462905ecf", 48), "kit digest": ("0000000000000000", 4)},
+                                             expected, Path("tests/bits/expected.txt"))
+        self.assertFalse(same)
+        self.assertIn("put 'kit digest 0000000000000000 of 4 decks' in tests/bits/expected.txt", lines[1])
+        same_count, lines_count, _ = bits.check_expected({"digest": ("5179e9c462905ecf", 49)},
+                                                         expected, Path("tests/bits/expected.txt"))
+        self.assertFalse(same_count)
+        self.assertIn("49 decks, expected 5179e9c462905ecf of 48 decks", lines_count[0])
+
+    def test_missing_kit_line_or_bad_expected_file(self):
+        expected = bits.parse_expected("digest 5179e9c462905ecf\n")
+        same, lines, _ = bits.check_expected({"digest": ("5179e9c462905ecf", 48), "kit digest": ("9cada73f240396ce", 4)},
+                                             expected, Path("expected.txt"))
+        self.assertFalse(same)
+        self.assertIn("FAIL no expected kit digest in expected.txt", lines[0])
+        for bad in ("", "# only comment\n", "kit digest 9cada73f240396ce\n", "digest nothex\n",
+                    "digest 5179e9c462905ecf\ndigest 5179e9c462905ecf\n"):
+            with self.assertRaises(ValueError):
+                bits.parse_expected(bad)
+
+
 class Kit(unittest.TestCase):
     def test_every_file_that_the_library_reads_counts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -143,6 +194,19 @@ class Call(unittest.TestCase):
         done = subprocess.run([sys.executable, "-B", str(HERE / "bits.py"), "no/sumac", "no/library"], capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertIn("there is no file no/sumac", done.stderr)
+
+    def test_bad_expected_file_is_refused(self):
+        done = subprocess.run([sys.executable, "-B", str(HERE / "bits.py"), "--expected", "no/expected.txt", "no/sumac", "no/library"],
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("cannot read no/expected.txt", done.stderr)
+        with tempfile.TemporaryDirectory() as folder:
+            bad = Path(folder, "expected.txt")
+            bad.write_text("not a digest\n")
+            done = subprocess.run([sys.executable, "-B", str(HERE / "bits.py"), "--expected", str(bad), "no/sumac", "no/library"],
+                                  capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("cannot understand line", done.stderr)
 
 
 class Symbols(unittest.TestCase):
@@ -211,7 +275,7 @@ class Coverage(unittest.TestCase):
 
     def cards(self, kinds, level=None):
         """The model cards of some kinds, one in each line, for transistors those that name this level."""
-        found = re.findall(rf"^\.model \w+ (?:{kinds})\b(.*)", self.decks.replace("\n+", " "), re.M)
+        found = re.findall(rf"^\.model [\w.]+ (?:{kinds})\b(.*)", self.decks.replace("\n+", " "), re.M)
         return "\n".join(card for card in found if not level or re.search(rf"\blevel={level}\b", card))
 
     def test_functions(self):
@@ -287,6 +351,10 @@ class Coverage(unittest.TestCase):
         table = self.source("crates/sumac-netlist/src/elements.rs", '("min", "min", AsIs)', "\n    ]")
         lines = "\n".join(re.findall(r"^m\w* .*", self.decks, re.M))
         self.missing("parameters of a transistor", re.findall(r'\("(\w+)", "\w+", AsIs\)', table), r"\b{}=", lines)
+        psp = self.source("crates/sumac-netlist/src/elements.rs", "const PSP103: Table", "\n    ]\n};")
+        n_lines = "\n".join(re.findall(r"^n\w* .*", self.decks, re.M))
+        inst = [n for n in re.findall(r'\("(\w+)", "\w+", AsIs\)', psp) if n not in ("off", "icvds", "icvgs", "icvbs")]
+        self.missing("parameters on an N line", inst, r"\b{}=", n_lines)
 
     def test_parameters_of_models(self):
         # A card of another model does not help: many names are common to several.
@@ -314,6 +382,11 @@ class Coverage(unittest.TestCase):
             start = card.index(table + " {")
             text = re.sub(r"//.*", "", card[start:card.index("\n    }\n", start)])
             self.missing("parameters of BSIM4", re.findall(r"(\w+) = ", text), r"\b{}=", self.cards("nmos|pmos", "54"))
+        psp = self.source("crates/sumac-psp103/src/card.rs", "match name {\n                \"level\"", "other => {")
+        psp = re.sub(r'"swnqs"\s*=>.*?,', "", psp)
+        psp = re.sub(r'"rth"[\s\S]*?return Err[\s\S]*?\}', "", psp)
+        psp_names = [n for n in dict.fromkeys(re.findall(r'"([a-z0-9_]+)"', psp)) if n != "level" and not re.fullmatch(limits, n)]
+        self.missing("parameters of PSP 103", psp_names, r"\b{}=", self.cards("psp103va"))
 
 
 class Constants(unittest.TestCase):

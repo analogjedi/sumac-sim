@@ -18,7 +18,7 @@ pub mod constants;
 mod names;
 mod source;
 
-pub use analysis::{longest_step, Analysis, Integration, Options, Output, Sweep, SweepList, SweepScale, SweepTarget};
+pub use analysis::{longest_step, Analysis, Integration, Numeric, Options, Output, Preset, Sweep, SweepList, SweepScale, SweepTarget};
 pub use chance::{Distribution, Noise, Random, JUMP, MOST_VALUES};
 pub use names::{Name, Params};
 pub use source::{Source, Wave};
@@ -181,6 +181,8 @@ pub enum ModelKind {
     /// ngspice's power MOSFET.
     VdmosN,
     VdmosP,
+    /// Quasi-static PSP 103 MOSFET (`psp103va`).
+    Psp103va,
 }
 
 /// A model card with its parameters evaluated. Devices whose evaluated cards

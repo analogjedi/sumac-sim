@@ -41,7 +41,7 @@ def setup(terminals):
 class Description(Kit):
     title = "IHP's file cornerHBT.lib"
     variable = "SUMAC_IHP_HBT"
-    standard = ("deps/ihp-sg13g2-models",)
+    standard = ("deps/ihp-sg13g2-models", "deps/ihp-sg13g2")  # The second is where tools/first-run --kit ihp puts it.
     table = "ihp_hbt.md"
     main_corner = "hbt_typ"
     corners, temps = ("hbt_typ",), (-40.0, 27.0, 125.0)

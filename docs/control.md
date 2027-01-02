@@ -212,7 +212,8 @@ with the next one, as in ngspice. The exit code is then 1, so a script that call
 not tell it. A circuit that cannot be simulated at all ends the block at the first analysis.
 
 What a block asks for and this program does not do is told once. `plot`, `gnuplot` and `hardcopy` draw nothing; the
-warning names the `write` line that puts the same vectors into a file.
+warning names the `write` line that puts the same vectors into a file. `osdi` and `pre_osdi` load no compiled models;
+the warning leaves circuits of built-in models to run.
 
 ## From Python, C and Rust
 

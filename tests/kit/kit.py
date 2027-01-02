@@ -5,16 +5,17 @@
 """Runs every device of a foundry's kit in ngspice and in Sumac and compares
 the current of every terminal.
 
-    python3 kit.py [--kit sky130|gf180|classic|vbic|ihp_hbt] [--library PATH] --ngspice ngspice --sumac sumac
+    python3 kit.py [--kit sky130|gf180|classic|vbic|ihp_hbt|ihp] [--library PATH] --ngspice ngspice --sumac sumac
                    [--work DIR] [--table FILE] [--only TEXT] [--jobs N]
                    [--corners tt,ss,...] [--temps=-40,27,125] [--parts currents,slopes,noise,thermal,charge,heat]
                    [--model-check] [--points FILE]
 
 What is particular to a kit stands in a file with its name: sky130.py for the
-SkyWater 130 kit, gf180.py for GF180MCU.  A further kit needs one more such file
-(describe.py has what they are made of) and nothing else.  Three are not kits:
-classic.py has the MOSFET levels of SPICE and the VDMOS with cards of our own, vbic.py
-bipolar transistors of our own, ihp_hbt.py those of IHP's kit SG13G2.  The files of the kit
+SkyWater 130 kit, gf180.py for GF180MCU, ihp.py for the working devices of IHP's
+SG13G2.  A further kit needs one more such file (describe.py has what they are made
+of) and nothing else.  Three are smaller sets: classic.py has the MOSFET levels of
+SPICE and the VDMOS with cards of our own, vbic.py bipolar transistors of our own,
+ihp_hbt.py the three VBIC bipolars of SG13G2.  The files of the kit
 are where --library or the kit's own variable says (SUMAC_SKY130 names the file
 sky130.lib.spice, SUMAC_GF180 the folder with the model files), or below
 SUMAC_REFEREE_ROOT.
@@ -40,8 +41,12 @@ that the description names, for a test that has no ngspice.
 With --table the program writes the table of the kit, kit.md for SkyWater and
 gf180.md for GF180MCU; the text above it comes from the file of that name with
 the ending .head.md.  Exit status: 0 if Sumac accepts and matches every device,
-and if ngspice accepts all but those that the description names, and 77 if the
-kit is not there and nobody has said where it is.
+and if ngspice accepts all but those that the description names, and 77 if
+nothing was compared: if the kit is not there and nobody has said where it is, or
+if ngspice had a result for none of the devices.  One that Sumac refuses is bad
+also where ngspice has no result.  Where ngspice lacks a file, such as the
+compiled psp103.osdi for the MOSFETs of SG13G2, the last line counts apart what
+was not compared for that reason.
 """
 import argparse
 import bisect
@@ -125,9 +130,9 @@ def meter(device, copy, terminal, bias=None):
     return f"v{device}_{copy}{at}_{terminal}"
 
 
-def options_of(kit, part):
-    """The options of both programs in this part."""
-    return kit.options.get(part) or f"{CHARGE_OPTIONS if part == 'charge' else OPTIONS} gmin={kit.gmin}"
+def options_of(kit, device, part):
+    """The options of both programs in this part, for a device and all others of its setup."""
+    return kit.options_of(device, part) or f"{CHARGE_OPTIONS if part == 'charge' else OPTIONS} gmin={kit.gmin}"
 
 
 def deck(kit, group, corner, temp, part, sim, rises=None):
@@ -135,7 +140,7 @@ def deck(kit, group, corner, temp, part, sim, rises=None):
     setup, and the analyses in it.  `rises` are for the part `heat` the results
     of the devices that heat themselves, to build others that are as warm."""
     setup = kit.setups[group[0][1].setup]
-    out = [f"kit devices, {corner}, {temp:g} C", f".options {options_of(kit, part)} temp={temp:g}"]
+    out = [f"kit devices, {corner}, {temp:g} C", f".options {options_of(kit, group[0][1], part)} temp={temp:g}"]
     count = max([len(setup.rails)] + [len(d.terminals) for _, d in group])
     voltage = lambda rails, t: rails[t] if t < len(rails) else 0.0
     saved = []
@@ -474,7 +479,7 @@ def noises(kit, number, device, group, reference, plots):
             # Sumac does not, so it is added here.  The other way round nothing would be left but rounding.  It is there
             # once, whatever `m` is.
             rails = kit.setups[device.setup].noise[bias][0]
-            solver = 2 * CHARGE * float(re.search(r"gmin=(\S+)", options_of(kit, "noise"))[1]) * abs(rails[0] - rails[1])
+            solver = 2 * CHARGE * float(re.search(r"gmin=(\S+)", options_of(kit, device, "noise"))[1]) * abs(rails[0] - rails[1])
             b = [math.sqrt(y * y + solver) for y in b]
         if not any(a) and not any(b):
             worst.add(math.nan, lambda: f"{size(device, copy)}, bias {bias}: no noise in either program")
@@ -561,7 +566,7 @@ def charges(kit, number, device, reference, plots):
         most = [max(abs(q) for q in a) for a, _ in both]
         for t, (a, b) in enumerate(both):
             # A terminal that carries next to nothing shows the rounding of the others.
-            whole = max(most[t], 1e-9 * max(most))
+            whole = max(most[t], kit.charge_share * max(most))
             for at, x, y in zip(samples, a, b):
                 difference = abs(x - y) / whole if x != y else 0.0
                 worst.add(difference, lambda: f"terminal {device.terminals[t]}, {size(device, copy)}, "
@@ -692,6 +697,8 @@ def find(name, library):
     places = [Path(named)] if named else [root / place for place in kit.standard]
     found = next((path for path in map(kit.find, places) if path), None)
     if not found:
+        # One variable can name a folder that has all that a smaller description of the same kit needs, and no more.
+        named = named and not any(kit.smaller and (path / kit.smaller).exists() for path in places)
         raise (LookupError if named else NotHere)(f"{kit.title} is not at {' or '.join(map(str, places))}; name its "
                                                   f"files with --library or {kit.variable}")
     return kit(found)
@@ -699,7 +706,7 @@ def find(name, library):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--kit", default="sky130", help="the name of a description: sky130, gf180, classic, vbic or ihp_hbt")
+    p.add_argument("--kit", default="sky130", help="the name of a description: sky130, gf180, classic, vbic, ihp_hbt or ihp")
     p.add_argument("--library", type=Path, help="where the files of the kit are")
     p.add_argument("--ngspice", default=os.environ.get("SUMAC_NGSPICE", "ngspice"))
     p.add_argument("--sumac", required=True, type=lambda f: str(Path(f).resolve()))
@@ -758,13 +765,12 @@ def takes(kit, device, part):
 
 
 def verdict(kit, row):
-    """Why a row fails, or nothing."""
-    if row.ngspice:
-        return "" if row.device.name in kit.no_reference else "ngspice refuses: " + row.ngspice
+    """Why a row fails, or nothing.  Without a reference Sumac still has to run the device, and what needs none counts."""
+    if row.ngspice and row.device.name not in kit.no_reference:
+        return "ngspice refuses: " + row.ngspice
     if row.sumac:
         return "Sumac refuses: " + row.sumac
-    kind = device_class(kit, row.device)
-    for what, worst, limit in (("DC", row.dc, kit.dc_limit or DC_LIMIT), ("AC", row.ac, kit.ac_limit.get(kind)),
+    for what, worst, limit in (("DC", row.dc, kit.dc_limit or DC_LIMIT), ("AC", row.ac, kit.ac_limits(row.device)),
                                ("slopes", row.slopes, SLOPE_LIMIT), ("noise", row.noise, kit.noise_limits(row.device)),
                                ("thermal", row.thermal, row.thermal and row.thermal.limit),
                                ("charge", row.charge, kit.own_charge_limit.get(row.device.name, kit.charge_limit or CHARGE_LIMIT)),
@@ -776,10 +782,15 @@ def verdict(kit, row):
 
 def report(kit, rows, skipped, args):
     bad = without = 0
+    lacking = {}
     for r in rows:
         problem = verdict(kit, r)
         bad += bool(problem)
-        without += bool(r.ngspice) and not problem  # It was compared with nothing, so it has not passed.
+        if r.ngspice and not problem:       # It was compared with nothing, so it has not passed.
+            if file := kit.missing.get(r.device.name):
+                lacking.setdefault(file, []).append(r.device.name.replace(kit.prefix, ""))
+            else:
+                without += 1
         if problem or args.verbose:
             values = [f"DC {r.dc.value:.1e}"] if r.dc else []
             values += [f"AC {r.ac.value:.1e} ({r.ac.where})"] if r.ac else []
@@ -790,13 +801,19 @@ def report(kit, rows, skipped, args):
                   f"{problem and not args.verbose and problem or ', '.join(values) or 'no reference'}")
     for d in skipped:
         print(f"not tested: {d.name}: {d.note}")
-    passed = len(rows) - bad - without
+    passed = len(rows) - bad - without - sum(map(len, lacking.values()))
     bad += len(skipped)
+    for file, names in lacking.items():
+        print(f"not compared: {', '.join(dict.fromkeys(names))}: {kit.no_file[file]}")
+    nothing = bool(rows) and not bad and not passed         # which is no success
+    if nothing:
+        print("skipped: ngspice has a result for none of them" + "".join(f": no {file}" for file in lacking))
     print(f"{passed} of {len(rows)} checks pass" + (f", {bad} bad" if bad else "")
-          + (f", {without} without a reference" if without else ""))
+          + (f", {without} without a reference" if without else "")
+          + "".join(f", {len(names)} not compared: no {file}" for file, names in lacking.items()))
     if args.table:
         args.table.write_text(table(kit, rows))
-    return 1 if bad or not rows else 0          # nothing compared is no success
+    return SKIPPED if nothing else 1 if bad or not rows else 0
 
 
 def table(kit, rows):

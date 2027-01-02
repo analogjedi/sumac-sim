@@ -234,6 +234,10 @@ fn things_that_deserve_a_warning() {
             ".model x r rsh=100 isnoisy=0\nr1 a 0 x l=1u w=1u",
             "test.cir:2: model 'x': 'isnoisy = 0' is ignored, as in ngspice: the resistor has thermal noise",
         ),
+        (
+            ".osdi psp103.osdi\nr1 a 0 1k",
+            "test.cir:2: '.osdi' has no effect: compiled Verilog-A models are not loaded",
+        ),
     ]);
     // The same thing in many places is reported once.
     let c = circuit(".subckt s a r=1k\nr1 a 0 {r}\n.ends\nx1 a s w=1\nx2 a s w=1\nx3 a s w=1\nx4 a s w=1");

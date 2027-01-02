@@ -167,8 +167,10 @@ fn no_number_of_the_header_stands_for_two_things() {
         starting("SWEEP_"),
         starting("EDGE_"),
         starting("CYCLE_"),
+        starting("NUMERIC_"),
+        starting("PRESET_"),
     ];
-    for (mut group, (least, first)) in groups.into_iter().zip([(14, 0), (11, 0), (9, 1), (3, 0), (3, 0), (3, 0), (10, 0)]) {
+    for (mut group, (least, first)) in groups.into_iter().zip([(14, 0), (11, 0), (9, 1), (3, 0), (3, 0), (3, 0), (10, 0), (2, 0), (3, 0)]) {
         group.sort();
         assert!(group.len() >= least, "{group:?}");
         assert!(group.iter().zip(first..).all(|((number, _), k)| *number == k), "{group:?}");

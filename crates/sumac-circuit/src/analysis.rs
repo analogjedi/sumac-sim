@@ -15,6 +15,49 @@ pub enum Integration {
     TrBdf2,
 }
 
+/// Which results have to have the same bits across platforms and thread counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Numeric {
+    /// Identical bits on every supported platform, compiler and thread count.
+    #[default]
+    Strict = 0,
+    /// Same-machine deterministic hardware arithmetic with binary64 point acceptance.
+    Certified = 1,
+}
+
+impl Numeric {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Numeric::Strict => "strict",
+            Numeric::Certified => "certified",
+        }
+    }
+}
+
+/// How much work a transient step does for its end and for currents between its ends.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Preset {
+    /// Four-solve drawn projection and sub-step charge-accounting rows.
+    #[default]
+    Golden = 0,
+    /// Reserved for error-bounded shortcuts that keep drawn projection; runs `Golden` for now.
+    Accurate = 1,
+    /// Undrawn interior trapezoidal steps with binary64 point acceptance and source-charge bounds.
+    Fast = 2,
+}
+
+impl Preset {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Preset::Golden => "golden",
+            Preset::Accurate => "accurate",
+            Preset::Fast => "fast",
+        }
+    }
+}
+
 /// Solver settings. Defaults follow SPICE where users will expect them to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -49,6 +92,8 @@ pub struct Options {
     /// Whether an operating point, a small-signal analysis and a transient one ask which
     /// natural frequencies grow: 0 not at all, 1 for a limited work, 2 for whatever it takes.
     pub stability: usize,
+    pub numeric: Numeric,
+    pub preset: Preset,
 }
 
 impl Default for Options {
@@ -71,6 +116,8 @@ impl Default for Options {
             rshunt: None,
             cshunt: None,
             stability: 1,
+            numeric: Numeric::Strict,
+            preset: Preset::Golden,
         }
     }
 }

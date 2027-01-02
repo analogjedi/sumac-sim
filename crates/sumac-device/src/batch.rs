@@ -268,6 +268,32 @@ pub fn first_change(from: f64, to: f64, mut differs: impl FnMut(f64) -> bool) ->
 pub trait DeviceBatch: Send + Sync {
     fn topology(&self) -> &Topology;
 
+    // The three about internal values stand before `eval` for the sake of the processor. Today's
+    // compiler puts the code of a batch down in the reverse order of this list. Internal values
+    // that share functions with `eval` would take those away from it, if they came later: rings
+    // of PSP transistors then took 8 % more cycles for the same instructions.
+
+    /// Names of the internal values [`DeviceBatch::internals`] reports.
+    fn internal_names(&self) -> &[&'static str] {
+        &[]
+    }
+    /// Internal values (such as `gm` or `vth`) of one instance at `cx.x`. They
+    /// are functions of the voltages alone: a value that depends on what the
+    /// device remembers, as the conductance of a switch inside its hysteresis band
+    /// does, cannot be reported here and must be left out.
+    fn internals(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut [f64]) {}
+    /// The values of `wanted`, each an instance and the column of a name, one after another
+    /// at the end of `out`. Those of one instance stand together. A device whose evaluation is
+    /// expensive can work out here only what is asked for.
+    fn some_internals(&self, cx: &EvalCx<'_>, wanted: &[(usize, usize)], out: &mut Vec<f64>) {
+        let mut values = vec![0.0; self.internal_names().len()];
+        for of_one in wanted.chunk_by(|a, b| a.0 == b.0) {
+            values.fill(0.0);
+            self.internals(cx, of_one[0].0, &mut values);
+            out.extend(of_one.iter().map(|&(_, column)| values[column]));
+        }
+    }
+
     /// Evaluate the instances in `blocks`. Called concurrently on disjoint
     /// ranges.
     fn eval(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags;
@@ -391,6 +417,10 @@ pub trait DeviceBatch: Send + Sync {
     fn moves_charge_by_itself(&self) -> bool {
         false
     }
+    /// Whether the batch can store charge or flux in any state.
+    fn stores_anything(&self) -> bool {
+        true
+    }
 
     /// Whether some capacitance of the batch is the derivative of no charge, such as those that
     /// the first MOSFET models of SPICE give the gate. What flows into them depends on the way.
@@ -423,16 +453,6 @@ pub trait DeviceBatch: Send + Sync {
     /// From now on the resistance of such an instance is `part` of what its expression gives
     /// and the rest of `ohms`. In the beginning all of it is what the expression gives.
     fn hold_resistance(&mut self, _instance: usize, _ohms: f64, _part: f64) {}
-
-    /// Names of the internal values [`DeviceBatch::internals`] reports.
-    fn internal_names(&self) -> &[&'static str] {
-        &[]
-    }
-    /// Internal values (such as `gm` or `vth`) of one instance at `cx.x`. They
-    /// are functions of the voltages alone: a value that depends on what the
-    /// device remembers, as the conductance of a switch inside its hysteresis band
-    /// does, cannot be reported here and must be left out.
-    fn internals(&self, _cx: &EvalCx<'_>, _instance: usize, _out: &mut [f64]) {}
 
     /// Which local unknowns exchange direct current with one another, and which charge.
     /// What only holds a charge or controls something, like the gate of a transistor,

@@ -86,6 +86,21 @@ const TEXTS: &[(&str, &str, usize, usize, &str)] = {
             6,
             "dae370dcfe6650ebe078f82ef2fb19c8398ede24ee34f1c792f128f494f073b6",
         ),
+        // PSP 103.8.2 / JUNCAP 200.6.2: psp103.va copyright notice and Si2 CMC In-Code Statement.
+        (
+            "crates/sumac-psp103/LICENSE-PSP103",
+            "//  (c) Copyright notice",
+            0,
+            13,
+            "ea282b63ab725872540a64696aad9b50bc66a7bda13d4f61567bb5ba77265765",
+        ),
+        (
+            "crates/sumac-psp103/LICENSE-PSP103",
+            "                      Silicon Integration Initiative (Si2)",
+            0,
+            37,
+            "295b2a8734afe660ee15d0fdcb8d2e86cf093a24032d288b14033da1eed8ea3e",
+        ),
     ]
 };
 
@@ -367,10 +382,14 @@ fn every_manifest_names_the_licence_in_one_way() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
-    // The crates that translate Berkeley code, and no others.
-    let expected = ["crates/sumac-bsim4/LICENSE-BSIM4", "crates/sumac-models/LICENSE-BSIM3"];
+    // The crates that translate Berkeley or CMC code, and no others.
+    let expected = [
+        "crates/sumac-bsim4/LICENSE-BSIM4",
+        "crates/sumac-models/LICENSE-BSIM3",
+        "crates/sumac-psp103/LICENSE-PSP103",
+    ];
     let found: Vec<&str> = by_file.iter().map(String::as_str).collect();
-    assert_eq!(found, expected, "other crates name a licence file than the two with Berkeley terms");
+    assert_eq!(found, expected, "other crates name a licence file than the three with Berkeley or CMC terms");
 }
 
 #[test]

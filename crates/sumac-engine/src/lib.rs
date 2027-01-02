@@ -30,6 +30,7 @@ mod reduced;
 mod rest;
 mod sens;
 mod solver;
+mod source_charges;
 mod steady;
 mod time;
 mod tran;
@@ -39,19 +40,22 @@ pub use ac::frequencies;
 pub use cancel::Cancel;
 pub use error::Error;
 pub use sumac_device::Unknown;
-pub use internals::Internal;
+pub use internals::{Internal, Internals};
 pub use noise::{NoiseOrigin, NoisePoint, NoiseReport};
 pub use open::{Remark, Topic};
 pub use rest::{Growing, Stability, Verdict};
 pub use poles::PoleZero;
 pub use sens::{By, Sensitivity};
+pub use source_charges::{SourceChargeSummary, SourceCut};
 pub use time::{instant, RESOLUTION};
 pub use tran::{Mark, Row};
 pub use transfer::Transfer;
 
 use drive::Drive;
 use equations::Equations;
-use sumac_circuit::{Circuit, Device, DeviceId, Kind, NodeId, Options, Sweep, SweepList, SweepScale, SweepTarget};
+use sumac_circuit::{
+    Circuit, Device, DeviceId, Integration, Kind, NodeId, Options, Preset, Sweep, SweepList, SweepScale, SweepTarget,
+};
 use sumac_device::{lower, AtEnd, DeviceBuilder, System, UnknownKind};
 use sumac_num::C64;
 use noise::{Density, Generators, Sum};
@@ -887,6 +891,13 @@ impl Simulator {
         self.watch = None;
         self.core.forget_warnings();
         self.core.notes.clear();
+        if self.core.opt.preset == Preset::Fast {
+            match self.core.opt.method {
+                Integration::Trapezoidal => self.core.warnings.push(fast_trap_warning(None)),
+                Integration::Gear2 => self.core.warnings.push("preset=fast has no effect with method=gear".into()),
+                Integration::TrBdf2 => self.core.warnings.push("preset=fast has no effect with method=trbdf2".into()),
+            }
+        }
         // The first of these in a run is reported.
         let stats = &mut self.core.stats;
         (stats.jumps, stats.unheld) = (0, 0);
@@ -1025,7 +1036,64 @@ impl Simulator {
     /// committed point. Every row has all unknowns, but only the `wanted` ones, those that will be
     /// written down, are a reason for more rows than points.
     pub fn keep_rows(&mut self, wanted: &[Unknown]) {
-        self.stepper.as_mut().expect("no transient analysis has been started").keep_rows(wanted);
+        self.keep_rows_from(wanted, 0.0);
+    }
+    /// Like [`Simulator::keep_rows`], accumulating [`SourceChargeSummary`] bounds from
+    /// `record_start` onward when undrawn steps run and at least one voltage-imposing source
+    /// branch is in `wanted`.
+    pub fn keep_rows_from(&mut self, wanted: &[Unknown], record_start: f64) {
+        let tracks = self.tracks_undrawn_sources();
+        let s = self.stepper.as_mut().expect("no transient analysis has been started");
+        s.keep_rows(wanted);
+        s.reset_recorded_steps(record_start);
+        if !tracks {
+            s.source_tracker.clear();
+            return;
+        }
+        let mask = source_charges::vsource_unknown_mask(&self.circuit, &self.core.eq.sys);
+        if !wanted.iter().any(|&u| mask.get(u as usize) == Some(&true)) {
+            s.source_tracker.clear();
+            return;
+        }
+        let steady = self.core.eq.steady_currents();
+        let graph = source_charges::SourceGraph::new(&self.circuit, &self.core.eq.sys, &steady);
+        let cur = s.current_at_committed().map(<[f64]>::to_vec);
+        s.source_tracker.prepare(
+            &graph,
+            self.core.eq.len(),
+            wanted,
+            record_start,
+            cur.as_deref(),
+        );
+    }
+    /// Whether the active transient stepper draws its steps and reconstructs `WITHIN` rows.
+    pub fn draws_steps(&self) -> bool {
+        self.stepper().draws()
+    }
+    /// Whether `source_charges` coulomb summaries run for this transient analysis (`preset=fast` with `method=trap`).
+    pub fn tracks_undrawn_sources(&self) -> bool {
+        self.core.opt.preset == Preset::Fast
+            && self.core.opt.method == sumac_circuit::Integration::Trapezoidal
+    }
+    /// Number of recorded steps taken without drawn projection since `keep_rows_from`.
+    pub fn undrawn_recorded_steps(&self) -> u64 {
+        self.stepper().undrawn_recorded_steps()
+    }
+    /// Accumulated plain-trapezoidal phase lag (in radians) of a watched oscillating mode under `preset=fast`.
+    pub fn fast_oscillator_phase_rad(&self) -> Option<f64> {
+        self.watch.as_ref().and_then(|w| w.osc_phase_lag())
+    }
+    /// Flat mask indexed by `Unknown` indicating voltage-imposing source branches (`V`, `E`, `H` or `B`).
+    pub fn vsource_branches(&self) -> Vec<bool> {
+        source_charges::vsource_unknown_mask(&self.circuit, &self.core.eq.sys)
+    }
+    /// Whether `u` is the branch current unknown of a voltage-imposing source (`V`, `E`, `H` or `B`).
+    pub fn is_source_branch(&self, u: Unknown) -> bool {
+        self.vsource_branches().get(u as usize).copied().unwrap_or(false)
+    }
+    /// Coulomb summaries for the source branch currents tracked by [`Simulator::keep_rows_from`].
+    pub fn source_charge_summaries(&self, emitted_charges: &std::collections::HashMap<Unknown, f64>) -> Vec<SourceChargeSummary> {
+        self.stepper().source_tracker.summaries(emitted_charges)
     }
     /// What there is to be written down of the run and has not been handed out yet, for whoever
     /// draws straight lines between the rows. That is every committed point, another row just
@@ -1144,6 +1212,28 @@ impl Simulator {
         }
         Ok(())
     }
+}
+
+/// Plain-language warning emitted on every transient run with `preset=fast` and `method=trap`.
+pub(crate) fn fast_trap_warning(osc_phase_rad: Option<f64>) -> String {
+    let fmt_val = |v: f64| {
+        if (1e-2..1e4).contains(&v) {
+            format!("{v:.3}")
+        } else {
+            format!("{v:.2e}")
+        }
+    };
+    let phase = osc_phase_rad.filter(|&r| r > 0.0 && r.is_finite()).map_or_else(String::new, |rad| {
+        let cycles = rad / std::f64::consts::TAU;
+        format!("; watched oscillation phase lag up to {} rad ({} cycles)", fmt_val(rad), fmt_val(cycles))
+    });
+    format!(
+        "preset=fast uses plain second-order trapezoidal steps without drawn projection: \
+         oscillator frequency and phase (about 0.3 % slow at reltol=1e-3), start-up and decision times, \
+         and the first steps after a switch opens may be off by more than reltol{phase}; \
+         the currents of sources may be off as well, at solved points and between them, and their charge over \
+         the run is usually close, but not guaranteed (see docs/modes.md, and source_charges in --stats)"
+    )
 }
 
 /// Threads for a circuit that is worth `useful` ones, where the caller asks for `wanted` or, with 0,

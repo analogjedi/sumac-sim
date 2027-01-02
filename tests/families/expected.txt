@@ -1429,19 +1429,67 @@ observed: loaded rail leak 10A 0.0001        right  right
 offset: n=1 beside 1A 0.01                   right  right
 offset: n=1 beside 1A 0.001                  right  right
 offset: n=1 inside 0.1A 0.01                 right  WRONG
+offset: gear n=1 inside 0.1A 0.01            right  WRONG
+offset: trbdf2 n=1 inside 0.1A 0.01          right  WRONG
 offset: n=1 inside 0.1A 0.001                WRONG  right   one row, 1 ps after the clamp has let go, is 8.01 V off where 8.00 V are allowed
+offset: gear n=1 inside 0.1A 0.001           right  right
+offset: trbdf2 n=1 inside 0.1A 0.001         right  right
 offset: n=1 inside 1A 0.01                   right  WRONG
+offset: gear n=1 inside 1A 0.01              right  WRONG
+offset: trbdf2 n=1 inside 1A 0.01            right  WRONG
 offset: n=1 inside 1A 0.001                  right  WRONG
+offset: gear n=1 inside 1A 0.001             right  WRONG
+offset: trbdf2 n=1 inside 1A 0.001           right  WRONG
 offset: n=1 inside 10A 0.01                  right  WRONG
+offset: gear n=1 inside 10A 0.01             right  WRONG
+offset: trbdf2 n=1 inside 10A 0.01           right  WRONG
 offset: n=1 inside 10A 0.001                 right  WRONG
+offset: gear n=1 inside 10A 0.001            right  WRONG
+offset: trbdf2 n=1 inside 10A 0.001          right  WRONG
+offset: pulse n=1 10A 0.01                   right  WRONG
+offset: gear pulse n=1 10A 0.01              right  WRONG
+offset: trbdf2 pulse n=1 10A 0.01            right  WRONG
+offset: pulse n=1 10A 0.001                  right  WRONG
+offset: gear pulse n=1 10A 0.001             right  WRONG
+offset: trbdf2 pulse n=1 10A 0.001           right  WRONG
 offset: n=0.01 beside 1A 0.01                right  right
 offset: n=0.01 beside 1A 0.001               right  right
 offset: n=0.01 inside 0.1A 0.01              right  WRONG
+offset: gear n=0.01 inside 0.1A 0.01         right  WRONG
+offset: trbdf2 n=0.01 inside 0.1A 0.01       right  WRONG
 offset: n=0.01 inside 0.1A 0.001             right  WRONG
+offset: gear n=0.01 inside 0.1A 0.001        right  WRONG
+offset: trbdf2 n=0.01 inside 0.1A 0.001      right  WRONG
 offset: n=0.01 inside 1A 0.01                right  WRONG
+offset: gear n=0.01 inside 1A 0.01           right  WRONG
+offset: trbdf2 n=0.01 inside 1A 0.01         right  WRONG
 offset: n=0.01 inside 1A 0.001               right  WRONG
+offset: gear n=0.01 inside 1A 0.001          right  WRONG
+offset: trbdf2 n=0.01 inside 1A 0.001        right  WRONG
 offset: n=0.01 inside 10A 0.01               right  WRONG
+offset: gear n=0.01 inside 10A 0.01          right  WRONG
+offset: trbdf2 n=0.01 inside 10A 0.01        right  WRONG
 offset: n=0.01 inside 10A 0.001              right  WRONG
+offset: gear n=0.01 inside 10A 0.001         right  WRONG
+offset: trbdf2 n=0.01 inside 10A 0.001       right  WRONG
+offset: n=0.01 inside 1A beside an RC 0.001  right  WRONG
+offset: pulse n=0.01 10A 0.01                right  WRONG
+offset: gear pulse n=0.01 10A 0.01           right  WRONG
+offset: trbdf2 pulse n=0.01 10A 0.01         right  WRONG
+offset: pulse n=0.01 10A 0.001               right  WRONG
+offset: gear pulse n=0.01 10A 0.001          right  WRONG
+offset: trbdf2 pulse n=0.01 10A 0.001        right  WRONG
+offset: n=0.01 let go to -390 V 0.01         right  WRONG
+offset: n=0.01 let go to -390 V 0.001        right  WRONG
+offset: 12 V let go to -2100 V 0.01          right  WRONG
+offset: 12 V let go to -2100 V 0.001         right  WRONG
+offset: 0.26 mV inside 0.1A, 1.02 pF 0.001   WRONG  right   the first drawn step after the corner leaves the node 38 V below the clamp at 400 V; right at 1e-4
+offset: pulse smooth 1A 0.01                 right  WRONG
+offset: gear pulse smooth 1A 0.01            right  WRONG
+offset: trbdf2 pulse smooth 1A 0.01          right  WRONG
+offset: pulse smooth 1A 0.001                right  right
+offset: gear pulse smooth 1A 0.001           right  right
+offset: trbdf2 pulse smooth 1A 0.001         right  right
 stale: 48V n=0.1 0.1A 0.001                  right  right
 stale: 48V n=0.1 0.1A 0.0001                 right  WRONG
 stale: 48V n=0.1 10A 0.001                   right  right
@@ -1713,3 +1761,47 @@ buckstep: 0.5V n=1 T/20 12.5T 0.01           right  right
 buckstep: 0.5V n=1 T/20 12.5T 0.001          right  WRONG
 buckstep: 0.5V n=1 T/20 13T 0.01             right  right
 buckstep: 0.5V n=1 T/20 50.3T 0.01           right  right
+rc_switch: 100pF 10ns 0.01                   right  right
+rc_switch: 100pF 10ns 0.001                  right  right
+rc_switch: 100pF 10ns 0.0001                 right  right
+rc_switch: 100pF 1ns 0.01                    right  right
+rc_switch: 100pF 1ns 0.001                   right  right
+rc_switch: 100pF 1ns 0.0001                  right  WRONG
+rc_switch: 1nF shifted 0.01                  right  WRONG
+rc_switch: 1nF shifted 0.001                 right  WRONG
+rc_switch: 1nF shifted 0.0001                right  WRONG
+buck: R=8ohm d=0.5u 0.001                    right  right
+buck: R=8ohm d=0.5u 0.0001                   right  right
+buck: R=8.39ohm d=0.551u 0.001               right  right
+buck: R=8.39ohm d=0.551u 0.0001              right  WRONG
+buck: R=10.21ohm d=0.789u 0.001              right  right
+buck: R=10.21ohm d=0.789u 0.0001             right  WRONG
+buck: R=12.03ohm d=1.027u 0.001              right  right
+buck: R=12.03ohm d=1.027u 0.0001             right  right
+dickson_tank: 73.2uH 0.001                   right  right
+dickson_tank: 73.2uH 0.0001                  right  right
+dickson_tank: 20uH 0.001                     right  right
+dickson_tank: 20uH 0.0001                    right  right
+dickson_tank: 200uH 0.001                    right  right
+dickson_tank: 200uH 0.0001                   right  right
+dcm_buck: 12V roff=41.9k 0.01                right  right
+dcm_buck: 12V roff=41.9k 0.001               right  right
+dcm_buck: 12V roff=41.9k 0.0001              right  WRONG
+dcm_buck: 12V roff=10meg 0.001               right  right
+dcm_buck: 12V roff=10meg 0.0001              right  right
+dcm_buck: 24V pmos 0.001                     right  right
+dcm_buck: 24V pmos 0.0001                    right  right
+dcm_buck: 12V bleed 0.001                    right  right
+dcm_buck: 12V bleed 0.0001                   right  right
+pulsed_tank: Q=50 0.01                       right  WRONG
+pulsed_tank: Q=50 0.001                      right  WRONG
+pulsed_tank: Q=50 0.0001                     right  WRONG
+pulsed_tank: Q=1000 0.01                     right  WRONG
+pulsed_tank: Q=1000 0.001                    right  WRONG
+pulsed_tank: Q=1000 0.0001                   right  WRONG
+mains_bridge: 325V 0.01                      right  stop
+mains_bridge: 325V 0.001                     right  right
+mains_bridge: 325V 0.0001                    right  right
+mains_bridge: 17V 0.01                       right  right
+mains_bridge: 17V 0.001                      right  right
+mains_bridge: 17V 0.0001                     right  right

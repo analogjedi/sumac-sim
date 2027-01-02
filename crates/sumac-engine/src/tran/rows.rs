@@ -371,6 +371,7 @@ impl Stepper {
     /// The last committed point is taken back. A jump ended there or has settled there, and is to
     /// be crossed once more. The row where it begins has been handed out.
     pub(super) fn drop_row(&mut self) {
+        self.source_tracker.rollback_checkpoint();
         if let Some(rows) = &mut self.rows {
             (rows.waiting, rows.jump) = (None, None);
         }
@@ -406,7 +407,14 @@ impl Stepper {
         }
         match rows.waiting.take() {
             row if p.is_level() => self.level(core, p, row, &mut rows),
-            Some(row) if self.draws => {
+            Some(row)
+                if self.draws
+                    || self.fast_draws
+                    || p.fast_burst
+                    || p.drawn
+                    || turns
+                    || rows.turned.is_some() =>
+            {
                 rows.waiting = Some(self.complete(core, p, row, turns, &mut rows));
                 self.rows = Some(rows);
                 return;
@@ -620,7 +628,7 @@ impl Stepper {
             let u = self.sources[k].0 as usize;
             let (first, last) = (row.x[u], self.x1[u]);
             let mean = mean.value + (mean.value - first) * late / h;
-            let misses = self.draws && rows.wanted[u] && self.is_missed(core, k, mean - 0.5 * (first + last), f64::INFINITY, h);
+            let misses = (self.draws || self.can_fast_draw) && rows.wanted[u] && self.is_missed(core, k, mean - 0.5 * (first + last), f64::INFINITY, h);
             misses.then(|| Turn { place, value: 2.0 * mean - place * first - (1.0 - place) * last })
         };
         let turns: Vec<Option<Turn>> = self.means(core, p).iter().enumerate().map(turn).collect();

@@ -7,7 +7,8 @@
 use crate::{Error, Signal, Unit};
 use sumac_circuit::{Circuit, DeviceId, Kind, Save};
 use sumac_device::{System, Unknown, UnknownKind};
-use sumac_engine::{Internal, Simulator};
+use sumac_engine::{Internals, Simulator};
+use sumac_netlist::takes_a_meter;
 
 /// The name ngspice gives a device: inside a subcircuit it starts with the
 /// element letter, `v.x1.v1`.
@@ -59,12 +60,22 @@ pub(crate) fn find<'a>(names: impl Iterator<Item = &'a str> + Clone, wanted: &st
     exact(&format!("v({wanted})"))
 }
 
+/// How a recorded signal maps to a source current for `source_charges` in `--stats`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RecordedSource {
+    /// Voltage-imposing source branch unknown (`V`, `E`, `H` or behavioural voltage source).
+    Branch(Unknown),
+    /// Directly recorded behavioural current source (`@b[i]`, where `F = I` and `r = 0`).
+    CurrentDevice(DeviceId),
+}
+
 /// What a circuit asks to record.
 pub(crate) struct Record {
     pub signals: Vec<Signal>,
     unknowns: Vec<Unknown>,
     /// These follow the unknowns.
-    internals: Vec<Internal>,
+    internals: Internals,
+    internal_devices: Vec<(DeviceId, String)>,
 }
 
 impl Record {
@@ -74,15 +85,28 @@ impl Record {
         let unknowns = saved(circuit, sys)?;
         let mut signals: Vec<Signal> = unknowns.iter().map(|&u| signal(sys, u)).collect();
         let mut internals = Vec::new();
+        let mut internal_devices = Vec::new();
         for save in &circuit.saves {
             let Save::Internal(dev, what) = save else { continue };
             let name = circuit.devices.get(*dev as usize).map_or("?", |d| d.name.as_str());
             internals.push(sim.internal(*dev, what).ok_or_else(|| {
-                Error::unsupported(format!("cannot save '{what}' of '{name}': it has no internal value of that name"))
+                // `@name[i]` is an unknown or is measured, so the device may not list it itself.
+                let mut names = sim.internal_names(*dev).to_vec();
+                let kind = circuit.devices.get(*dev as usize).map(|d| d.kind);
+                let has_current = sys.branch.contains_key(dev) || kind.is_some_and(|k| takes_a_meter(k, "i"));
+                if has_current && what != "i" && !names.contains(&"i") {
+                    names.push("i");
+                }
+                let known = match &names[..] {
+                    [] => "it has no internal values".into(),
+                    names => format!("it has no value of that name, but {}", names.join(", ")),
+                };
+                Error::unsupported(format!("cannot save '{what}' of '{name}': {known}"))
             })?);
+            internal_devices.push((*dev, what.clone()));
             signals.push(internal_signal(name, what));
         }
-        Ok(Record { signals, unknowns, internals })
+        Ok(Record { signals, unknowns, internals: internals.into_iter().collect(), internal_devices })
     }
 
     /// Append the values at the solution `x` to `row`.
@@ -104,6 +128,26 @@ impl Record {
 
     pub fn has_internals(&self) -> bool {
         !self.internals.is_empty()
+    }
+
+    /// Recorded source currents `(column_in_values, signal_name, kind)` in signal order.
+    /// Column `0` in `values` is `time`, so signal `k` sits at `1 + k`.
+    pub fn recorded_sources(&self, sim: &Simulator) -> Vec<(usize, String, RecordedSource)> {
+        let mut out = Vec::new();
+        let is_vsource = sim.vsource_branches();
+        for (k, &u) in self.unknowns.iter().enumerate() {
+            if is_vsource.get(u as usize) == Some(&true) {
+                out.push((1 + k, self.signals[k].name.clone(), RecordedSource::Branch(u)));
+            }
+        }
+        let circuit = sim.circuit();
+        for (j, (dev, what)) in self.internal_devices.iter().enumerate() {
+            if what == "i" && circuit.devices.get(*dev as usize).is_some_and(|d| d.kind == Kind::BehavioralI) {
+                let col = self.unknowns.len() + j;
+                out.push((1 + col, self.signals[col].name.clone(), RecordedSource::CurrentDevice(*dev)));
+            }
+        }
+        out
     }
 }
 

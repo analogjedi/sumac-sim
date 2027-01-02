@@ -5,15 +5,29 @@
 //! Runs every analysis a circuit asks for.
 
 use crate::data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
-use crate::signals::{check_transient, Record};
+use crate::signals::{check_transient, Record, RecordedSource};
 use crate::{builders, Control, Design, Error, ErrorKind, Inputs, Progress, TranSpec};
-use sumac_circuit::{longest_step, Analysis, Circuit, DeviceId, NodeId, Output, Sweep, SweepList, SweepScale, SweepTarget, GROUND};
+use sumac_circuit::{
+    longest_step, Analysis, Circuit, DeviceId, Integration, NodeId, Numeric, Output, Preset, Sweep, SweepList,
+    SweepScale, SweepTarget, GROUND,
+};
 use sumac_device::{System, Unknown, UnknownKind};
-use sumac_engine::{By, Cancel, ErrorTerm, FactorFor, Mark, Remark, Sensitivity, SetBy, Simulator, SolveFor};
+use sumac_engine::{
+    By, Cancel, ErrorTerm, FactorFor, Mark, Remark, Sensitivity, SetBy, Simulator, SolveFor, SourceChargeSummary,
+};
 use sumac_num::{math, real};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
+
+/// Coulomb summary of one recorded source current in a transient analysis (`docs/modes.md`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceCharge {
+    pub name: String,
+    pub charge_c: f64,
+    pub q_mismatch_c: Option<f64>,
+    pub undrawn_bound_c: Option<f64>,
+}
 
 /// What one analysis did.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +38,18 @@ pub struct Report {
     /// Points recorded.
     pub points: u64,
     pub work: sumac_engine::Stats,
+    /// The numeric mode that actually ran (`Strict` in this version).
+    pub numeric: Numeric,
+    /// What was asked for when it differs from `numeric`.
+    pub numeric_asked: Option<Numeric>,
+    /// The preset that actually ran (`Fast` only with trapezoidal integration; `Golden` otherwise).
+    pub preset: Preset,
+    /// What was asked for when it differs from `preset`.
+    pub preset_asked: Option<Preset>,
+    /// Accumulated plain-trapezoidal phase lag (in radians) of a watched oscillating mode under `preset=fast`.
+    pub fast_oscillator_phase_rad: Option<f64>,
+    pub undrawn_sources: bool,
+    pub source_charges: Vec<SourceCharge>,
     /// Why it failed. Its results, if any, are then incomplete.
     pub error: Option<Error>,
 }
@@ -42,9 +68,11 @@ pub struct Stats {
 
 impl Stats {
     pub fn to_json(&self) -> String {
+        let json_num = |v: f64| if v.is_finite() { format!("{v:?}") } else { "null".into() };
+        let json_opt = |v: Option<f64>| v.filter(|x| x.is_finite()).map_or_else(|| "null".into(), |x| format!("{x:?}"));
         let one = |r: &Report| {
             // Only a transient analysis has steps.
-            let steps = if r.analysis == "tran" {
+            let (modes, steps) = if r.analysis == "tran" {
                 let w = &r.work;
                 let single = counts(
                     &["tested", "passed", "kept_slopes", "growth_asked", "rows_after", "rows_within", "question_factorizations", "question_solves"],
@@ -52,13 +80,52 @@ impl Stats {
                 );
                 let (factored, solved) = (counts(&FactorFor::NAMES, &w.factorizations_for), counts(&SolveFor::NAMES, &w.solves_for));
                 let (set_by, error_term) = (counts(&SetBy::NAMES, &w.set_by), counts(&ErrorTerm::NAMES, &w.error_term));
-                format!(",{single},\"factorizations_for\":{{{factored}}},\"solves_for\":{{{solved}}},\"set_by\":{{{set_by}}},\"error_term\":{{{error_term}}}")
+                let sources = if r.source_charges.is_empty() {
+                    String::new()
+                } else {
+                    let entries: Vec<_> = r
+                        .source_charges
+                        .iter()
+                        .map(|s| {
+                            format!(
+                                "{}:{{\"charge_c\":{},\"q_mismatch_c\":{},\"undrawn_bound_c\":{}}}",
+                                quote(&s.name),
+                                json_num(s.charge_c),
+                                json_opt(s.q_mismatch_c),
+                                json_opt(s.undrawn_bound_c),
+                            )
+                        })
+                        .collect();
+                    format!(",\"source_charges\":{{{}}}", entries.join(","))
+                };
+                let num_asked = r
+                    .numeric_asked
+                    .filter(|&a| a != r.numeric)
+                    .map_or_else(String::new, |a| format!(",\"numeric_asked\":\"{}\"", a.as_str()));
+                let pre_asked = r
+                    .preset_asked
+                    .filter(|&a| a != r.preset)
+                    .map_or_else(String::new, |a| format!(",\"preset_asked\":\"{}\"", a.as_str()));
+                let osc_phase = r
+                    .fast_oscillator_phase_rad
+                    .filter(|&x| x.is_finite() && x > 0.0)
+                    .map_or_else(String::new, |x| format!(",\"fast_oscillator_phase_rad\":{}", json_num(x)));
+                let modes = format!(
+                    ",\"numeric\":\"{}\"{num_asked},\"preset\":\"{}\"{pre_asked}",
+                    r.numeric.as_str(),
+                    r.preset.as_str()
+                );
+                let steps = format!(
+                    ",\"undrawn_sources\":{}{osc_phase},{single},\"factorizations_for\":{{{factored}}},\"solves_for\":{{{solved}}},\"set_by\":{{{set_by}}},\"error_term\":{{{error_term}}}{sources}",
+                    r.undrawn_sources
+                );
+                (modes, steps)
             } else {
-                String::new()
+                (String::new(), String::new())
             };
             let error = r.error.as_ref().map_or(String::new(), |e| format!(",\"error\":{}", quote(&e.to_string())));
             format!(
-                "{{\"type\":\"{}\",\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"factorizations\":{},\"solves\":{},\"drawn\":{},\"kinks\":{},\"jumps\":{},\"unheld\":{},\"events_not_located\":{},\"blind_first_steps\":{},\"refined\":{},\"renewed\":{},\"questions\":{},\"short_questions\":{},\"limited_steps\":{}{steps}{error}}}",
+                "{{\"type\":\"{}\"{modes},\"seconds\":{:.6},\"points\":{},\"accepted\":{},\"rejected\":{},\"diverged\":{},\"unstable\":{},\"evaluations\":{},\"checks\":{},\"factorizations\":{},\"solves\":{},\"drawn\":{},\"kinks\":{},\"jumps\":{},\"unheld\":{},\"events_not_located\":{},\"blind_first_steps\":{},\"refined\":{},\"renewed\":{},\"questions\":{},\"short_questions\":{},\"limited_steps\":{}{steps}{error}}}",
                 r.analysis, r.seconds, r.points, r.work.accepted, r.work.rejected, r.work.diverged, r.work.unstable, r.work.evaluations, r.work.checks, r.work.factorizations, r.work.solves, r.work.drawn, r.work.kinks, r.work.jumps, r.work.unheld,
                 r.work.events_not_located, r.work.blind_first_steps, r.work.refined, r.work.renewed, r.work.questions,
                 r.work.short_questions,
@@ -275,14 +342,26 @@ impl Design {
                 Some(sim) => Ok(sim),
                 None => Simulator::new(circuit.clone(), &builders()).map_err(Error::from),
             };
+            let mut tran_sources: (bool, Vec<SourceCharge>) = (false, Vec::new());
+            let mut fast_osc_phase: Option<f64> = None;
             let mut result = sim.and_then(|mut sim| {
                 sim.set_cancel(control.cancel().clone());
                 let mut said = Vec::new();
-                let result = self.analyse(circuit, &mut sim, (index, analysis), &mut out, &mut work, (&mut run.remarks, &mut said), control);
+                let result = self.analyse(
+                    circuit,
+                    &mut sim,
+                    (index, analysis),
+                    &mut out,
+                    &mut work,
+                    (&mut run.remarks, &mut said),
+                    &mut tran_sources,
+                    control,
+                );
                 // A temperature sweep has counted the work of its own circuits.
                 if work == sumac_engine::Stats::default() {
                     work = sim.stats();
                 }
+                fast_osc_phase = sim.fast_oscillator_phase_rad();
                 for w in said.iter().chain(sim.warnings()) {
                     run.warnings.push(format!("{}: {w}", short_name(analysis)));
                 }
@@ -296,12 +375,30 @@ impl Design {
                 }
                 result = result.and(out.end());
             }
+            let numeric_ran = Numeric::Strict;
+            let numeric_asked = (circuit.options.numeric != numeric_ran).then_some(circuit.options.numeric);
+            let preset_ran = if matches!(analysis, Analysis::Tran { .. })
+                && circuit.options.preset == Preset::Fast
+                && circuit.options.method == Integration::Trapezoidal
+            {
+                Preset::Fast
+            } else {
+                Preset::Golden
+            };
+            let preset_asked = (circuit.options.preset != preset_ran).then_some(circuit.options.preset);
             run.plot_analysis.extend(std::iter::repeat_n(run.stats.analyses.len(), out.plots));
             run.stats.analyses.push(Report {
                 analysis: short_name(analysis),
                 seconds: started.elapsed().as_secs_f64(),
                 points: out.points,
                 work,
+                numeric: numeric_ran,
+                numeric_asked,
+                preset: preset_ran,
+                preset_asked,
+                fast_oscillator_phase_rad: fast_osc_phase,
+                undrawn_sources: tran_sources.0,
+                source_charges: tran_sources.1,
                 error: result.err(),
             });
         }
@@ -311,6 +408,7 @@ impl Design {
         Ok(run)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn analyse(
         &self,
         circuit: &Circuit,
@@ -319,6 +417,7 @@ impl Design {
         out: &mut dyn Sink,
         work: &mut sumac_engine::Stats,
         (remarks, warnings): (&mut Vec<Remark>, &mut Vec<String>),
+        tran_sources: &mut (bool, Vec<SourceCharge>),
         control: &mut Control<'_>,
     ) -> Result<(), Error> {
         let mut done = 0;
@@ -416,9 +515,16 @@ impl Design {
                 let header = info(PlotKind::Transient, Some(Signal::new("time", Unit::Second)));
                 out.announce(&header)?;
                 out.begin(&header)?;
-                transient(sim, &record, (start, stop, max_step), out, &mut |reached, steps| {
-                    control.report(Progress { analysis: index, reached, end: stop, steps })
-                })
+                transient(
+                    sim,
+                    &record,
+                    (start, stop, max_step),
+                    out,
+                    tran_sources,
+                    &mut |reached, steps| {
+                        control.report(Progress { analysis: index, reached, end: stop, steps })
+                    },
+                )
             }
             &Analysis::Noise { output, input, scale, points, start, stop } => {
                 let kind = circuit.devices[input as usize].kind;
@@ -733,8 +839,16 @@ fn transient(
     wanted: &Record,
     (start, stop, max_step): (f64, f64, f64),
     out: &mut dyn Sink,
+    tran_sources: &mut (bool, Vec<SourceCharge>),
     progress: &mut dyn FnMut(f64, u64),
 ) -> Result<(), Error> {
+    let recorded_sources = wanted.recorded_sources(sim);
+    let tracks_sources = sim.tracks_undrawn_sources();
+    // The charge of every recorded source, twice, and its current in the row before, at `last_time`.
+    let mut charges: Vec<(usize, f64, f64)> = recorded_sources.iter().map(|s| (s.0, 0.0, 0.0)).collect();
+    let mut last_time = f64::INFINITY;
+    // What the undrawn steps add to the currents of devices that are recorded, which `fast` alone asks.
+    let mut devices: Vec<DeviceCharge> = if tracks_sources { vec![DeviceCharge::default(); charges.len()] } else { Vec::new() };
     let mut values = Vec::with_capacity(wanted.signals.len() + 1);
     // Hands out the rows that are ready, and returns how many of them are kept.
     let mut record = |sim: &mut Simulator, out: &mut dyn Sink, all: bool| -> Result<u64, Error> {
@@ -747,12 +861,72 @@ fn transient(
             values.clear();
             values.push(row.time);
             wanted.read(sim, &row.x, row.time, &mut values);
+            let emitted = row.mark == Mark::Point || !out.points_only();
+            if emitted && !charges.is_empty() {
+                let dt = math::max(row.time - last_time, 0.0);
+                for (k, ((_, _, kind), device)) in recorded_sources.iter().zip(&mut devices).enumerate() {
+                    if matches!(kind, RecordedSource::CurrentDevice(_)) {
+                        let (col, _, before) = charges[k];
+                        device.row(row.time, values[col], dt * (before + values[col]), row.mark);
+                    }
+                }
+                for (col, twice, before) in &mut charges {
+                    let current = values[*col];
+                    *twice += dt * (*before + current);
+                    *before = current;
+                }
+                last_time = row.time;
+            }
             out.row(&values, row.mark)?;
-            kept += u64::from(row.mark == Mark::Point || !out.points_only());
+            kept += u64::from(emitted);
         }
         Ok(kept)
     };
-    sim.keep_rows(wanted.unknowns());
+    let finalize_sources = |sim: &Simulator, charges: &[(usize, f64, f64)], devices: &[DeviceCharge], dst: &mut (bool, Vec<SourceCharge>)| {
+        if recorded_sources.is_empty() {
+            *dst = (false, Vec::new());
+            return;
+        }
+        let charges: Vec<f64> = charges.iter().map(|c| 0.5 * c.1).collect();
+        let mut branch_emitted = HashMap::new();
+        for ((_, _, kind), charge) in recorded_sources.iter().zip(&charges) {
+            if let RecordedSource::Branch(u) = kind {
+                branch_emitted.insert(*u, *charge);
+            }
+        }
+        let by_branch: HashMap<Unknown, SourceChargeSummary> = sim
+            .source_charge_summaries(&branch_emitted)
+            .into_iter()
+            .map(|s| (s.unknown, s))
+            .collect();
+        let mut out_list = Vec::with_capacity(recorded_sources.len());
+        let mut any_undrawn = false;
+        for (k, ((_, name, kind), charge)) in recorded_sources.iter().zip(&charges).enumerate() {
+            let (undrawn_steps, q_mismatch_c, undrawn_bound_c) = match kind {
+                RecordedSource::Branch(u) => match by_branch.get(u) {
+                    Some(s) => (s.undrawn_steps, s.q_mismatch_c.map(plain), s.undrawn_bound_c.map(plain)),
+                    None => (0, None, None),
+                },
+                RecordedSource::CurrentDevice(dev) => {
+                    let n_undrawn = if tracks_sources { sim.undrawn_recorded_steps() } else { 0 };
+                    let s = {
+                        let d = devices.get(k).copied().unwrap_or_default();
+                        SourceChargeSummary::for_current_source(*dev, n_undrawn, d.varies, 0.5 * d.twice_known, *charge)
+                    };
+                    (s.undrawn_steps, s.q_mismatch_c.map(plain), s.undrawn_bound_c.map(plain))
+                }
+            };
+            any_undrawn |= undrawn_steps > 0;
+            out_list.push(SourceCharge {
+                name: name.clone(),
+                charge_c: plain(*charge),
+                q_mismatch_c,
+                undrawn_bound_c,
+            });
+        }
+        *dst = (tracks_sources && any_undrawn, out_list);
+    };
+    sim.keep_rows_from(wanted.unknowns(), start);
     let columns = wanted.signals.len() as u64 + 1;
     // Points and time at the last looks, as far back as the next one goes, and the numbers since.
     let (mut points, mut looks, mut numbers) = (0, VecDeque::from([(0, sim.time())]), 0);
@@ -763,7 +937,9 @@ fn transient(
         let limit = if sim.time() < start { start } else { stop };
         if let Err(e) = sim.propose(limit) {
             // All that was found is handed out before the run ends.
-            record(sim, out, true)?;
+            let r = record(sim, out, true);
+            finalize_sources(sim, &charges, &devices, tran_sources);
+            r?;
             return Err(match e {
                 sumac_engine::Error::Cancelled => {
                     Error::new(ErrorKind::Cancelled, format!("cancelled at t = {:e} s of {stop:e} s", sim.time()))
@@ -772,9 +948,15 @@ fn transient(
             });
         }
         sim.commit(false);
-        let written = record(sim, out, false)?;
-        (recorded, rows) = (recorded + u64::from(sim.time() >= start), rows + written);
-        numbers += written * columns;
+        if let Err(e) = (|| -> Result<(), Error> {
+            let written = record(sim, out, false)?;
+            (recorded, rows) = (recorded + u64::from(sim.time() >= start), rows + written);
+            numbers += written * columns;
+            Ok(())
+        })() {
+            finalize_sources(sim, &charges, &devices, tran_sources);
+            return Err(e);
+        }
         progress(sim.time(), sim.stats().accepted);
         points += 1;
         if points - looks[looks.len() - 1].0 == WINDOW || numbers >= NUMBERS {
@@ -783,7 +965,9 @@ fn transient(
                 let (last, covered) = (points - before, sim.time() - since);
                 let each = columns as f64 * if recorded == 0 { 1.0 } else { rows as f64 / recorded as f64 };
                 if runaway(covered, last, sim.time(), (start, stop, max_step), each) {
-                    record(sim, out, true)?;
+                    let r = record(sim, out, true);
+                    finalize_sources(sim, &charges, &devices, tran_sources);
+                    r?;
                     return Err(endless(sim, last, covered, (start, stop), each));
                 }
                 looks.pop_front();
@@ -792,7 +976,9 @@ fn transient(
             numbers = 0;
         }
     }
-    record(sim, out, true).map(|_| ())
+    let r = record(sim, out, true);
+    finalize_sources(sim, &charges, &devices, tran_sources);
+    r.map(|_| ())
 }
 
 /// The list of frequencies is made before the first is solved: one that does
@@ -898,6 +1084,36 @@ fn short_name(a: &Analysis) -> &'static str {
         Analysis::Sens { .. } => "sens",
         Analysis::Pz { .. } => "pz",
         _ => "unknown",
+    }
+}
+
+/// What is known of the charge of a device whose current is recorded: see [`transient`].
+#[derive(Clone, Copy, Default)]
+struct DeviceCharge {
+    /// The last solved point, with the current there.
+    point: Option<(f64, f64)>,
+    /// Twice the charge of the rows since then, if there are any.
+    twice_within: Option<f64>,
+    /// How much the current has varied over steps without such rows, as a charge.
+    varies: f64,
+    twice_known: f64,
+}
+
+impl DeviceCharge {
+    /// A row with this `current`, after twice the charge `twice` since the row before.
+    fn row(&mut self, time: f64, current: f64, twice: f64, mark: Mark) {
+        if mark != Mark::Point {
+            *self.twice_within.get_or_insert(0.0) += twice;
+            return;
+        }
+        let within = self.twice_within.take();
+        if let Some((t, before)) = self.point.replace((time, current)) {
+            let dt = math::max(time - t, 0.0);
+            if within.is_none() {
+                self.varies += 0.5 * dt * (current - before).abs();
+            }
+            self.twice_known += within.map_or(dt * (before + current), |w| w + twice);
+        }
     }
 }
 

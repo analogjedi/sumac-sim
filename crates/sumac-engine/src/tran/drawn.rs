@@ -93,6 +93,13 @@ pub(crate) fn followed(reltol: f64) -> f64 {
     let loose = sumac_num::math::exp(0.2 * sumac_num::math::ln(reltol / 1e-3));
     (FOLLOWED * loose).min(0.5)
 }
+/// The same for plain trapezoidal steps (`preset=fast` with `method=trap`), where the logarithmic
+/// growth rate of `exp(s t)` is multiplied by `1 + (s h)^2 / 12 + O((s h)^4)`: keeping
+/// `(s h)^2 / 12 <= 3 reltol` (`s h / 2 <= sqrt(9 reltol)`) matches `0.3 %` at `reltol = 1e-3` and
+/// tightens with `sqrt(reltol)`.
+pub(crate) fn followed_fast_trap(reltol: f64) -> f64 {
+    (9.0 * reltol).sqrt().min(0.5)
+}
 /// So many times a step is made four times shorter to find one that can follow. What grows
 /// faster than that is left to the test at the end of the step.
 const SHORTER: usize = 6;
@@ -107,6 +114,12 @@ const PASSES_AIMED: usize = 12;
 /// The slope in time of a device that contains the time is taken over twice this part of the
 /// time over which the slopes of the unknowns are.
 pub(super) const LOOK_BACK: f64 = 1.0 / 16.0;
+
+/// The drawn end of a step without a past has to prove itself if something in it is this many times as
+/// large as ever before and as at the undrawn end: see [`Stepper::stands`]. Just behind a clamp as steep as
+/// `exp(v / 0.26 mV)` the derivatives from before it ask for 1e77 V, and next to that every later
+/// correction is small.
+const LOST: f64 = 3.0;
 
 /// What the drawing needs besides the arrays of the step. Kept from step to step to spare the
 /// allocation.
@@ -137,7 +150,7 @@ pub(super) struct Drawing {
     /// The end of the step before it was drawn, with all that belongs to it.
     before: Undrawn,
     /// The terms of the error of the state drawn last, in the order of [`ErrorTerm`].
-    terms: [f64; ErrorTerm::NAMES.len()],
+    pub(super) terms: [f64; ErrorTerm::NAMES.len()],
 }
 
 #[derive(Default)]
@@ -697,6 +710,28 @@ impl Stepper {
         // Where nothing grows, as in most circuits, one answer does for many steps.
         let long = greater(self.growth.next, h).min(self.max_step);
         g.spare = self.grows_slowly(core, SPARE * long, &mut g.harmless)?;
+        if !g.spare && !self.draws && self.slopes_at != self.committed() {
+            let near = core.eq.declared
+                && self
+                    .committed()
+                    .iter()
+                    .zip(&self.slopes_at)
+                    .zip(&core.eq.bend)
+                    .all(|((x, at), bend)| (x - at).abs() <= SAME * bend);
+            if !near {
+                let from = self.from();
+                match &self.departure {
+                    Some(d) if self.gone_back => self.x1.copy_from_slice(&d.landing),
+                    _ => self.x1.copy_from_slice(self.history.newest()),
+                }
+                core.drive.at(from, &mut self.drive);
+                self.evaluate(core, from, 0.0, true, Limiting::On);
+                g.id = self.slopes_id;
+                g.at.clone_from(&self.slopes_at);
+                g.memory.clone_from(&self.values.memory);
+                g.spare = self.grows_slowly(core, SPARE * long, &mut g.harmless)?;
+            }
+        }
         let mut length = h;
         if g.spare {
             (g.clear, g.next) = (long, 4.0 * long);
@@ -741,7 +776,11 @@ impl Stepper {
     /// that of a short step.
     fn grows_slowly(&mut self, core: &mut Core, h: f64, harmless: &mut Option<Reference>) -> Result<bool, Error> {
         let Some(signs) = self.signs.take() else { return Ok(true) };
-        let alpha = followed(core.opt.reltol) * 2.0 / h;
+        let fast_trap = !self.draws
+            && core.opt.preset == sumac_circuit::Preset::Fast
+            && core.opt.method == sumac_circuit::Integration::Trapezoidal;
+        let part = if fast_trap { followed_fast_trap(core.opt.reltol) } else { followed(core.opt.reltol) };
+        let alpha = part * 2.0 / h;
         let known = harmless.as_ref().filter(|known| known.short == signs.short).unwrap_or(&signs);
         let checked = match self.factor_for(core, alpha, FactorFor::Growth)? {
             true => self.check_signs(core, alpha, Some(known))?,
@@ -907,7 +946,7 @@ impl Stepper {
             if !self.factor(core, alpha)? || self.turns(core, alpha, s)? {
                 break;
             }
-            let renewed = core.stats.renewed;
+            let (renewed, tested) = (core.stats.renewed, core.stats.tested);
             if h >= 2.0 * self.instant(t1) {
                 // What the error of the two stages does to the currents of sources, once it is
                 // drawn. The current through any resistance into any capacitance is off by half
@@ -963,6 +1002,14 @@ impl Stepper {
             match found {
                 // A solution that needed other pivots has other signs as well.
                 Found::Yes if core.stats.renewed != renewed && self.turns(core, alpha, s)? => break,
+                // Accepted at once it is where the drawing took it.
+                Found::Yes
+                    if (look > 0 || core.stats.tested > tested + 1)
+                        && self.is_lost(&core.eq, &d.before.x)
+                        && !self.stands(core, t1, (solved, alpha), &d.before)? =>
+                {
+                    break
+                }
                 Found::Yes => {
                     self.finish(core, alpha);
                     (self.is_drawn, self.first_volts) = (true, volts);
@@ -974,6 +1021,35 @@ impl Stepper {
         }
         d.before.give_back(&core.eq, self);
         Ok(Attempt::Done { error, volts })
+    }
+
+    /// Whether the drawn end in `x1` is beyond everything so far, and the `undrawn` end is not: see [`LOST`].
+    fn is_lost(&self, eq: &Equations, undrawn: &[f64]) -> bool {
+        (1..self.x1.len()).any(|u| {
+            let size = greater(greater(self.size[u], undrawn[u].abs()), self.floor);
+            self.x1[u].abs() > LOST * size + NEAR * eq.least[u] && self.counts[u] > 0.0
+        })
+    }
+
+    /// Whether the drawn end in `x1` is a solution and not only where a correction has led: with its own
+    /// derivatives the equations of the undrawn end, solved with `solved`, have to leave it about where it
+    /// is. Its size tells nothing: a clamp at 12 V may well let go towards -2100 V, and there the
+    /// undrawn end is the wrong one. Either way the derivatives are then those of the end that is kept.
+    fn stands(&mut self, core: &mut Core, t1: f64, (solved, alpha): (f64, f64), undrawn: &Undrawn) -> Result<bool, Error> {
+        let (known, dx) = (self.known.clone(), self.dx.clone());
+        self.known.copy_from_slice(&undrawn.known);
+        let good = !self.evaluate(core, t1, solved, true, Limiting::Adopt) && self.factor(core, solved)? && self.back(core, Of::Residual);
+        let stays = |u: usize| self.counts[u] <= 0.0 || self.dx[u].abs() <= 0.5 * self.x1[u].abs() + NEAR * core.eq.least[u];
+        let stands = good && (1..self.x1.len()).all(stays);
+        if !stands {
+            self.x1.copy_from_slice(&undrawn.x);
+            self.evaluate(core, t1, solved, true, Limiting::Adopt);
+            return Ok(false);
+        }
+        self.known = known;
+        let again = !self.evaluate(core, t1, alpha, true, Limiting::Adopt) && self.factor(core, alpha)?;
+        self.dx = dx;
+        Ok(again)
     }
 
     /// The slopes in time of the equations at the point in `x1`, where they have just been

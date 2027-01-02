@@ -100,6 +100,8 @@ fn help_is_given_for_the_run_command() {
         for option in [
             "raw",
             "stats",
+            "numeric",
+            "preset",
             "reltol",
             "temp",
             "param",
@@ -109,6 +111,7 @@ fn help_is_given_for_the_run_command() {
             "json",
             "quiet",
             "write-outside",
+            "include",
             "cycle-summary",
             "cycle-period",
             "cycle-source",
@@ -815,19 +818,23 @@ fn the_documented_commands_work_in_a_folder_with_a_blank() {
         }
     }
     // The examples of the command line, run as a reader would, at the root of the
-    // clone. The one with the SkyWater kit needs the kit, and takes long. Those
-    // with GF180MCU run where the kit is at the place that they name.
+    // clone. Those with the SkyWater kit need the kit, and take long. Those with
+    // GF180MCU and SG13G2 run where the kit is at the place that they name. The
+    // one that fetches the kits needs a network: tools/test_first_run.py tries it.
     let clone = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let root = std::env::var_os("SUMAC_REFEREE_ROOT").map_or(clone.join(".."), PathBuf::from);
     let gf180 = root.join("deps/gf180mcu/fd_pr/models/ngspice/design.spice").exists();
-    if !gf180 {
-        eprintln!("skipped the_documented_commands_work_in_a_folder_with_a_blank: no GF180MCU kit below {} for a part of it", root.display());
+    let ihp = root.join("deps/ihp-sg13g2/ihp-sg13g2/libs.tech/ngspice/models/cornerHBT.lib").exists();
+    for (there, kit) in [(gf180, "GF180MCU"), (ihp, "SG13G2")] {
+        if !there {
+            eprintln!("skipped the_documented_commands_work_in_a_folder_with_a_blank: no {kit} kit below {} for a part of it", root.display());
+        }
     }
     let line_of = |heading: &str| text.lines().position(|l| l == heading).expect(heading);
     let section = line_of("## Command line")..line_of("## C interface");
     let runs = |lines: &[&str]| {
         let names = |what| lines.iter().any(|l| l.contains(what));
-        !names("SKY130") && (gf180 || !names("GF180") && !names("examples/gf180"))
+        !names("SKY130") && !names("first-run") && (gf180 || !names("GF180") && !names("examples/gf180")) && (ihp || !names("IHP"))
     };
     let script: Vec<&str> = blocks
         .iter()
@@ -847,5 +854,199 @@ fn the_documented_commands_work_in_a_folder_with_a_blank() {
     assert!(done.status.success(), "{}", stderr(&done));
     assert!(folder.join("rc.raw").exists() && folder.join("rc.json").exists());
     assert_eq!(folder.join("gfinv.raw").exists() && folder.join("gf_doubler.raw").exists(), gf180);
+    assert_eq!(["ihp_ring.raw", "ihp_amplifier.raw", "ihp_devices.raw"].iter().all(|name| folder.join(name).exists()), ihp);
+    if ihp {
+        let models = root.join("deps/ihp-sg13g2/ihp-sg13g2/libs.tech/ngspice/models");
+        let models = models.to_str().unwrap();
+        let mm_deck = folder.join("ihp_mm.cir");
+        let mm_raw = folder.join("ihp_mm.raw");
+        std::fs::write(
+            &mm_deck,
+            "sg13g2 mismatch and osdi\n\
+             .osdi psp103_nqs.osdi\n\
+             .lib cornerCAP.lib cap_typ_mismatch\n\
+             va a 0 dc 0 ac 1\n\
+             xc1 a 0 cap_cmim w=10u l=10u mm_ok=1\n\
+             xc2 a 0 cap_cmim w=10u l=10u mm_ok=1\n\
+             xc3 a 0 0 cap_rfcmim w=10u l=10u wfeed=3u mm_ok=1\n\
+             .control\n\
+             pre_osdi psp103_nqs.osdi\n\
+             ac lin 1 1g 1g\n\
+             .endc\n\
+             .end\n",
+        )
+        .unwrap();
+        let o = sumac(&["run", mm_deck.to_str().unwrap(), "-I", models, "--raw", mm_raw.to_str().unwrap(), "--quiet"]);
+        assert!(o.status.success(), "{}", stderr(&o));
+        let warn = stderr(&o);
+        assert!(warn.contains("'.osdi'") && warn.contains("'osdi'"), "{warn}");
+
+        let mos_ok = folder.join("ihp_mos_ok.cir");
+        let mos_raw = folder.join("ihp_mos_ok.raw");
+        std::fs::write(
+            &mos_ok,
+            "mos\n.lib cornerMOSlv.lib mos_tt\nvd d 0 1.2\nxm d d 0 0 sg13_lv_nmos w=1u l=0.13u\n.op\n.end\n",
+        )
+        .unwrap();
+        let o_mos = sumac(&["run", mos_ok.to_str().unwrap(), "-I", models, "--raw", mos_raw.to_str().unwrap(), "--quiet"]);
+        assert!(o_mos.status.success(), "{}", stderr(&o_mos));
+
+        for (deck_text, expected) in [
+            (
+                "mos_nqs\n.lib cornerMOSlv.lib mos_tt\nvd d 0 1.2\nxm d d 0 0 sg13_lv_nmos w=1u l=0.13u rfmode=1\n.op\n.end\n",
+                &["'pspnqs103va'", "subcircuit 'sg13_lv_nmos'"][..],
+            ),
+            (
+                "res\n.lib cornerRES.lib res_typ\nva a 0 1\nxr a 0 0 rsil w=1u l=5u b=0\n.op\n.end\n",
+                &["warning:", "'b'", "'r3_cmc'", "subcircuit 'rsil'"],
+            ),
+        ] {
+            let bad = folder.join("ihp_bad.cir");
+            std::fs::write(&bad, deck_text).unwrap();
+            let o = sumac(&["run", bad.to_str().unwrap(), "-I", models, "--quiet"]);
+            assert_eq!(o.status.code(), Some(1), "{}", stderr(&o));
+            let said = stderr(&o);
+            for needle in expected {
+                assert!(said.contains(needle), "missing {needle} in: {said}");
+            }
+        }
+    }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn search_folders_for_bare_library_and_include_names() {
+    let folder = scratch("search-folders");
+    let (work, kit_a, kit_b) = (folder.join("work"), folder.join("kit_a"), folder.join("kit_b"));
+    for d in [&work, &kit_a, &kit_b] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(kit_a.join("corner.lib"), ".lib typ\n.include \"mod.inc\"\n.endl\n").unwrap();
+    std::fs::write(kit_a.join("mod.inc"), "r1 a 0 1k\n").unwrap();
+    std::fs::write(kit_b.join("corner.lib"), ".lib typ\nr1 a 0 4k\n.endl\n").unwrap();
+    std::fs::write(kit_b.join("extra.inc"), "r2 a 0 1k\n").unwrap();
+    let deck = work.join("deck.cir");
+    std::fs::write(&deck, "ihp style\n.lib corner.lib typ\n.include extra.inc\nv1 a 0 2\n.op\n.end\n").unwrap();
+    let out = work.join("out.raw");
+    fn s(p: &Path) -> &str {
+        p.to_str().unwrap()
+    }
+    let (short_a, long_b) = (format!("-I{}", s(&kit_a)), format!("--include={}", s(&kit_b)));
+
+    for form in [vec!["-I", s(&kit_a), "--include", s(&kit_b)], vec![short_a.as_str(), long_b.as_str()]] {
+        let mut args = vec!["run", s(&deck), "--raw", s(&out), "--quiet"];
+        args.extend(form);
+        let o = sumac(&args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        let plots = raw::read(&out).unwrap();
+        // 2 V across two 1 kOhm resistors in parallel -> -4 mA from v1.
+        assert!((plots[0].signal("i(v1)").unwrap()[0] - -4e-3).abs() < 1e-12);
+    }
+
+    // Files found through -I remain protected from being overwritten as outputs.
+    let corner = kit_a.join("corner.lib");
+    let clobber = sumac(&["run", s(&deck), "-I", s(&kit_a), "-I", s(&kit_b), "--raw", s(&corner)]);
+    assert_eq!(clobber.status.code(), Some(1));
+    assert!(stderr(&clobber).contains("not overwriting"), "{}", stderr(&clobber));
+
+    for bad in [&["run", "a.cir", "-I"][..], &["run", "a.cir", "--include"], &["run", "a.cir", "--include="]] {
+        assert_eq!(sumac(bad).status.code(), Some(2), "{bad:?}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn numeric_and_preset_flags_follow_precedence_and_defaults() {
+    let strip_date = |bytes: &[u8]| -> Vec<u8> {
+        let mut res = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i..].starts_with(b"Date:") {
+                if let Some(nl) = bytes[i..].iter().position(|&b| b == b'\n') {
+                    i += nl + 1;
+                    continue;
+                }
+            }
+            res.push(bytes[i]);
+            i += 1;
+        }
+        res
+    };
+
+    let help = sumac(&["--help"]);
+    assert!(help.status.success());
+    let help_txt = String::from_utf8_lossy(&help.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(help_txt.contains("today the same as strict") && help_txt.contains("today the same as golden"), "{help_txt}");
+
+    for bad in [
+        &["run", "a.cir", "--numeric"][..],
+        &["run", "a.cir", "--numeric="],
+        &["run", "a.cir", "--numeric", "fuzzy"],
+        &["run", "a.cir", "--numeric=fuzzy"],
+        &["run", "a.cir", "--preset"],
+        &["run", "a.cir", "--preset="],
+        &["run", "a.cir", "--preset", "turbo"],
+        &["run", "a.cir", "--preset=turbo"],
+    ] {
+        let o = sumac(bad);
+        assert_eq!(o.status.code(), Some(2), "{bad:?}: {}", stderr(&o));
+    }
+
+    let (deck, out, stats) = (scratch("modes.cir"), scratch("modes.raw"), scratch("modes.json"));
+    let base = "rc_modes\nv1 a 0 pulse(0 1 1u 10n 10n 5u 12u)\nr1 a b 1k\nc1 b 0 1n\nc2 a 0 1p\n.tran 2u 24u\n";
+    std::fs::write(&deck, format!("{base}.end\n")).unwrap();
+    let path = |p: &PathBuf| p.to_str().unwrap().to_string();
+    let run_with = |extra: &[&str]| -> (Vec<u8>, String, String) {
+        let mut args = vec![
+            "run".to_string(),
+            path(&deck),
+            "--raw".into(),
+            path(&out),
+            "--stats".into(),
+            path(&stats),
+            "--quiet".into(),
+        ];
+        args.extend(extra.iter().map(|s| s.to_string()));
+        let o = sumac(&args.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(o.status.success(), "{extra:?}: {}", stderr(&o));
+        (strip_date(&std::fs::read(&out).unwrap()), std::fs::read_to_string(&stats).unwrap(), stderr(&o))
+    };
+
+    let (b_def, j_def, err_def) = run_with(&[]);
+    assert!(err_def.is_empty(), "default run emitted unexpected stderr: {err_def}");
+    assert!(j_def.contains("\"numeric\":\"strict\",\"preset\":\"golden\""), "{j_def}");
+    assert!(!j_def.contains("numeric_asked") && !j_def.contains("preset_asked"), "{j_def}");
+    assert!(j_def.contains("\"undrawn_sources\":false"), "{j_def}");
+    assert!(j_def.contains("\"q_mismatch_c\":null,\"undrawn_bound_c\":null"), "{j_def}");
+    let (_, j_pts, _) = run_with(&["--points-only"]);
+    assert!(j_pts.contains("\"q_mismatch_c\":null,\"undrawn_bound_c\":null"), "{j_pts}");
+
+    let (b_sg1, _, err_sg1) = run_with(&["--numeric", "STRICT", "--preset", "Golden"]);
+    let (b_sg2, _, _) = run_with(&["--numeric=strict", "--preset=golden"]);
+    let (b_acc, j_acc, err_acc) = run_with(&["--preset=ACCURATE"]);
+    let (b_rep, _, err_rep) = run_with(&["--preset", "FAST", "--preset=golden"]);
+    assert!(err_sg1.is_empty() && err_rep.is_empty(), "{err_sg1} / {err_rep}");
+    assert!(err_acc.contains("preset=accurate runs the golden path"), "{err_acc}");
+    assert_eq!(b_def, b_sg1);
+    assert_eq!(b_def, b_sg2);
+    assert_eq!(b_def, b_acc);
+    assert_eq!(b_def, b_rep);
+    assert!(j_acc.contains("\"preset\":\"golden\",\"preset_asked\":\"accurate\""), "{j_acc}");
+
+    // Netlist `.options preset=fast` is respected when CLI omits `--preset`, and overridden when CLI passes `--preset=golden`.
+    std::fs::write(&deck, format!("{base}.options numeric=certified preset=fast\n.end\n")).unwrap();
+    let (b_card_fast, j_card_fast, err_card_fast) = run_with(&[]);
+    assert!(
+        j_card_fast.contains("\"numeric\":\"strict\",\"numeric_asked\":\"certified\",\"preset\":\"fast\""),
+        "{j_card_fast}"
+    );
+    assert!(j_card_fast.contains("\"undrawn_sources\":true"), "{j_card_fast}");
+    assert!(j_card_fast.contains("\"source_charges\":{\"i(v1)\":"), "{j_card_fast}");
+    assert!(err_card_fast.contains("numeric=certified runs the strict path"), "{err_card_fast}");
+    assert!(err_card_fast.contains("preset=fast uses plain second-order"), "{err_card_fast}");
+    assert!(b_card_fast.len() < b_def.len(), "fast raw should omit WITHIN rows");
+    let (b_override, j_override, err_override) = run_with(&["--numeric=strict", "--preset=golden"]);
+    assert_eq!(b_override, b_def);
+    assert!(err_override.is_empty(), "{err_override}");
+    assert!(j_override.contains("\"numeric\":\"strict\",\"preset\":\"golden\""), "{j_override}");
 }

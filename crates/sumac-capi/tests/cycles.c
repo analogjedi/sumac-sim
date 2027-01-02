@@ -2,7 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-/* Exercises `sumac_circuit_tran_cycles` across C interface 0.6:
+/* Exercises `sumac_circuit_tran_cycles` across C interface 0.7:
  *   cycles check
  *       verifies charge balance, partial trailing cycles, callback stop, max_rows,
  *       re-entrancy refusal and argument validation.
@@ -116,7 +116,7 @@ static int self_check(void) {
     double total_q = 0.0, expected_q = 0.0;
     size_t j;
 
-    if (sumac_api_version() != 6) return fail("expected C interface 0.6");
+    if (sumac_api_version() != 7) return fail("expected C interface 0.7");
     if (sumac_circuit_create(&c) != SUMAC_OK) return fail("create failed");
     if (sumac_circuit_load_string(c, pulsed, "load.cir") != SUMAC_OK)
         return fail(sumac_circuit_error(c));

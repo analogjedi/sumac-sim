@@ -13,7 +13,7 @@ use crate::card::{Card, Pair};
 use crate::controlled;
 use crate::deck::card_without_dot;
 use crate::expr::{self, brief, fault, is_blank, skip_blanks, skip_group, Res};
-use crate::models::ModelRef;
+use crate::models::{describe, ModelRef};
 use crate::random;
 use crate::scope::{Context, Formula, PlainSize, Scope, ELEMENT};
 use crate::sources::SourceForm;
@@ -161,7 +161,7 @@ const CAPACITOR: Table = {
         ("ic", "ic", AsIs),
         ("temp", "temp", AsIs),
         ("dtemp", "dtemp", AsIs),
-        ("scale", "scale", Only(1.0)),
+        ("scale", "scale", AsIs),
         ("bv_max", "bv_max", NoEffect),
     ]
 };
@@ -268,6 +268,53 @@ const MOSFET: Table = {
     ]
 };
 
+const PSP103: Table = {
+    use Rule::*;
+    &[
+        ("l", "l", AsIs),
+        ("w", "w", AsIs),
+        ("sa", "sa", AsIs),
+        ("sb", "sb", AsIs),
+        ("sd", "sd", AsIs),
+        ("sca", "sca", AsIs),
+        ("scb", "scb", AsIs),
+        ("scc", "scc", AsIs),
+        ("sc", "sc", AsIs),
+        ("nf", "nf", AsIs),
+        ("ngcon", "ngcon", AsIs),
+        ("xgw", "xgw", AsIs),
+        ("nrs", "nrs", AsIs),
+        ("nrd", "nrd", AsIs),
+        ("jw", "jw", AsIs),
+        ("delvto", "delvto", AsIs),
+        ("delvt0", "delvto", AsIs),
+        ("factuo", "factuo", AsIs),
+        ("delvtoedge", "delvtoedge", AsIs),
+        ("factuoedge", "factuoedge", AsIs),
+        ("absource", "absource", AsIs),
+        ("lssource", "lssource", AsIs),
+        ("lgsource", "lgsource", AsIs),
+        ("abdrain", "abdrain", AsIs),
+        ("lsdrain", "lsdrain", AsIs),
+        ("lgdrain", "lgdrain", AsIs),
+        ("as", "as", AsIs),
+        ("ps", "ps", AsIs),
+        ("ad", "ad", AsIs),
+        ("pd", "pd", AsIs),
+        ("mult", "mult", AsIs),
+        ("trise", "trise", AsIs),
+        ("dtemp", "trise", AsIs),
+        ("dta", "dta", AsIs),
+        ("ifactor", "ifactor", AsIs),
+        ("cfactor", "cfactor", AsIs),
+        ("temp", "temp", AsIs),
+        ("off", "off", AsIs),
+        ("icvds", "icvds", AsIs),
+        ("icvgs", "icvgs", AsIs),
+        ("icvbs", "icvbs", AsIs),
+    ]
+};
+
 /// What a source is asked for by name.
 const SOURCE: Table = &[("dc", "dc", Rule::AsIs), ("ac", "ac", Rule::AsIs), ("acmag", "ac", Rule::AsIs), ("acphase", "acphase", Rule::AsIs), ("m", "m", Rule::AsIs)];
 
@@ -282,6 +329,7 @@ fn table(letter: char) -> (Table, &'static str) {
         'd' => (DIODE, ""),
         'q' => (BJT, ""),
         'm' => (MOSFET, ""),
+        'n' => (PSP103, ""),
         _ => (&[], ""),
     }
 }
@@ -335,7 +383,6 @@ pub(crate) struct Builder<'s, 'd> {
 const UNSUPPORTED: &[(char, &str)] = &[
     ('a', "XSPICE code models"),
     ('j', "JFETs"),
-    ('n', "compiled Verilog-A models"),
     ('o', "lossy transmission lines"),
     ('p', "coupled transmission lines"),
     ('t', "transmission lines"),
@@ -422,6 +469,7 @@ impl<'d> Builder<'_, 'd> {
             'd' => self.diode(&mut card)?,
             'q' => self.bjt(&mut card)?,
             'm' => self.mosfet(&mut card)?,
+            'n' => self.verilog_a(&mut card)?,
             's' | 'w' => self.switch(&mut card, letter)?,
             'x' => self.call(&mut card)?,
             _ => {
@@ -431,6 +479,55 @@ impl<'d> Builder<'_, 'd> {
             }
         };
         Ok(Element { name, line, form })
+    }
+
+    /// An `N` element, which ngspice hands to a compiled Verilog-A model. Here it takes the
+    /// built-in `psp103va`. Any other model is looked up first, so that the message names it and
+    /// the subcircuit of the kit around it.
+    fn verilog_a(&mut self, card: &mut Card<'d>) -> Res<'d, Form<'d>> {
+        let name = card.words[0];
+        let off = card.take_flag("off");
+        let where_ = self.scope.in_subckt(self.ctx);
+        let model_at = if card.words.get(5).is_some_and(|w| self.scope.is_model(self.ctx, w)) {
+            Some(5)
+        } else if card.words.len() >= 4 {
+            Some(card.words.len() - 1)
+        } else if card.words.len() == 3 && self.scope.is_model(self.ctx, card.words[2]) {
+            Some(2)
+        } else {
+            None
+        };
+        if let Some(at) = model_at {
+            let model_name = card.words[at];
+            let found = self.scope.find_model(self.ctx, model_name, &[])?;
+            if found.kind == ModelKind::Psp103va {
+                if at != 5 {
+                    let has = at.saturating_sub(1);
+                    return fault(card.text, format!("'{name}' needs 4 nodes, but has {has}"));
+                }
+                if let Some(&extra) = card.words.get(at + 1) {
+                    return self.unexpected(card, extra);
+                }
+                let mut out = Simple::new(Kind::Mosfet, self.nodes(card, 4)?);
+                out.model = Some(self.model(model_name, &[ModelKind::Psp103va])?);
+                if off {
+                    out.params.push(Value {
+                        name: "off",
+                        rule: Rule::AsIs,
+                        formula: Formula::number("off", 1.0),
+                    });
+                }
+                self.initial(card, &["icvds", "icvgs", "icvbs"], &mut out)?;
+                self.params(card, PSP103, &mut out)?;
+                return Ok(Form::Simple(out));
+            }
+            let what = describe(found.kind);
+            return fault(
+                model_name,
+                format!("'{name}': an N element takes a model of type psp103va, and '{model_name}'{where_} describes {what}"),
+            );
+        }
+        fault(name, format!("'{name}' needs 4 nodes and a model of type psp103va{where_}"))
     }
 
     /// An expression that belongs to the element being read.
@@ -589,7 +686,8 @@ impl<'d> Builder<'_, 'd> {
             if f.at == text && card.words.contains(&text) && f.message.starts_with("unknown parameter") {
                 let models = self.ctx.visible().flat_map(|(_, b)| b.models.keys().map(|k| &**k));
                 let hint = did_you_mean(text, models);
-                f.message = format!("'{text}' is neither a value, nor a parameter, nor a model{hint}");
+                let where_ = self.scope.in_subckt(self.ctx);
+                f.message = format!("'{text}' is neither a value, nor a parameter, nor a model{where_}{hint}");
             }
             f
         })
@@ -674,6 +772,7 @@ impl<'d> Builder<'_, 'd> {
                 "l" => live.l = Some(p.formula),
                 "w" => live.w = Some(p.formula),
                 "bv_max" => {}
+                "scale" if gives == Gives::Capacitance => live.scale = Some(p.formula),
                 "scale" if p.formula.constant() == Some(1.0) => {}
                 other => return fault(p.formula.text, format!("'{name}' depends on voltages, so '{other}' is not supported")),
             }

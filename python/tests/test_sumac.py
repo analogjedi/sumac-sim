@@ -1012,6 +1012,70 @@ class Stepping(unittest.TestCase):
             t.join()
         self.assertEqual(failures, [])
 
+    def test_numeric_and_preset_modes(self):
+        self.assertEqual((sumac.NUMERIC_STRICT, sumac.NUMERIC_CERTIFIED), (0, 1))
+        self.assertEqual((sumac.PRESET_GOLDEN, sumac.PRESET_ACCURATE, sumac.PRESET_FAST), (0, 1, 2))
+        netlist = "t\nv1 in 0 pulse(0 1 1u 1n 1n 5u 12u)\nr1 in out 1k\nc1 out 0 1n\nc2 in 0 1n\n.tran 2u 24u\n.end\n"
+        r_def = sumac.loads(netlist).run()
+        r_sg = sumac.loads(netlist, numeric="strict", preset="golden").run()
+        r_acc = sumac.loads(netlist, preset="accurate").run()
+        r_int = sumac.loads(netlist, numeric=sumac.NUMERIC_STRICT, preset=sumac.PRESET_ACCURATE).run()
+        for other in (r_sg, r_acc, r_int):
+            self.assertEqual(r_def["tran"].marks, other["tran"].marks)
+            for sig in ("time", "v(in)", "v(out)", "i(v1)"):
+                self.assertEqual(bytes(memoryview(r_def["tran"][sig])), bytes(memoryview(other["tran"][sig])))
+
+        c = sumac.loads(netlist)
+        with self.assertRaises(TypeError):
+            c.option("preset", True)
+        with self.assertRaises(TypeError):
+            c.option("numeric", False)
+        with self.assertRaises(TypeError):
+            c.option("preset", None)
+        with self.assertRaises(TypeError):
+            c.option("numeric", None)
+        with self.assertRaises(sumac.ArgumentError):
+            c.option("preset", "turbo")
+        with self.assertRaises(sumac.ArgumentError):
+            c.option("numeric", "fuzzy")
+
+        c_bool = sumac.loads(netlist, stability=False)
+        c_bool.option("stability", True)
+        c_bool.option("stability", False)
+        c_bool.run()
+
+        c_upper = sumac.loads(netlist, numeric="CERTIFIED", preset="Accurate")
+        r_upper = c_upper.run()
+        self.assertTrue(any("numeric=certified runs the strict path" in w for w in c_upper.warnings))
+        self.assertTrue(any("preset=accurate runs the golden path" in w for w in c_upper.warnings))
+        u_stats = r_upper.stats["analyses"][0]
+        self.assertEqual(
+            (u_stats["numeric"], u_stats["numeric_asked"], u_stats["preset"], u_stats["preset_asked"]),
+            ("strict", "certified", "golden", "accurate"),
+        )
+
+        # Netlist `.options` is not shadowed when Python passes neither keyword.
+        card_fast = netlist.replace(".end\n", ".options numeric=certified preset=fast\n.end\n")
+        c_fast = sumac.loads(card_fast)
+        r_fast = c_fast.run()
+        tran_stats = r_fast.stats["analyses"][0]
+        self.assertEqual(
+            (tran_stats["numeric"], tran_stats["numeric_asked"], tran_stats["preset"]),
+            ("strict", "certified", "fast"),
+        )
+        self.assertNotIn("preset_asked", tran_stats)
+        self.assertTrue(tran_stats["undrawn_sources"])
+        self.assertIn("i(v1)", tran_stats["source_charges"])
+        self.assertLess(len(r_fast["tran"]["time"]), len(r_def["tran"]["time"]))
+        self.assertTrue(any("plain second-order" in w for w in c_fast.warnings))
+
+        # Stepping host (`Simulation.warnings`) receives the `preset=fast` warning too.
+        c_step = sumac.loads(netlist)
+        c_step.option("preset", "FAST")
+        sim_fast = c_step.simulation()
+        sim_fast.start(step=2e-6, stop=24e-6)
+        self.assertTrue(any("plain second-order" in w for w in sim_fast.warnings))
+
 
 class Examples(unittest.TestCase):
     def test_closed_loop_regulates(self):

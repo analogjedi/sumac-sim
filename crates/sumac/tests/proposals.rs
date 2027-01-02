@@ -7,7 +7,7 @@
 
 use sumac::circuit::Analysis;
 use sumac::{Design, LoadOptions, Simulation, TranSpec};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The circuits in `tests` on which something of a replaced proposal once lived on, each with what it was.
 const CIRCUITS: [(&str, usize); 6] = [
@@ -24,9 +24,31 @@ const CIRCUITS: [(&str, usize); 6] = [
     ("fuzz/found/creep-noise.cir", 250),
 ];
 
+/// Two clamps with a bias of amperes, which the undrawn methods search beyond the point that passes:
+/// what a proposal had noted about the rounding of their nodes was still there after it.
+const CLAMPS: [(&str, &str); 2] = [
+    (
+        "clamp, trbdf2",
+        "clamp\nB9 0 1 I=0.008753*max(0,sin(20360.8*time))^2\nRL 1 0 9.997e+06\nI2 0 1 4.696\n\
+         B1 1 0 I=4.696+0.5*((v(1)-24)+sqrt((v(1)-24)^2+1.956e-07))/0.06664\nC1 1 0 3.14e-13\n\
+         .options method=trbdf2 reltol=1e-3\n.tran 5u 1m\n.end\n",
+    ),
+    (
+        "clamp, gear",
+        "clamp\nVd d 0 pulse(0 1 8.849e-06 1n 1n 0.0001327 0.000295)\nRd d e 1k\nCd e 0 8.849e-09\n\
+         G1 0 1 e 0 0.003698\nRL 1 0 1.812e+06\nI2 0 1 19.65\n\
+         B1 1 0 I=19.65+0.5*((v(1)-24)+sqrt((v(1)-24)^2+3.774e-07))/0.02937\nC1 1 0 5.13e-13\n\
+         .options method=gear reltol=1e-3\n.tran 5u 1m\n.end\n",
+    ),
+];
+
 fn started(name: &str) -> (Simulation, TranSpec) {
-    let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests")).join(name);
-    let design = Design::load(&path, &LoadOptions::default()).unwrap();
+    let how = LoadOptions::default();
+    let design = match CLAMPS.iter().find(|c| c.0 == name) {
+        Some((_, text)) => Design::parse(text, Path::new("clamp.cir"), &how),
+        None => Design::load(&PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests")).join(name), &how),
+    }
+    .unwrap();
     let spec = |a: &Analysis| match *a {
         Analysis::Tran { step, stop, max_step, uic, .. } => Some(TranSpec { step, stop, max_step, uic }),
         _ => None,
@@ -70,7 +92,7 @@ fn steps(name: &str, count: usize, dice: Option<u64>) -> Vec<Vec<u64>> {
 
 #[test]
 fn a_proposal_that_is_replaced_leaves_nothing() {
-    for (name, count) in CIRCUITS {
+    for (name, count) in CIRCUITS.into_iter().chain(CLAMPS.map(|c| (c.0, 2000))) {
         let plain = steps(name, count, None);
         for seed in 1..=10 {
             let looked = steps(name, count, Some(seed));

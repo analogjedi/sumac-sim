@@ -14,7 +14,7 @@ use crate::number::show;
 use crate::sources::Timing;
 use crate::suggest::did_you_mean;
 use crate::Variant;
-use sumac_circuit::{Integration, Save, GROUND};
+use sumac_circuit::{Integration, Numeric, Preset, Save, GROUND};
 use std::collections::HashSet;
 
 /// Options with a number, as far as they mean something here.
@@ -57,7 +57,11 @@ impl<'d> Elaborator<'d> {
                 ("trap" | "trapezoidal", None) => self.circuit.options.method = Integration::Trapezoidal,
                 ("gear", None) => self.circuit.options.method = Integration::Gear2,
                 ("trbdf2", None) => self.circuit.options.method = Integration::TrBdf2,
-                (name, None) if name == "method" || DEFAULT_SIZES.iter().any(|(option, _)| *option == name) || NUMBERS.contains(&name) => {
+                (name, None)
+                    if matches!(name, "method" | "numeric" | "preset")
+                        || DEFAULT_SIZES.iter().any(|(option, _)| *option == name)
+                        || NUMBERS.contains(&name) =>
+                {
                     return fault(name, format!("option '{name}' needs a value"));
                 }
                 (name, None) => self.unknown_option(name)?,
@@ -97,7 +101,7 @@ impl<'d> Elaborator<'d> {
                 self.scope.warn(name, why);
             }
             _ => {
-                let hint = did_you_mean(name, NUMBERS.iter().copied().chain(["method"]));
+                let hint = did_you_mean(name, NUMBERS.iter().copied().chain(["method", "numeric", "preset"]));
                 self.scope.warn(name, format!("option '{name}' is not supported: ignored{hint}"));
             }
         }
@@ -106,13 +110,39 @@ impl<'d> Elaborator<'d> {
 
     fn option(&mut self, name: &'d str, value: &'d str, order: &mut Option<f64>) -> Res<'d, ()> {
         if name == "method" {
-            self.circuit.options.method = match value.trim_matches(['\'', '"']) {
+            let raw = value.trim_matches(['\'', '"']);
+            self.circuit.options.method = match raw.to_ascii_lowercase().as_str() {
                 "trap" | "trapezoidal" => Integration::Trapezoidal,
                 "gear" | "gear2" => Integration::Gear2,
                 "trbdf2" => Integration::TrBdf2,
                 other => {
                     let hint = did_you_mean(other, ["trap", "gear", "trbdf2"].into_iter());
-                    return fault(value, format!("unknown integration method '{other}'{hint}"));
+                    return fault(value, format!("unknown integration method '{raw}'{hint}"));
+                }
+            };
+            return Ok(());
+        }
+        if name == "numeric" {
+            let raw = value.trim_matches(['\'', '"']);
+            self.circuit.options.numeric = match raw.to_ascii_lowercase().as_str() {
+                "strict" => Numeric::Strict,
+                "certified" => Numeric::Certified,
+                lower => {
+                    let hint = did_you_mean(lower, ["strict", "certified"].into_iter());
+                    return fault(value, format!("unknown numeric mode '{raw}'{hint}"));
+                }
+            };
+            return Ok(());
+        }
+        if name == "preset" {
+            let raw = value.trim_matches(['\'', '"']);
+            self.circuit.options.preset = match raw.to_ascii_lowercase().as_str() {
+                "golden" => Preset::Golden,
+                "accurate" => Preset::Accurate,
+                "fast" => Preset::Fast,
+                lower => {
+                    let hint = did_you_mean(lower, ["golden", "accurate", "fast"].into_iter());
+                    return fault(value, format!("unknown preset '{raw}'{hint}"));
                 }
             };
             return Ok(());

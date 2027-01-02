@@ -1,0 +1,13 @@
+growing tank beside a time-dependent charge
+l1 osc 0 2.5u
+c2 osc 0 100p
+r3 osc 0 1k
+g1 osc 0 osc 0 -1.2m
+b1 osc 0 i='1u*v(osc)^3'
+ik 0 osc pulse(0 10p 0 1n 1n 10n 1)
+v2 x 0 1
+r2 x y 1k
+c3 y 0 q='1p*v(y)*(1+0.1*sin(628318*time))'
+.save v(osc) v(y) i(v2)
+.tran 0.2u 25u
+.end

@@ -4,8 +4,8 @@
 
 //! The netlists in `examples/`, run through the command as a newcomer runs them. The number that
 //! the comment at the head of each tells the reader to look for has to come out, digit for digit,
-//! and it has to agree with one that does not come from this simulator. Those in `examples/gf180`
-//! need the kit of that name.
+//! and it has to agree with one that does not come from this simulator. Those in `examples/gf180`,
+//! `examples/sky130` and `examples/ihp` need the kits of these names.
 
 #[path = "../../sumac/tests/tools/mod.rs"]
 mod tools;
@@ -39,13 +39,33 @@ impl Example {
         let text = std::fs::read_to_string(folder().join("gf180").join(name)).unwrap();
         let typical = "sm141064.spice\" typical";
         assert_eq!(text.matches(typical).count(), 1, "{name}");
-        let deck = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{corner}-{name}", std::process::id()));
         // An installed kit has the same files, which ended in .ngspice until 2025.
         let end = kit.extension().unwrap().to_str().unwrap();
         let asked = text.replace(typical, &format!("sm141064.spice\" {corner}")).replace(".spice\"", &format!(".{end}\""));
+        Example::changed(name, corner, text, &asked, "GF180", kit)
+    }
+
+    /// One of the examples for a kit whose library has the corner as its section, which `library` ends with.
+    /// Every `change` is made in the netlist, the comment stays.
+    fn of_kit(variable: &str, kit: &Path, name: &str, corner: [&str; 2], change: &[[&str; 2]]) -> Example {
+        let text = std::fs::read_to_string(folder().join(name)).unwrap();
+        let library = kit.file_name().unwrap().to_str().unwrap();
+        let [typical, other] = corner.map(|corner| format!("{library}\" {corner}\n"));
+        assert_eq!(text.matches(&typical).count(), 1, "{name}");
+        let mut asked = text.replace(&typical, &other);
+        for [old, new] in change {
+            assert!(asked.contains(old), "{name} has no '{old}'");
+            asked = asked.replace(old, new);
+        }
+        Example::changed(&name.replace('/', "-"), corner[1], text, &asked, variable, kit)
+    }
+
+    /// Runs what was made of an example, with the folder of the kit in the environment.
+    fn changed(name: &str, corner: &str, text: String, asked: &str, variable: &str, kit: &Path) -> Example {
+        let deck = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{}-{corner}-{name}", std::process::id()));
         std::fs::write(&deck, asked).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_sumac"));
-        command.env("GF180", kit.parent().unwrap());
+        command.env(variable, kit.parent().unwrap());
         let e = Example::simulate(name, &deck, text, command);
         std::fs::remove_file(deck).unwrap();
         e
@@ -158,6 +178,21 @@ fn period(e: &Example, signal: &str, middle: f64) -> f64 {
     (up[up.len() - 1] - up[up.len() - 11]) / 10.0
 }
 
+/// The mean of a signal over the last `long` seconds.
+fn mean(e: &Example, signal: &str, long: f64) -> f64 {
+    let (t, y) = (e.signal(TRAN, "time"), e.signal(TRAN, signal));
+    let from = t[t.len() - 1] - long;
+    let mut area = 0.0;
+    for k in 1..t.len() {
+        if t[k] > from {
+            let begin = t[k - 1].max(from);
+            let first = y[k - 1] + (y[k] - y[k - 1]) * (begin - t[k - 1]) / (t[k] - t[k - 1]);
+            area += (t[k] - begin) * (first + y[k]) / 2.0;
+        }
+    }
+    area / long
+}
+
 /// Judged by ngspice 47 at reltol 1e-5 and steps of at most 0.1 ps, whose period is 399.362 ps.
 fn ring() {
     let e = Example::run("ring.cir");
@@ -236,24 +271,31 @@ fn gf180_ring(kit: &Path) {
     }
 }
 
+/// The magnitude and the phase in degrees of v(out) at every frequency.
+fn response(e: &Example) -> (Vec<f64>, Vec<(f64, f64)>) {
+    let f = e.signal("AC Analysis", "frequency").chunks(2).map(|f| f[0]).collect();
+    let out = e.signal("AC Analysis", "out").chunks(2).map(|v| (v[0].hypot(v[1]), v[1].atan2(v[0]).to_degrees())).collect();
+    (f, out)
+}
+
+/// Where the magnitude has fallen to `to`, on the straight line between two rows, and the phase there.
+fn fallen(f: &[f64], out: &[(f64, f64)], to: f64) -> (f64, f64) {
+    let k = out.iter().position(|v| v.0 < to).unwrap();
+    let part = (out[k - 1].0 - to) / (out[k - 1].0 - out[k].0);
+    (f[k - 1] + (f[k] - f[k - 1]) * part, out[k - 1].1 + (out[k].1 - out[k - 1].1) * part)
+}
+
 /// Judged by ngspice 47, with `enable_noisy_r` set for the noise. Its unity gain comes from the
 /// same straight line between two rows.
 fn gf180_opamp(kit: &Path) {
     let e = Example::of_gf180(kit, "opamp.cir", "typical");
     assert_eq!(e.warnings, "");
-    let f: Vec<f64> = e.signal("AC Analysis", "frequency").chunks(2).map(|f| f[0]).collect();
-    let out: Vec<(f64, f64)> = e
-        .signal("AC Analysis", "out")
-        .chunks(2)
-        .map(|v| (v[0].hypot(v[1]), v[1].atan2(v[0]).to_degrees()))
-        .collect();
+    let (f, out) = response(&e);
     close("the gain", out[0].0, 44407.9, 5.0);
     e.says("44407 at 1 Hz", out[0].0);
     e.says("93 dB", 20.0 * out[0].0.log10());
-    let k = out.iter().position(|v| v.0 < 1.0).unwrap();
-    let part = (out[k - 1].0 - 1.0) / (out[k - 1].0 - out[k].0);
-    let unity = 1e-6 * (f[k - 1] + (f[k] - f[k - 1]) * part);
-    let phase = out[k - 1].1 + (out[k].1 - out[k - 1].1) * part;
+    let (unity, phase) = fallen(&f, &out, 1.0);
+    let unity = 1e-6 * unity;
     close("the frequency where the gain is 1", unity, 13.1922, 1e-3);
     close("the phase there", phase, -115.276, 0.01);
     e.says("13.2 MHz", unity);
@@ -296,6 +338,124 @@ fn gf180_doubler(kit: &Path) {
     e.says("93 %", 100.0 * got / given);
 }
 
+/// Judged by ngspice 47 at reltol 1e-5 and the same longest step.
+fn sky130_ring(kit: &Path) {
+    let areas = [[" ad=0.29 as=0.29 pd=2.58 ps=2.58", ""], [" ad=0.58 as=0.58 pd=4.58 ps=4.58", ""]];
+    for (corner, change, words, right) in [
+        ("tt", &[][..], "518.5 ps", 518.583),
+        ("ss", &[], "739.6 ps", 739.621),
+        ("ff", &[], "388.1 ps", 388.225),
+        ("tt", &areas, "445 ps", 444.933),
+    ] {
+        let e = Example::of_kit("SKY130", kit, "sky130/ring.cir", ["tt", corner], change);
+        assert_eq!(e.warnings, "");
+        let period = period(&e, "n1", 0.9) * 1e12;
+        // Without areas ngspice takes a negative capacitance for the side wall in forward bias.
+        close(&format!("the period, {corner}"), period, right, if change.is_empty() { 5e-4 } else { 2e-3 } * right);
+        e.says(words, period);
+        if words == "518.5 ps" {
+            e.says("23.6 ps", period / 22.0);
+            e.says("1.93 GHz", 1e3 / period);
+        }
+    }
+}
+
+/// Judged by ngspice 47, with `enable_noisy_r` set for the noise. The white noise of these
+/// transistors is not the same there, on purpose.
+fn sky130_opamp(kit: &Path) {
+    let e = Example::of_kit("SKY130", kit, "sky130/opamp.cir", ["tt"; 2], &[]);
+    assert_eq!(e.warnings, "");
+    let (f, out) = response(&e);
+    close("the gain", out[0].0, 4507.64, 0.5);
+    e.says("4508 at 1 Hz", out[0].0);
+    e.says("73 dB", 20.0 * out[0].0.log10());
+    let (unity, phase) = fallen(&f, &out, 1.0);
+    close("the frequency where the gain is 1", 1e-6 * unity, 14.5265, 1e-3);
+    close("the phase there", phase, -117.454, 0.01);
+    e.says("14.5 MHz", 1e-6 * unity);
+    e.says("-117 degrees", phase);
+    e.says("63 are left", 180.0 + phase);
+    let noise = e.signal("Noise Spectral Density Curves", "inoise_spectrum");
+    let frequency = e.signal("Noise Spectral Density Curves", "frequency");
+    let at = |f: f64| 1e9 * noise[frequency.iter().position(|&x| (x / f - 1.0).abs() < 1e-6).unwrap()];
+    close("the noise at 1 kHz", at(1e3), 404.936, 0.1);
+    close("the noise at 1 MHz", at(1e6), 28.106 * 1.025, 0.05);
+    e.says("405 nV/sqrt(Hz) at 1 kHz", at(1e3));
+    e.says("28.8 nV/sqrt(Hz) at 1 MHz", at(1e6));
+    let supply = -1e6 * e.signal("Operating Point", "i(vdd)")[0];
+    close("the supply current", supply, 131.630, 1e-2);
+    e.says("132 uA from vdd", supply);
+}
+
+/// Judged by ngspice 47: at rest, without the heat in everything, and with the heat by the slope of
+/// its DC sweep from -1 to 1 mV and at frequencies that the heat cannot follow. Its AC analysis has
+/// the heat with the wrong sign.
+fn ihp_amplifier(kit: &Path) {
+    let gain = |e: &Example| {
+        let (f, out) = response(e);
+        let fast = f.iter().position(|f| (f / 1e9 - 1.0).abs() < 1e-6).unwrap();
+        let bandwidth = fallen(&f[fast..], &out[fast..], out[fast].0 / 2f64.sqrt()).0;
+        [out[0].0, out[fast].0, 1e-9 * bandwidth]
+    };
+    for (corner, cold, fast, words) in [
+        ("hbt_typ", [5.044265, 5.043787, 79.41391], [4.93539, 79.08393], ["4.94 at 1 GHz", "79.0 GHz"]),
+        ("hbt_bcs", [5.596194, 5.595794, 90.0057], [5.455064, 89.69181], ["5.46 at 1 GHz", "89.6 GHz"]),
+        ("hbt_wcs", [4.586148, 4.585586, 70.74365], [4.50042, 70.39068], ["4.50 and", "70.4 GHz"]),
+    ] {
+        let run = |change: &[[&str; 2]]| Example::of_kit("IHP", kit, "ihp/amplifier.cir", ["hbt_typ", corner], change);
+        let e = run(&[["Nx=4", "Nx=4 selft=0"]]);
+        assert_eq!(e.warnings, "");
+        for (value, right) in gain(&e).into_iter().zip(cold) {
+            close(&format!("without the heat, {corner}"), value, right, 1e-6 * right);
+        }
+        if corner == "hbt_typ" {
+            e.says("5.04 at 1 kHz", gain(&e)[0]);
+        }
+        let e = run(&[]);
+        assert_eq!(e.warnings, "");
+        let [slow, at_1g, bandwidth] = gain(&e);
+        close(&format!("the gain at 1 GHz, {corner}"), at_1g, fast[0], 1e-3 * fast[0]);
+        close(&format!("the bandwidth, {corner}"), bandwidth, fast[1], 1e-3 * fast[1]);
+        e.says(words[0], at_1g);
+        e.says(words[1], bandwidth);
+        if corner == "hbt_typ" {
+            close("the gain at 1 kHz", slow, 5.87398, 1e-3);
+            e.says("5.87 at 1 kHz", slow);
+            e.says("13.9 dB", 20.0 * at_1g.log10());
+            let rest = |name| e.signal("Operating Point", name)[0];
+            close("the heat", rest("x1.t"), 12.21025, 1e-3);
+            e.says("12.2 K a transistor", rest("x1.t"));
+            close("the voltage of the pair", rest("c1") - rest("e"), 2.249870 - 0.7508338, 1e-5);
+            e.says("1.5 V, times", rest("c1") - rest("e"));
+            close("the supply current", -1e3 * rest("i(vcc)"), 10.99352, 1e-3);
+            e.says("11.0 mA from 2.5 V", -1e3 * rest("i(vcc)"));
+        }
+    }
+}
+
+/// Judged by ngspice 47 with the kit's own PSP 103, at reltol 1e-5 and steps of at most 0.1 ps.
+fn ihp_ring(kit: &Path) {
+    for (corner, change, words, right) in [
+        ("mos_tt", &[][..], "584.7 ps", 584.678),
+        ("mos_ss", &[], "717.0 ps", 716.980),
+        ("mos_ff", &[], "475.1 ps", 475.150),
+        ("mos_tt", &[["l=0.13u", "l=0.13u ng=2"]], "515.3 ps", 515.332),
+    ] {
+        let e = Example::of_kit("IHP", kit, "ihp/ring.cir", ["mos_tt", corner], change);
+        assert_eq!(e.warnings, "");
+        let long = period(&e, "n1", 0.6) * 1e12;
+        close(&format!("the period, {corner}"), long, right, 1e-4 * right);
+        e.says(words, long);
+        if words == "584.7 ps" {
+            e.says("26.6 ps", long / 22.0);
+            e.says("1.71 GHz", 1e3 / long);
+            let current = -1e6 * mean(&e, "i(vdd)", 10.0 * long * 1e-12);
+            close("the supply current", current, 217.296, 0.1);
+            e.says("217 uA from vdd", current);
+        }
+    }
+}
+
 /// The names of the netlists in a folder have to be those that have a check here.
 fn all_checked<F>(folder: PathBuf, checks: &[(&str, F)]) {
     let mut found: Vec<String> = std::fs::read_dir(folder)
@@ -326,6 +486,27 @@ fn every_example_for_gf180_gives_the_number_in_its_comment() {
     all_checked(folder().join("gf180"), &checks);
     let Some([_, kit]) = tools::gf180("every_example_for_gf180_gives_the_number_in_its_comment") else { return };
     for (_, check) in checks {
+        check(&kit);
+    }
+}
+
+#[test]
+fn every_example_for_sky130_gives_the_number_in_its_comment() {
+    let checks: [(&str, fn(&Path)); 2] = [("ring.cir", sky130_ring), ("opamp.cir", sky130_opamp)];
+    all_checked(folder().join("sky130"), &checks);
+    let Some(kit) = tools::sky130("every_example_for_sky130_gives_the_number_in_its_comment") else { return };
+    for (_, check) in checks {
+        check(&kit);
+    }
+}
+
+#[test]
+fn every_example_for_ihp_gives_the_number_in_its_comment() {
+    let checks: [(&str, &str, fn(&Path)); 2] =
+        [("amplifier.cir", "cornerHBT.lib", ihp_amplifier), ("ring.cir", "cornerMOSlv.lib", ihp_ring)];
+    all_checked(folder().join("ihp"), &checks.map(|(name, _, check)| (name, check)));
+    for (_, library, check) in checks {
+        let Some(kit) = tools::ihp("every_example_for_ihp_gives_the_number_in_its_comment", library) else { continue };
         check(&kit);
     }
 }

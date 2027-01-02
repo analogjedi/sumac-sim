@@ -5,7 +5,8 @@
 *   python3 examples/look.py opamp.raw out 13.2meg
 *   python3 examples/look.py opamp.raw inoise_spectrum 1k
 *
-* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice.
+* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice:
+* python3 tools/first-run --kit gf180 fetches it and prints the line that does so.
 *
 * Look for:
 *

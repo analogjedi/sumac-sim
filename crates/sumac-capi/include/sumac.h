@@ -62,7 +62,7 @@ extern "C" {
 #endif
 
 #define SUMAC_API_VERSION_MAJOR 0
-#define SUMAC_API_VERSION_MINOR 6
+#define SUMAC_API_VERSION_MINOR 7
 
 /* Status of a call. */
 #define SUMAC_OK 0
@@ -125,6 +125,16 @@ uint32_t sumac_api_version(void);
 #define SUMAC_RAW_BINARY 0
 #define SUMAC_RAW_ASCII 1
 
+/* Numeric modes and transient accuracy/speed presets (see docs/modes.md).
+ * In this version SUMAC_NUMERIC_CERTIFIED runs the strict path and
+ * SUMAC_PRESET_ACCURATE runs the golden path, each with a warning. */
+#define SUMAC_NUMERIC_STRICT 0
+#define SUMAC_NUMERIC_CERTIFIED 1 /* today the same as strict */
+
+#define SUMAC_PRESET_GOLDEN 0
+#define SUMAC_PRESET_ACCURATE 1 /* today the same as golden */
+#define SUMAC_PRESET_FAST 2 /* a preview, less accurate: read docs/modes.md */
+
 /* Make an empty circuit. On an x86-64 processor without fused multiply-add and
  * AVX2 (or without AVX, if the library was built for older ones), and under an
  * emulator that computes wrong numbers as Rosetta does, this gives
@@ -150,8 +160,10 @@ int sumac_circuit_set_seed(sumac_circuit *circuit, uint64_t seed);
  * when the circuit is used. */
 int sumac_circuit_set_param(sumac_circuit *circuit, const char *name, double value);
 /* reltol vntol abstol chgtol gmin trtol tnom itl1 itl2 itl4 threads method
- * (0 trapezoidal, 1 Gear, 2 TR-BDF2), stability (0, 1 or 2, as in a netlist),
- * temp, seed. At most 256 threads. */
+ * (0 trapezoidal, 1 Gear, 2 TR-BDF2), numeric (SUMAC_NUMERIC_STRICT = 0,
+ * SUMAC_NUMERIC_CERTIFIED = 1), preset (SUMAC_PRESET_GOLDEN = 0,
+ * SUMAC_PRESET_ACCURATE = 1, SUMAC_PRESET_FAST = 2), stability (0, 1 or 2,
+ * as in a netlist), temp, seed. At most 256 threads. */
 int sumac_circuit_set_option(sumac_circuit *circuit, const char *name, double value);
 /* After loading: a number in the place of the one in the netlist. "r1", "v1" and
  * "x1.c2" are the value of a device, "m1[w]" is a parameter of one, "rm(tc1)" a
@@ -581,7 +593,10 @@ int sumac_result_data(sumac_result *result, size_t plot, size_t signal, const do
  * SUMAC_ROW_AFTER or SUMAC_ROW_WITHIN. Only a transient analysis has rows of
  * the last two. Lives as long as the result. */
 int sumac_result_marks(sumac_result *result, size_t plot, const uint8_t **marks);
-/* Sizes, times and work done, as JSON. */
+/* Sizes, times and work done, as JSON (including "numeric", "preset", and for
+ * whole transient runs with recorded source currents, "source_charges"; a
+ * program that steps by hand with sumac_sim gets the preset=fast warning via
+ * sumac_sim_warning, without source_charges). */
 int sumac_result_stats_json(sumac_result *result, const char **json);
 /* Plots that are not complete are marked as in sumac_circuit_run, and the
  * files the circuit was read from are not overwritten either. A result without

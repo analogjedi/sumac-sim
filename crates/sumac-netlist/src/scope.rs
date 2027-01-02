@@ -510,10 +510,14 @@ impl<'d> Scope<'d> {
         match v {
             Var::Param { level, slot } => Ok(self.param(*level, *slot)?),
             Var::Random { law, args, level, site } => {
-                let mut values = [0.0; 3];
-                for (v, a) in values.iter_mut().zip(args) {
-                    *v = self.value(a)?;
-                }
+                let nominal = self.value(&args[0])?;
+                // Without a spread or a number of deviations there is nothing to draw, and then
+                // ngspice does not look at the other of the two. It may have no value: a kit
+                // writes `agauss(0, s/sqrt(m*l*w), 0)` also for a device that `m=0` switches off.
+                let count = args.get(2).map_or(Ok(1.0), |a| self.value(a));
+                let spread = if matches!(count, Ok(n) if n <= 0.0) { 0.0 } else { self.value(&args[1])? };
+                let count = if spread <= 0.0 { 1.0 } else { count? };
+                let values = [nominal, spread, count];
                 let key = random::number_key(random::number_key(self.seed, self.frames[*level].key), *site);
                 let drawn = law.draw(&values[..args.len()], key);
                 if drawn.is_finite() { Ok(drawn) } else { Err("result is too large".into()) }

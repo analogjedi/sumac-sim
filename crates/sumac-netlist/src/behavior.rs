@@ -52,6 +52,7 @@ pub(crate) struct Live<'d> {
     pub temp: Option<Rc<Formula<'d>>>,
     pub dtemp: Option<Rc<Formula<'d>>>,
     pub noisy: Option<Rc<Formula<'d>>>,
+    pub scale: Option<Rc<Formula<'d>>>,
 }
 
 impl<'d> Live<'d> {
@@ -71,6 +72,7 @@ impl<'d> Live<'d> {
             temp: None,
             dtemp: None,
             noisy: None,
+            scale: None,
         }
     }
 }
@@ -587,7 +589,14 @@ impl<'d> Elaborator<'d> {
     fn live_itself(&mut self, body: &Body<'d>, e: &Element<'d>, l: &Live<'d>, inner: &mut Vec<Inner<'d>>) -> Res<'d, ()> {
         let own_copies = l.m.as_ref().map_or(Ok(1.0), |m| self.multiplier(m))?;
         let m = own_copies * self.scope.frame().m;
-        let factor = self.temperature_factor(l)?;
+        let mut factor = self.temperature_factor(l)?;
+        if let Some(s) = &l.scale {
+            let v = self.scope.eval(s)?;
+            if !v.is_finite() {
+                return fault(s.text, format!("'scale' of '{}' is {v}", e.name));
+            }
+            factor *= v;
+        }
         if !(factor.is_finite() && (factor * m).is_finite()) {
             return fault(e.line, format!("the value of '{}' is too large for its temperature and multiplier", e.name));
         }

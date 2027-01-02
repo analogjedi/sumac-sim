@@ -1,0 +1,54 @@
+* A two-stage operational amplifier in SkyWater 130: 73 dB at 1.8 V, and it does not oscillate.
+*
+*   sumac run examples/sky130/opamp.cir --raw opamp.raw
+*   python3 examples/look.py opamp.raw out
+*   python3 examples/look.py opamp.raw out 14.5meg
+*   python3 examples/look.py opamp.raw inoise_spectrum 1k
+*
+* SKY130 in the environment names the folder of the kit with sky130.lib.spice:
+* python3 tools/first-run --kit sky130 fetches it and prints the line that does so.
+*
+* Look for:
+*
+* the gain   |v(out)| is 4508 at 1 Hz, which is 73 dB
+* the speed  It is 1 at 14.5 MHz, where the phase is -117 degrees: 63 are left to -180. By
+*            hand: the input pair has 203 uS and the compensation 1.82 pF, and 203 uS divided
+*            by 2 pi 1.82 pF is 17.8 MHz. The load of the output takes some of that.
+* the noise  At the input it is 405 nV/sqrt(Hz) at 1 kHz, nearly all of it flicker noise,
+*            and 28.8 nV/sqrt(Hz) at 1 MHz. ngspice 47 says 28.1 there: it loses a part of
+*            the white noise of these transistors, and the manual says why.
+* the bill   132 uA from vdd: i(vdd) in the operating point
+*
+* m=10 is ten transistors side by side. mult=10 says the same to the formulas for mismatch, in
+* the sections whose names end in _mm: without it the ten would scatter like a single one.
+*
+* lfb is a coil of a billion henries, and cfb a capacitor of one farad. They close the loop for
+* direct current, so that the output finds its place, and open it for everything else.
+
+.lib "$SKY130/sky130.lib.spice" tt
+
+vdd vdd 0 1.8
+vin inp 0 1 ac 1
+lfb out inn 1g
+cfb inn 0 1
+
+* The bias of 10 uA, 20 uA for the pair and 100 uA for the output.
+ibias vdd bn 10u
+xmb bn  bn 0 0 sky130_fd_pr__nfet_01v8 w=5 l=1
+xmt t   bn 0 0 sky130_fd_pr__nfet_01v8 w=5 l=1 m=2  mult=2
+xm7 out bn 0 0 sky130_fd_pr__nfet_01v8 w=5 l=1 m=10 mult=10
+* The pair, its load, and the second stage.
+xm1 a   inn t   0   sky130_fd_pr__nfet_01v8 w=5 l=0.5 m=4  mult=4
+xm2 b   inp t   0   sky130_fd_pr__nfet_01v8 w=5 l=0.5 m=4  mult=4
+xm3 a   a   vdd vdd sky130_fd_pr__pfet_01v8 w=5 l=1
+xm4 b   a   vdd vdd sky130_fd_pr__pfet_01v8 w=5 l=1
+xm6 out b   vdd vdd sky130_fd_pr__pfet_01v8 w=5 l=1   m=10 mult=10
+* The compensation: high-resistance poly and a capacitor between metal 3 and metal 4.
+xrz b   z 0 sky130_fd_pr__res_high_po_0p69 w=0.69 l=4
+xcc out z   sky130_fd_pr__cap_mim_m3_1 w=30 l=30
+cl  out 0 5p
+
+.op
+.ac dec 100 1 1g
+.noise v(out) vin dec 20 1 1g
+.end

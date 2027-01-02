@@ -32,11 +32,14 @@
 //! matrix does not amplify those 30 % is proven for one device at a node. A loop with gain
 //! may; that is not looked at.
 
+use super::newton::Of;
 use super::{greater, largest, Stepper};
-use crate::equations::{Equations, Step, Values};
+use crate::equations::{Equations, Mode, NoisyUndeclared, Step, UndeclaredRemainder, Values, Way};
 use crate::pool::Pool;
-use crate::Core;
+use crate::solver::finite;
+use crate::{Core, SolveFor};
 use sumac_circuit::Options;
+use sumac_device::Limiting;
 
 /// Largest correction still asked for at a point that is accepted, in units of the
 /// tolerance, and as a part of the value itself. The point stays where the devices
@@ -90,6 +93,24 @@ const STRICTEST: f64 = 0.01;
 /// each should be a fifth of it or less, so rounding makes them, and no other point is
 /// better. 1 fF at a rate of 10^13 per second and the noise of its charge are 10^-15 A.
 const STALLS: u32 = 2;
+/// Maximum extra Newton iterations taken when an undrawn step's undeclared Taylor
+/// remainder exceeds [`Stepper::undeclared_floor`] and keeps making monotonic headway.
+const UNDECLARED_LOOKS: usize = 64;
+/// Minimum distance from `x_entry`, in tolerances, for a refined solution to replace
+/// `x_entry`. A refinement that settles closer than half of [`SETTLED`] proves `x_entry`
+/// was already within Newton accuracy and not stuck on a false wall; restoring `x_entry`
+/// avoids injecting sub-tolerance step-to-step jitter into [`History::predict`](crate::history::History::predict).
+const ESCAPE_TOL: f64 = 0.5 * SETTLED;
+const REARM_TOL: f64 = 2.0;
+const MAX_PIN_VOLTS: f64 = 1e100;
+/// Second-correction threshold at `x1 + 2 dx`, in units of `|dx|`, and minimum growth
+/// over the correction at `x1 + dx`, used to expose a kink crossed near the end of `dx`.
+/// Any smooth curve or exponential that passed [`PREDICTED`] at `x1 + dx` has
+/// `d2(2 dx) / d2(dx) <= 4.55`, whereas a kink crossed in `[x1 + 0.8 dx, x1 + dx)` grows
+/// by `(2 - theta) / (1 - theta) >= 6.0`.
+const KINK_RATIO: f64 = 0.95;
+const KINK_GROWTH: f64 = 5.5;
+const KINK_FLOOR_MULT: f64 = 64.0;
 /// Newton's tolerance refers to the value itself or to this part of the largest one
 /// the unknown has reached, whichever is more; the error limit of a step refers to the
 /// latter in full. With nothing in place of 0.1 the benchmark takes 12 % more work and
@@ -113,6 +134,26 @@ pub(crate) struct Basis {
     pub(crate) last: f64,
     /// Rounding is all that is left of the corrections: see [`Descent`].
     pub(crate) stalled: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UndeclaredScan {
+    Clear,
+    Limited,
+    Suspects,
+}
+
+struct StaleEntrySnapshot {
+    dx: Vec<f64>,
+    j: Vec<f64>,
+    jc: Vec<f64>,
+    slopes_id: u64,
+    slopes_at: Vec<f64>,
+    written: bool,
+    kept_j: Vec<f64>,
+    kept_jc: Vec<f64>,
+    kept_id: u64,
+    kept_at: Vec<f64>,
 }
 
 /// A point that may be a solution, and what was found there.
@@ -177,11 +218,34 @@ impl Stepper {
         passed
     }
     fn passes(&mut self, core: &mut Core, alpha: f64, update: f64, by: Basis) -> bool {
+        if !self.passes_local(core, alpha, update, by) {
+            return false;
+        }
+        if self.draws || self.drawing.is_none() || core.eq.declared || self.x1.iter().any(|&x| x.abs() > MAX_PIN_VOLTS) {
+            return true;
+        }
+        let trivial = {
+            let cand = self.candidate(alpha);
+            by.near
+                || (by.fresh && cand.x.iter().zip(cand.dx).all(|(x, dx)| x + dx == *x))
+                || cand.is_rounding(&core.eq, by.fresh)
+        };
+        if trivial {
+            return true;
+        }
+        let pinned = self.undeclared_pinned_node(core, alpha, by.fresh);
+        if (!by.fresh || by.missed <= PREDICTED) && pinned.is_none() {
+            return true;
+        }
+        self.refine_undeclared(core, alpha, by.fresh, pinned)
+    }
+
+    fn passes_local(&mut self, core: &mut Core, alpha: f64, update: f64, by: Basis) -> bool {
         let settled = settled(&core.opt);
         (update <= settled || by.fresh && by.stalled && self.rounding_made(core, alpha))
             && (!self.aimed || update <= EXACTLY * settled || update > 0.5 * by.last)
             && core.eq.straight(&self.dx, BEND)
-            && self.supported(core, alpha, by)
+            && self.candidate(alpha).supported(&core.eq, &core.opt, &mut core.pool, by)
             && self.balances(core, alpha, by.fresh || by.stalled)
             && (by.stalled || core.eq.absorbs_nothing() || {
                 // A source's current has no such margin as the voltages: derivatives that
@@ -195,9 +259,548 @@ impl Stepper {
             })
     }
 
-    /// See [`Candidate::supported`].
-    fn supported(&self, core: &mut Core, alpha: f64, by: Basis) -> bool {
-        self.candidate(alpha).supported(&core.eq, &core.opt, &mut core.pool, by)
+    /// Returns a counted voltage node whose current KCL residual, after accounting for
+    /// pending `free` voltage-source branch currents, would move that node by more than
+    /// [`ESCAPE_TOL`] tolerances if supported only by linear conductances and capacitances.
+    /// When `!by_fresh`, also requires at least one undeclared nonlinear input with a
+    /// nonzero stored slope to have moved since `self.slopes_at`.
+    fn undeclared_pinned_node(&mut self, core: &Core, alpha: f64, by_fresh: bool) -> Option<usize> {
+        if !by_fresh
+            && !core.eq.undeclared_moved_since(
+                &self.x1,
+                &self.dx,
+                &self.slopes_at,
+                &self.values,
+                alpha,
+                &self.noisy_undeclared,
+            )
+        {
+            return None;
+        }
+        core.eq.residual_after_free(&self.free, &self.values, &self.dx, &self.residual, &mut self.scratch);
+        let step = Some(Step { alpha, known: &self.known, leftover: 0.0 });
+        for u in 1..self.x1.len() {
+            if !(self.counts[u] > 0.0)
+                || !(self.volts[u] > 0.0)
+                || self.x1[u].abs() > MAX_PIN_VOLTS
+                || core.eq.holds(u)
+                || self.noisy_undeclared[u].is_some_and(NoisyUndeclared::is_noisy)
+            {
+                continue;
+            }
+            let res = self.scratch[u].abs();
+            if res == 0.0 {
+                continue;
+            }
+            let size = greater(self.x1[u].abs(), REACHED * self.size[u]);
+            let tol = core.opt.reltol * size + core.eq.least[u];
+            let g_lin = core.eq.linear_diagonal_stiffness(u, alpha, core.opt.gmin);
+            if res > 0.5 * tol * g_lin
+                && res > 4.0 * g_lin * self.dx[u].abs()
+                && res > core.eq.rounding(u, &self.x1, &self.drive, &self.values, step, by_fresh)
+            {
+                return Some(u);
+            }
+        }
+        None
+    }
+
+    /// On undrawn steps with undeclared devices, checks a point accepted by
+    /// [`Self::passes_local`] in unknown/voltage space via the undeclared Taylor remainder
+    /// at `x1 + dx` (preserving `self.hold` so event bisection stays consistent, while
+    /// taking a polishing step if `x1 + dx` flips `new_memory`). It never refuses a step:
+    /// instead, it iterates `x1 := x1 + dx` with fresh values and derivatives while suspect
+    /// unknowns make headway. A stuck clamp walks off its wall and lets go; sub-tolerance
+    /// refinements and expression rounding restore `x_entry` and accumulate toward a hard
+    /// per-stretch [`NoisyUndeclared`] budget.
+    fn refine_undeclared(&mut self, core: &mut Core, alpha: f64, by_fresh: bool, pinned: Option<usize>) -> bool {
+        let mut trial = self.beside.take().unwrap_or_else(|| Box::new(core.eq.values()));
+        let mut suspects = Vec::new();
+        let t = self.evaluated_time;
+        let x_entry = self.x1.clone();
+        let limit_entry = self.values.limit.clone();
+        let new_memory_entry = self.values.new_memory.clone();
+        let mut at_entry = true;
+
+        let mut stale_entry: Option<StaleEntrySnapshot> = None;
+        match self.collect_undeclared_suspects(core, alpha, true, pinned, &mut trial, &mut suspects) {
+            UndeclaredScan::Limited => {
+                self.beside = Some(trial);
+                return true;
+            }
+            UndeclaredScan::Suspects => {}
+            UndeclaredScan::Clear => {
+                let squashed_stale = !by_fresh
+                    && pinned.is_some_and(|u| {
+                        let ulps = 64.0 * f64::EPSILON * self.x1[u].abs().max(core.opt.vntol);
+                        self.dx[u].abs() <= ulps && (self.x1[u] - self.slopes_at[u]).abs() > ulps
+                    });
+                if !squashed_stale {
+                    self.beside = Some(trial);
+                    return true;
+                }
+                let Some(u_pin) = pinned else {
+                    self.beside = Some(trial);
+                    return true;
+                };
+                stale_entry = Some(self.snapshot_stale_entry());
+                at_entry = false;
+                let limited = self.evaluate(core, t, alpha, true, Limiting::On);
+                if limited || !self.factor(core, alpha).unwrap_or(false) || !self.back(core, Of::Residual) {
+                    self.beside = Some(trial);
+                    return self.restore_entry_state(core, t, alpha, &x_entry, &limit_entry, stale_entry.as_ref());
+                }
+                let update = self.largest_update(&core.eq, &core.opt);
+                let by_now = Basis { fresh: true, near: false, ahead: false, missed: 1.0, last: f64::INFINITY, stalled: false };
+                let ok_local = self.passes_local(core, alpha, update, by_now);
+                if ok_local
+                    && !matches!(
+                        self.collect_undeclared_suspects(core, alpha, true, pinned, &mut trial, &mut suspects),
+                        UndeclaredScan::Suspects
+                    )
+                {
+                    self.beside = Some(trial);
+                    return true;
+                }
+                if suspects.is_empty() {
+                    suspects.push((u_pin, self.dx[u_pin], 0, 0));
+                }
+            }
+        }
+        if !by_fresh && stale_entry.is_none() {
+            stale_entry = Some(self.snapshot_stale_entry());
+        }
+
+        let mut best_escaped: Option<(Vec<f64>, Vec<f64>)> = None;
+        let mut best_is_current = false;
+        let mut aborted = false;
+        let mut settle_steps = 0u8;
+        let mut prev_update = self.largest_update(&core.eq, &core.opt);
+        let mut descent = Descent::new();
+        descent.halts(prev_update);
+        let mut next_suspects = Vec::with_capacity(suspects.len());
+        let mut now_suspects = Vec::new();
+
+        for _ in 0..UNDECLARED_LOOKS {
+            for (x, &dx) in self.x1.iter_mut().zip(&self.dx) {
+                *x += dx;
+            }
+            at_entry = false;
+            best_is_current = false;
+            let scale_cap = 1e6 * self.largest_node.max(1.0);
+            if !finite(&self.x1)
+                || self.x1.iter().zip(&x_entry).any(|(&x, &xe)| x.abs() > 1e6 * xe.abs().max(1.0) && x.abs() > scale_cap)
+            {
+                aborted = true;
+                break;
+            }
+            let limited = self.evaluate(core, t, alpha, true, Limiting::On);
+            if limited || !self.factor(core, alpha).unwrap_or(false) || !self.back(core, Of::Residual) {
+                aborted = true;
+                break;
+            }
+            let update = self.largest_update(&core.eq, &core.opt);
+            let stalled = descent.halts(update);
+            let by_now = Basis { fresh: true, near: false, ahead: false, missed: 1.0, last: prev_update, stalled };
+            let ok_local = self.passes_local(core, alpha, update, by_now);
+            let moved_dist = self.moved_from_entry(core, &x_entry);
+            let mem_changed = self.values.new_memory != new_memory_entry;
+            let escaped_entry = moved_dist > ESCAPE_TOL || mem_changed;
+
+            now_suspects.clear();
+            if ok_local {
+                if mem_changed || moved_dist > 1.0 || (pinned.is_some() && escaped_entry) {
+                    best_escaped = Some((self.x1.clone(), self.values.limit.clone()));
+                    best_is_current = true;
+                }
+                let active_pin = if escaped_entry { None } else { pinned };
+                for &(u, prev_dx, _, _) in &suspects {
+                    let floor = self.undeclared_floor_with_pin(core, alpha, u, active_pin);
+                    if self.dx[u].abs() > floor {
+                        let anchor = if escaped_entry { self.x1[u] } else { x_entry[u] };
+                        self.note_undeclared_step(core, u, anchor, prev_dx, self.dx[u]);
+                    }
+                }
+                let has_suspects = matches!(
+                    self.collect_undeclared_suspects(
+                        core,
+                        alpha,
+                        false,
+                        active_pin,
+                        &mut trial,
+                        &mut now_suspects,
+                    ),
+                    UndeclaredScan::Suspects
+                );
+                if !has_suspects {
+                    if update <= PREDICTED * prev_update || self.only_rounding(core, alpha) {
+                        if escaped_entry {
+                            self.beside = Some(trial);
+                            return true;
+                        }
+                        break;
+                    }
+                    if suspects.is_empty() {
+                        if settle_steps < 4 {
+                            settle_steps += 1;
+                            prev_update = update;
+                            continue;
+                        }
+                        if escaped_entry {
+                            self.beside = Some(trial);
+                            return true;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            let active_pin = if escaped_entry { None } else { pinned };
+            next_suspects.clear();
+            for &(u, prev_dx, streak, halvings) in &suspects {
+                let now_dx = self.dx[u];
+                let floor = self.undeclared_floor_with_pin(core, alpha, u, active_pin);
+                let same_sign = now_dx * prev_dx > 0.0;
+                let nontrivial = now_dx.abs() > floor;
+                let comparable_flip = !same_sign
+                    && 0.5 * prev_dx.abs() < now_dx.abs()
+                    && now_dx.abs() <= 2.0 * prev_dx.abs();
+                if ok_local {
+                    if now_suspects.is_empty() {
+                        let noisy = self.noisy_undeclared[u].is_some_and(NoisyUndeclared::is_noisy);
+                        if nontrivial && !noisy && halvings < 2 {
+                            next_suspects.push((u, now_dx, streak, halvings + 1));
+                        } else if escaped_entry {
+                            self.beside = Some(trial);
+                            return true;
+                        }
+                        continue;
+                    }
+                    let in_now = now_suspects.iter().any(|&(nu, _, _, _)| nu == u);
+                    let noisy = self.noisy_undeclared[u].is_some_and(NoisyUndeclared::is_noisy);
+                    if same_sign && nontrivial && now_dx.abs() > 0.5 * prev_dx.abs() {
+                        let next_streak = if now_dx.abs() >= 0.8 * prev_dx.abs() { streak + 1 } else { streak };
+                        next_suspects.push((u, now_dx, next_streak, halvings));
+                    } else if same_sign && nontrivial && in_now && halvings < 2 {
+                        next_suspects.push((u, now_dx, streak, halvings + 1));
+                    } else if !same_sign && nontrivial && in_now && !noisy {
+                        if comparable_flip {
+                            next_suspects.push((u, now_dx, 0, halvings));
+                        } else if now_dx.abs() <= 0.5 * prev_dx.abs() && halvings < 2 {
+                            next_suspects.push((u, now_dx, 0, halvings + 1));
+                        }
+                    }
+                } else {
+                    let next_streak = if same_sign && now_dx.abs() >= 0.8 * prev_dx.abs() {
+                        streak + 1
+                    } else if same_sign {
+                        streak
+                    } else {
+                        0
+                    };
+                    let noisy = if nontrivial && !escaped_entry {
+                        self.note_undeclared_step(core, u, x_entry[u], prev_dx, now_dx)
+                    } else {
+                        false
+                    };
+                    if same_sign && nontrivial {
+                        next_suspects.push((u, now_dx, next_streak, halvings));
+                    } else if !same_sign && nontrivial && !noisy && (comparable_flip || update < prev_update) {
+                        next_suspects.push((u, now_dx, 0, halvings));
+                    }
+                }
+            }
+            prev_update = update;
+            if next_suspects.is_empty() {
+                if !ok_local && escaped_entry && settle_steps < 6 {
+                    settle_steps += 1;
+                    suspects.clear();
+                    continue;
+                }
+                break;
+            }
+            std::mem::swap(&mut suspects, &mut next_suspects);
+        }
+
+        self.beside = Some(trial);
+        if let Some((xb, lb)) = best_escaped.filter(|_| !aborted) {
+            if best_is_current || self.restore_undeclared_state(core, t, alpha, &xb, &lb) {
+                return true;
+            }
+        }
+        if !at_entry {
+            self.restore_entry_state(core, t, alpha, &x_entry, &limit_entry, stale_entry.as_ref())
+        } else {
+            true
+        }
+    }
+
+    fn moved_from_entry(&self, core: &Core, x_entry: &[f64]) -> f64 {
+        let n = self.x1.len();
+        let (x1, size, counts, least) = (&self.x1[..n], &self.size[..n], &self.counts[..n], &core.eq.least[..n]);
+        largest(n, |u| {
+            let s = greater(greater(x1[u].abs(), x_entry[u].abs()), REACHED * size[u]);
+            (x1[u] - x_entry[u]).abs() * counts[u] / (core.opt.reltol * s + least[u])
+        })
+    }
+
+    fn note_undeclared_step(
+        &mut self,
+        core: &Core,
+        u: usize,
+        x_at: f64,
+        prev_dx: f64,
+        now_dx: f64,
+    ) -> bool {
+        let tol = core.opt.reltol * greater(self.size[u], x_at.abs()) + core.eq.least[u];
+        let rearm = REARM_TOL * tol;
+        let same_sign = now_dx * prev_dx > 0.0;
+        let comparable = !same_sign
+            && 0.5 * prev_dx.abs() < now_dx.abs()
+            && now_dx.abs() <= 2.0 * prev_dx.abs();
+        let now_time = self.time;
+        let next = match self.noisy_undeclared[u] {
+            Some(prev) if (x_at - prev.at).abs() <= rearm => {
+                let flips = if comparable {
+                    prev.flips.saturating_add(1)
+                } else if same_sign {
+                    0
+                } else {
+                    prev.flips
+                };
+                NoisyUndeclared {
+                    at: prev.at,
+                    last_rearm_time: prev.last_rearm_time.min(now_time),
+                    flips,
+                }
+            }
+            _ => NoisyUndeclared {
+                at: x_at,
+                last_rearm_time: now_time,
+                flips: u8::from(comparable),
+            },
+        };
+        self.noisy_undeclared[u] = Some(next);
+        next.is_noisy()
+    }
+
+    fn snapshot_stale_entry(&self) -> StaleEntrySnapshot {
+        StaleEntrySnapshot {
+            dx: self.dx.clone(),
+            j: self.values.slopes.j.clone(),
+            jc: self.values.slopes.jc.clone(),
+            slopes_id: self.slopes_id,
+            slopes_at: self.slopes_at.clone(),
+            written: self.written,
+            kept_j: self.slopes_kept.j.clone(),
+            kept_jc: self.slopes_kept.jc.clone(),
+            kept_id: self.kept_id,
+            kept_at: self.kept_at.clone(),
+        }
+    }
+
+    fn restore_entry_state(
+        &mut self,
+        core: &mut Core,
+        t: f64,
+        alpha: f64,
+        x: &[f64],
+        limit: &[f64],
+        stale: Option<&StaleEntrySnapshot>,
+    ) -> bool {
+        if let Some(snap) = stale {
+            self.x1.copy_from_slice(x);
+            self.values.limit.copy_from_slice(limit);
+            self.values.slopes.j.copy_from_slice(&snap.j);
+            self.values.slopes.jc.copy_from_slice(&snap.jc);
+            self.slopes_id = snap.slopes_id;
+            self.slopes_at.copy_from_slice(&snap.slopes_at);
+            self.written = snap.written;
+            self.slopes_kept.j.copy_from_slice(&snap.kept_j);
+            self.slopes_kept.jc.copy_from_slice(&snap.kept_jc);
+            self.kept_id = snap.kept_id;
+            self.kept_at.copy_from_slice(&snap.kept_at);
+            let _ = self.evaluate(core, t, alpha, false, Limiting::On);
+            if !self.factor(core, alpha).unwrap_or(false) {
+                return false;
+            }
+            self.dx.copy_from_slice(&snap.dx);
+            return true;
+        }
+        self.restore_undeclared_state(core, t, alpha, x, limit)
+    }
+
+    fn restore_undeclared_state(
+        &mut self,
+        core: &mut Core,
+        t: f64,
+        alpha: f64,
+        x: &[f64],
+        limit: &[f64],
+    ) -> bool {
+        self.x1.copy_from_slice(x);
+        self.values.limit.copy_from_slice(limit);
+        let limited = self.evaluate(core, t, alpha, true, Limiting::On);
+        !limited && self.factor(core, alpha).unwrap_or(false) && self.back(core, Of::Residual)
+    }
+
+    fn undeclared_floor(&self, core: &Core, alpha: f64, u: usize) -> f64 {
+        let ulps = 64.0 * f64::EPSILON * self.x1[u].abs();
+        let size = greater(self.x1[u].abs(), REACHED * self.size[u]);
+        let base = if self.volts[u] > 0.0 {
+            1e-2 * core.opt.vntol + 1e-10 * size
+        } else {
+            let passive_part = SETTLED * settled(&core.opt);
+            let tol = core.opt.reltol * size + core.eq.least[u];
+            let step = Step { alpha, known: &self.known, leftover: 0.0 };
+            passive_part * tol
+                + core.eq.rounding_of_flow(u, &self.x1, &self.drive, &self.values, step)
+        };
+        greater(base, ulps)
+    }
+
+    fn undeclared_floor_with_pin(&self, core: &Core, alpha: f64, u: usize, pinned: Option<usize>) -> f64 {
+        let ulps = 64.0 * f64::EPSILON * self.x1[u].abs().max(core.opt.vntol);
+        if pinned == Some(u) {
+            return ulps;
+        }
+        self.undeclared_floor(core, alpha, u)
+    }
+
+    /// Evaluates the undeclared Taylor remainder at `x1 + dx` and fills `out` with
+    /// `(unknown, dx[unknown], 0, 0)` for every non-noisy counted unknown whose solved
+    /// second correction exceeds both [`Self::undeclared_floor`] and `PREDICTED * |dx|`
+    /// (or [`KINK_RATIO`] times `|dx|` at `x1 + 2 dx` when `check_kink` is set on entry).
+    fn collect_undeclared_suspects(
+        &mut self,
+        core: &mut Core,
+        alpha: f64,
+        check_kink: bool,
+        pinned: Option<usize>,
+        trial: &mut Values,
+        out: &mut Vec<(usize, f64, u32, u8)>,
+    ) -> UndeclaredScan {
+        out.clear();
+        let mode = Mode {
+            time: self.evaluated_time,
+            charges: alpha > 0.0,
+            way: Way::On,
+            derivatives: false,
+            sums: false,
+            limiting: Limiting::On,
+            hold: self.hold,
+            gmin: core.opt.gmin,
+        };
+        let rem_state = core.eq.undeclared_remainder(
+            &self.x1,
+            &self.values,
+            &self.dx,
+            1.0,
+            alpha,
+            mode,
+            &self.noisy_undeclared,
+            trial,
+            &mut self.scratch,
+            &core.opt,
+            &mut core.pool,
+        );
+        match rem_state {
+            UndeclaredRemainder::Unmoved => UndeclaredScan::Clear,
+            UndeclaredRemainder::Ready { any_nonzero: false, memory_changed: false } => {
+                core.stats.checks += 1;
+                UndeclaredScan::Clear
+            }
+            UndeclaredRemainder::Ready { any_nonzero: false, memory_changed: true } => {
+                core.stats.checks += 1;
+                core.eq.collect_memory_changed_inputs(
+                    &self.x1,
+                    &self.dx,
+                    &self.counts,
+                    &self.values,
+                    trial,
+                    &self.noisy_undeclared,
+                    out,
+                );
+                if out.is_empty() { UndeclaredScan::Clear } else { UndeclaredScan::Suspects }
+            }
+            UndeclaredRemainder::Limited => {
+                core.stats.checks += 1;
+                UndeclaredScan::Limited
+            }
+            UndeclaredRemainder::Ready { any_nonzero: true, memory_changed } => {
+                core.stats.checks += 1;
+                if self.factored != Some((self.slopes_id, alpha)) && !self.factor(core, alpha).unwrap_or(false) {
+                    return UndeclaredScan::Clear;
+                }
+                let rem = std::mem::take(&mut self.scratch);
+                let solved = self.solve(core, &rem, &mut trial.charge, SolveFor::Correction);
+                self.scratch = rem;
+                if !solved {
+                    return UndeclaredScan::Clear;
+                }
+                let mut kink_candidates: Vec<(usize, f64)> = Vec::new();
+                for u in 1..self.x1.len() {
+                    if !(self.counts[u] > 0.0) || self.noisy_undeclared[u].is_some_and(NoisyUndeclared::is_noisy) {
+                        continue;
+                    }
+                    let d2 = trial.charge[u].abs();
+                    let floor = self.undeclared_floor_with_pin(core, alpha, u, pinned);
+                    if self.dx[u].abs() <= floor || d2 <= floor {
+                        continue;
+                    }
+                    if d2 > PREDICTED * self.dx[u].abs() {
+                        out.push((u, self.dx[u], 0, 0));
+                    } else if check_kink && self.dx[u].abs() > KINK_FLOOR_MULT * floor {
+                        kink_candidates.push((u, d2));
+                    }
+                }
+                if out.is_empty() && !kink_candidates.is_empty() {
+                    let kink_state = core.eq.undeclared_remainder(
+                        &self.x1,
+                        &self.values,
+                        &self.dx,
+                        2.0,
+                        alpha,
+                        mode,
+                        &self.noisy_undeclared,
+                        trial,
+                        &mut self.scratch,
+                        &core.opt,
+                        &mut core.pool,
+                    );
+                    if let UndeclaredRemainder::Ready { any_nonzero: true, .. } = kink_state {
+                        core.stats.checks += 1;
+                        let rem = std::mem::take(&mut self.scratch);
+                        let solved = self.solve(core, &rem, &mut trial.charge, SolveFor::Correction);
+                        self.scratch = rem;
+                        if solved {
+                            for (u, d2_at_1) in kink_candidates {
+                                let d2 = trial.charge[u].abs();
+                                let floor = self.undeclared_floor_with_pin(core, alpha, u, pinned);
+                                if d2 > KINK_FLOOR_MULT * floor
+                                    && d2 > KINK_RATIO * self.dx[u].abs()
+                                    && d2 > KINK_GROWTH * d2_at_1
+                                {
+                                    out.push((u, self.dx[u], 0, 0));
+                                }
+                            }
+                        }
+                    }
+                }
+                if out.is_empty() && memory_changed {
+                    core.eq.collect_memory_changed_inputs(
+                        &self.x1,
+                        &self.dx,
+                        &self.counts,
+                        &self.values,
+                        trial,
+                        &self.noisy_undeclared,
+                        out,
+                    );
+                }
+                if out.is_empty() { UndeclaredScan::Clear } else { UndeclaredScan::Suspects }
+            }
+        }
     }
 
     /// Whether rounding has made what is too large in the correction `dx`. What is left over at every

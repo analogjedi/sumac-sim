@@ -177,13 +177,14 @@ fn an_unknown_argument_is_an_error() {
 fn arguments_that_kits_give_to_every_device() {
     let deck = |args: &str| format!(".subckt cap a b area=1\nc1 a b {{1p*area}}\n.ends\n.param n=3\nx1 a 0 cap {args}");
     let ignored = |name: &str| format!("test.cir:6: subcircuit 'cap' has no parameter '{name}': ignored, as in ngspice");
-    for args in ["l=2", "mf=1", "mult=1", "mf=1 m=4", "area=2 mf=4 m=4", "m=4 mult=4.0", "mf={n} m={n}"] {
-        let name = ["l", "mult", "mf"].into_iter().find(|n| args.contains(&format!("{n}="))).unwrap();
+    for args in ["l=2", "mf=1", "mult=1", "mf=1 m=4", "area=2 mf=4 m=4", "m=4 mult=4.0", "mf={n} m={n}", "b=0"] {
+        let name = ["l", "mult", "mf", "b"].into_iter().find(|n| args.contains(&format!("{n}="))).unwrap();
         check_warnings(&[(&deck(args), &ignored(name))]);
     }
     for args in ["mf=4", "mf=4 m=1", "mf={n}", "mf={n} m={n+1}"] {
         check_errors(&[(&deck(args), "test.cir:6: subcircuit 'cap' has no parameter 'mf' (in x1)")]);
     }
+    check_errors(&[(&deck("b=2"), "test.cir:6: subcircuit 'cap' has no parameter 'b' (in x1)")]);
 }
 
 #[test]
@@ -290,6 +291,21 @@ fn a_factor_of_zero_switches_the_rest_off() {
         ("r1 a 0 {5+0*(1/0)}", "test.cir:2: division by zero in '{5+0*(1/0)}'"),
         ("r1 a 0 {5+0*x}\n.param x='sqrt(-1)'", "test.cir:3: square root of a negative number in 'sqrt(-1)'"),
     ]);
+}
+
+/// What ngspice 47 does: `agauss` and `gauss` with a spread or a count of 0 give the nominal value,
+/// even if the other of the two divides by zero.
+#[test]
+fn a_random_value_without_spread_needs_no_other_argument() {
+    let cell = |value: &str| format!("x1 a s z=0\n.subckt s a z=1\nr1 a 0 {{{value}}}\n.ends\n");
+    for law in ["agauss", "gauss"] {
+        for args in ["3,1/z,0", "3,1/z,z", "3,z/z,0", "3,z,1/z", "3,1/0,0", "3,1/sqrt(z),-1"] {
+            assert_eq!(param(&circuit(&cell(&format!("{law}({args})"))), "x1.r1", "r"), 3.0, "{law}({args})");
+        }
+    }
+    for value in ["agauss(3,1/z,1)", "gauss(3,1/z,1)", "agauss(3,1,1/z)", "agauss(1/z,1,0)", "aunif(3,1/z)", "unif(3,1/z)", "limit(3,1/z)", "3+1/z"] {
+        check_errors(&[(&cell(value), &format!("test.cir:4: division by zero in '{{{value}}}' (in x1)"))]);
+    }
 }
 
 #[test]

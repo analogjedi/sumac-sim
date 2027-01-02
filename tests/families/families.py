@@ -4,8 +4,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Families of circuits that a simulator must get right, or refuse with a message.
 
-    families.py [--family LIST] [--ngspice] [--out FILE.json] [--table FILE] [NAME=EXE ...]
-    families.py --check EXE
+    families.py [--family LIST] [--preset PRESET] [--expected FILE] [--ngspice] [--out FILE.json] [--table FILE] [NAME=EXE ...]
+    families.py [--preset PRESET] [--expected FILE] --check EXE
 
 Every circuit of a family is run at several tolerances by every program named,
 and by ngspice 47, at the same reltol and its default options otherwise, with
@@ -104,6 +104,12 @@ Families:
     tinywave sources whose wave has no size: what they cost
     printstep  the oscillator of sky in other print steps
     buckstep   hbuck in other print steps and with other ends
+    rc_switch  a pulsed source behind a switch into an RC load, by whole-run charge and max v(s)
+    buck       a pulsed-input switched buck with diode recovery, by whole-run charge and max v(o)
+    dickson_tank  a four-stage Dickson pump beside a high-Q tank, by source charges and max v(out)
+    dcm_buck   a discontinuous buck without switching-node capacitance, by max v(x) and supply charge
+    pulsed_tank  a tank that a pulse of current strikes, where no source holds a node
+    mains_bridge  a rectifier bridge on a floating sine source with a line inductance
 
 SUMAC_REFEREE_ROOT is the directory that holds install/ngspice, as for
 tests/referee; SUMAC_FAMILIES_WORK is where files go.
@@ -1824,7 +1830,7 @@ def regulated(reltol, high, swing):
     return 2 * reltol, reltol * max(20.0, 2 * high / swing)
 
 
-def buck(ripple, n):
+def _hbuck(ripple, n):
     """(the circuit, the time at which the switch first opens, the period, the judge) of
     a buck converter whose controller stores nothing: 12 V, a switch of 10
     milliohm, a diode, 100 uH and 4 ohm, and a comparator that turns the switch
@@ -1880,11 +1886,11 @@ def buck(ripple, n):
 
 
 def hbuck():
-    """The converter of `buck` with a ripple of 2, 0.5 and 0.1 V, in print steps of a
+    """The converter of `_hbuck` with a ripple of 2, 0.5 and 0.1 V, in print steps of a
     fifth and a fiftieth of its period."""
     for ripple in (2.0, 0.5, 0.1):
         for n in (1.0, 0.01):
-            body, first, period, judge = buck(ripple, n)
+            body, first, period, judge = _hbuck(ripple, n)
             for step in (50, 5):
                 for r in (1e-3, 1e-4):
                     yield Case(f"ripple {ripple:g}V n={n:g} T/{step} {r:g}", body, f"tran {period / step!r} {first + 12.5 * period!r} uic",
@@ -2284,8 +2290,12 @@ def offset():
     regulator's model is, and that carries a bias in the same equation:
     I = A + 1 nA (exp((v - 400 V) / e) - 1), while an ordinary source brings the A into the
     node.  Or the A passes beside the clamp, as in `through`: the same circuit.  5 mA more
-    go into the node and end within 1 ns, and the clamp has to let go, although what it
-    then loses is little beside A.  The truth and the limit are those of `observed`."""
+    go into the node and end within 1 ns, or arrive as a pulse at 0.5 us and end at 1.5 us
+    (exponential at 400 V and smooth-max at 12 V), and the clamp has to let go, although
+    what it then loses is little beside A.  The truth and the limit are those of `observed`.
+    In four more the node lets go to a voltage far larger than the one it was held at."""
+    pulsed = lambda t: 5e-3 * min(max((t - 0.5e-6) / 1e-9, 0.0), max((1.501e-6 - t) / 1e-9, 0.0), 1.0)
+    pulse_drive = "I1 0 1 pwl(0 0 0.5u 0 0.501u 5m 1.5u 5m 1.501u 0)\nRL 1 0 1.6meg\n"
     for n in (1.0, 0.01):
         e = n * VT
         law = lambda v, e=e: IS * math.expm1(min((v - 400) / e, 700.0))
@@ -2297,6 +2307,60 @@ def offset():
             for r in (1e-2, 1e-3):
                 yield Case(f"n={n:g} {place} {amps:g}A {r:g}", body, "tran 10n 3u", ["1"], r,
                            balanced(law, 1 / 1.6e6, ending, -1.0, 402.0, 20 * r * 400))
+                if place == "inside":
+                    for method in ("gear", "trbdf2"):
+                        yield Case(f"{method} n={n:g} inside {amps:g}A {r:g}",
+                                   body + f".options method={method}\n", "tran 10n 3u", ["1"], r,
+                                   balanced(law, 1 / 1.6e6, ending, -1.0, 402.0, 20 * r * 400),
+                                   body + (".options method=gear\n" if method == "gear" else ""))
+        if n == 0.01:
+            # An RC that touches nothing else. Under --preset=fast it is what makes steps be drawn.
+            body = "I9 0 9 1m\nR9 9 0 1k\nC9 9 0 1p\nI2 0 1 1\n" + drive + f"B1 1 0 I = 1 + {clamp}\n"
+            yield Case(f"n={n:g} inside 1A beside an RC 0.001", body, "tran 10n 3u", ["1"], 1e-3,
+                       balanced(law, 1 / 1.6e6, ending, -1.0, 402.0, 20 * 1e-3 * 400))
+        pbody = f"I2 0 1 10\n" + pulse_drive + f"B1 1 0 I = 10 + {clamp}\n"
+        for r in (1e-2, 1e-3):
+            yield Case(f"pulse n={n:g} 10A {r:g}", pbody, "tran 10n 3u", ["1"], r,
+                       balanced(law, 1 / 1.6e6, pulsed, -1.0, 402.0, 20 * r * 400))
+            for method in ("gear", "trbdf2"):
+                yield Case(f"{method} pulse n={n:g} 10A {r:g}",
+                           pbody + f".options method={method}\n", "tran 10n 3u", ["1"], r,
+                           balanced(law, 1 / 1.6e6, pulsed, -1.0, 402.0, 20 * r * 400),
+                           pbody + (".options method=gear\n" if method == "gear" else ""))
+    # The same with the reference moved: the node is held at 10 V and lets go towards -390 V.
+    law = lambda v: IS * math.expm1(min((v - 10) / (0.01 * VT), 700.0))
+    body = "Vm m 0 -390\nI2 m 1 1\nI1 m 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 m 1.6meg\n" \
+           f"B1 1 m I = 1 + 1e-9*(exp(min((v(1,m)-400)/{0.01 * VT!r}, 700)) - 1)\n"
+    for r in (1e-2, 1e-3):
+        yield Case(f"n=0.01 let go to -390 V {r:g}", body, "tran 10n 3u", ["1"], r,
+                   balanced(law, 1 / 1.6e6, lambda t: ending(t) - 390 / 1.6e6, -391.0, 12.0, 20 * r * 400))
+    # A clamp at 12 V, and a current that turns round and takes its node to -2100 V.
+    law = lambda v: 1.0802e-11 * math.expm1(min((v - 12) / 0.118378e-3, 700.0))
+    turning = lambda t: 7.63923e-3 - 9.931e-3 * min(max((t - 1e-6) / 2.33139e-9, 0.0), 1.0)
+    body = "I1 0 1 pwl(0 7.63923m 1u 7.63923m 1.00233139u -2.29177m)\nR1 1 0 916253\nI2 0 1 10\n" \
+           "B1 1 0 I = 10 + 1.0802e-11*(exp(min((v(1)-12)/0.118378m, 700)) - 1)\n"
+    for r in (1e-2, 1e-3):
+        yield Case(f"12 V let go to -2100 V {r:g}", body, "tran 10n 3u", ["1"], r,
+                   balanced(law, 1 / 916253, turning, -2200.0, 14.0, 20 * r * 400))
+    # With a capacitor at the node, which then runs down from 400 V through the resistor.
+    left = lambda t: 400 * math.exp(-max(t - 1.000952e-6, 0.0) / (1.65e6 * 1.02e-12))
+    def runs_down(t, d):
+        off, when = max((abs(v - left(s)), s) for s, v in zip(t, d["1"]))
+        return off < 20 * 1e-3 * 400, f"off by up to {off:.3g} V at {when:.7g} s"
+    body = "I2 0 1 0.1\nI1 0 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 0 1.65meg\nC1 1 0 1.02p\n" \
+           "B1 1 0 I = 0.1 + 1e-9*(exp(min((v(1)-400)/0.26m, 700)) - 1)\n"
+    yield Case("0.26 mV inside 0.1A, 1.02 pF 0.001", body, "tran 10n 3u", ["1"], 1e-3, runs_down)
+    smooth_law = lambda v: 0.5 * ((v - 12) + math.sqrt((v - 12) ** 2 + 1e-6)) / 0.01
+    smooth_body = "I2 0 1 1\nI1 0 1 pwl(0 0 0.5u 0 0.501u 5m 1.5u 5m 1.501u 0)\nRL 1 0 1meg\n" \
+                  "B1 1 0 I = 1 + 0.5*((v(1)-12)+sqrt((v(1)-12)^2+1e-6))/10m\n"
+    for r in (1e-2, 1e-3):
+        yield Case(f"pulse smooth 1A {r:g}", smooth_body, "tran 10n 3u", ["1"], r,
+                   balanced(smooth_law, 1 / 1e6, pulsed, -5.0, 14.0, 20 * r * 12))
+        for method in ("gear", "trbdf2"):
+            yield Case(f"{method} pulse smooth 1A {r:g}",
+                       smooth_body + f".options method={method}\n", "tran 10n 3u", ["1"], r,
+                       balanced(smooth_law, 1 / 1e6, pulsed, -5.0, 14.0, 20 * r * 12),
+                       smooth_body + (".options method=gear\n" if method == "gear" else ""))
 
 
 def stale():
@@ -3116,10 +3180,232 @@ def buckstep():
                                             (7, 13.2, 1e-3), (10, 12.7, 1e-2), (20, 13.0, 1e-2), (20, 50.3, 1e-2))),
                                 (0.1, 0.01, ((3, 13.0, 1e-2), (4, 50.3, 1e-3), (6, 12.7, 1e-3), (7, 12.5, 1e-2), (20, 50.3, 1e-2))),
                                 (0.5, 1.0, ((20, 12.5, 1e-2), (20, 12.5, 1e-3), (20, 13.0, 1e-2), (20, 50.3, 1e-2)))):
-        body, first, period, judge = buck(ripple, n)
+        body, first, period, judge = _hbuck(ripple, n)
         for part, periods, r in settings:
             yield Case(f"{ripple:g}V n={n:g} T/{part} {periods:g}T {r:g}", body, f"tran {period / part!r} {first + periods * period!r} uic",
                        ["q", "o", "i(l1)", "i(vin)"], r, with_reltol(judge, r))
+
+
+def rc_switch():
+    """A 5 V pulse source driving 10 kilohm and 100 pF or 1 nF through an ideal switch of
+    50 milliohm that opens and closes out of phase with the pulse.  When the source ramps
+    while the switch is closed, its current jumps by C dV/dt at both corners of the edge;
+    when the switch closes onto a charged or uncharged capacitor, its current spikes with a
+    time constant of 5 to 50 ps, twenty thousand times shorter than the 100 ns print step.
+    Truth: ngspice with tight tolerances and 1 ns steps.  Judged: whole-run charge of i(v1),
+    peak voltage max v(s) as a fraction of 5 V, and mean distance of v(s), within 20 reltol
+    or 0.5 %."""
+    for label, tr, delay, cs in (("100pF 10ns", "10n", "0.5u", "100p"), ("100pF 1ns", "1n", "0.5u", "100p"),
+                                 ("1nF shifted", "10n", "0.73u", "1n")):
+        body = f"V1 a 0 pulse(0 5 1u {tr} {tr} 4u 10u)\nS1 a s ctl 0 sw\nVc ctl 0 pulse(0 1 {delay} 20n 20n 2u 5u)\n" \
+               f".model sw sw(vt=0.5 vh=0.1 ron=0.05 roff=1e7)\nRs s 0 10k\nCs s 0 {cs}\n"
+        saves = ["s", "i(v1)"]
+
+        def judge(t, d, reltol, body=body):
+            try:
+                rt, rd = ngspice(body, "tran 1n 20u 0 1n", saves, TIGHT)
+            except Stopped as e:
+                return False, f"no truth: {e}"
+            q = abs(trapezoid(t, d["i(v1)"]) / trapezoid(rt, rd["i(v1)"]) - 1)
+            peak = abs(max(d["s"]) - max(rd["s"])) / 5.0
+            mean = distances(t, d["s"], lambda x: between(rt, rd["s"], x), 20e-6, 0.1e-6)[0]
+            lim = max(20 * reltol, 5e-3)
+            return max(q, peak, mean) < lim, f"charge of i(v1) off by {q:.3g}, max v(s) by {peak:.3g} of 5 V, mean v(s) by {mean:.3g} ({lim:g} allowed)"
+
+        for r in (1e-2, 1e-3, 1e-4):
+            yield Case(f"{label} {r:g}", body, "tran 0.1u 20u", saves, r, with_reltol(judge, r))
+
+
+def buck():
+    """A 5 V pulsed source feeding a buck stage (50 milliohm switch, junction freewheeling
+    diode with 100 pF capacitance and 5 ns transit time, 10 uH, 1 uF and 8 to 12 ohm) whose
+    200 kHz switch clock beats against the 100 kHz input pulse over 60 us.  Each closure
+    while the diode conducts draws a reverse-recovery and junction-charging spike from v1,
+    and while v1 is at 0 V the coil runs discontinuous.  Truth: ngspice with tight
+    tolerances and 2 ns steps.  Judged: whole-run supply charge of i(v1) within 50 reltol or
+    0.5 %, and max v(o) and mean v(o) within 20 reltol or 0.5 %."""
+    for k in (0, 3, 17, 31):
+        rload, delay, width = f"{8 + 0.13 * k:g}", f"{0.5 + 0.017 * k:g}", f"{1.7 + 0.02 * k:g}"
+        body = f"V1 a 0 pulse(0 5 1u 10n 10n 4u 10u)\nS1 a s ctl 0 sw\nVc ctl 0 pulse(0 1 {delay}u 20n 20n {width}u 5u)\n" \
+               f"D1 0 s dd\nL1 s o 10u\nC1 o 0 1u\nR1 o 0 {rload}\n" \
+               ".model sw sw(vt=0.5 vh=0.1 ron=0.05 roff=1e7)\n.model dd d(is=1e-12 cjo=100p tt=5n)\n"
+        saves = ["o", "i(v1)"]
+
+        def judge(t, d, reltol, body=body):
+            try:
+                rt, rd = ngspice(body, "tran 2n 60u 0 2n", saves, TIGHT)
+            except Stopped as e:
+                return False, f"no truth: {e}"
+            q = abs(trapezoid(t, d["i(v1)"]) / trapezoid(rt, rd["i(v1)"]) - 1)
+            peak = abs(max(d["o"]) - max(rd["o"])) / max(rd["o"])
+            out = distances(t, d["o"], lambda x: between(rt, rd["o"], x), 60e-6, 0.1e-6)[0]
+            qlim, vlim = max(50 * reltol, 5e-3), max(20 * reltol, 5e-3)
+            return q < qlim and max(peak, out) < vlim, f"charge of i(v1) off by {q:.3g} ({qlim:g}), max v(o) by {peak:.3g}, mean v(o) by {out:.3g} ({vlim:g})"
+
+        for r in (1e-3, 1e-4):
+            yield Case(f"R={rload}ohm d={delay}u {r:g}", body, "tran 0.1u 60u", saves, r, with_reltol(judge, r))
+
+
+def dickson_tank():
+    """A four-stage Dickson charge pump of diode-connected level-1 NMOS transistors (5 V,
+    10 MHz clocks with 1 ns edges) in the same deck as a high-Q parallel RLC tank that
+    excites the stability watch at t = 0.  When the watch keeps drawn steps active, the
+    record still needs sub-step charge-turn rows on the pump's supply and clocks.  Truth:
+    ngspice with tight tolerances and 50 ps steps.  Judged: whole-run charges of i(vdd),
+    i(v1) and i(v2), max v(out) and final v(out), within 15 reltol or 0.2 %."""
+    pump_body = (
+        "Vdd vin 0 5\nV1 p1 0 pulse(0 5 0 1n 1n 49n 100n)\nV2 p2 0 pulse(5 0 0 1n 1n 49n 100n)\n"
+        "M1 vin vin n1 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u\n"
+        "M2 n1 n1 n2 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u\n"
+        "M3 n2 n2 n3 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u\n"
+        "M4 n3 n3 n4 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u\n"
+        "M5 n4 n4 out 0 n w=50u l=1u ad=100p as=100p pd=54u ps=54u\n"
+        "C1 p1 n1 10p\nC2 p2 n2 10p\nC3 p1 n3 10p\nC4 p2 n4 10p\nCo out 0 20p\nRl out 0 1meg\n"
+        ".model n nmos level=1 vto=0.7 kp=100u gamma=0.45 phi=0.65 lambda=0.02 tox=20n cgso=0.2n cgdo=0.2n cj=1e-4 mj=0.5 cjsw=0.2n mjsw=0.33 pb=0.8\n"
+    )
+    saves = ["out", "i(vdd)", "i(v1)", "i(v2)"]
+    for label, ltk, rtk in (("73.2uH", "7.32042e-5", "81168.8"), ("20uH", "2e-5", "50k"), ("200uH", "2e-4", "120k")):
+        body = pump_body + f"Ltk 0 tk {ltk}\nCtk tk 0 1e-11\nRtk tk 0 {rtk}\n"
+
+        def judge(t, d, reltol, body=body):
+            try:
+                rt, rd = ngspice(body, "tran 50p 4u 0 50p", saves, TIGHT)
+            except Stopped as e:
+                return False, f"no truth: {e}"
+            q = max(abs(trapezoid(t, d[s]) / trapezoid(rt, rd[s]) - 1) for s in ("i(vdd)", "i(v1)", "i(v2)"))
+            peak = abs(max(d["out"]) - max(rd["out"])) / max(rd["out"])
+            end = abs(d["out"][-1] / rd["out"][-1] - 1)
+            lim = max(15 * reltol, 2e-3)
+            return max(q, peak, end) < lim, f"charges off by {q:.3g}, max v(out) by {peak:.3g}, end v(out) by {end:.3g} ({lim:g} allowed)"
+
+        for r in (1e-3, 1e-4):
+            yield Case(f"{label} {r:g}", body, "tran 1n 4u", saves, r, with_reltol(judge, r))
+
+
+def dcm_buck():
+    """Discontinuous-conduction buck converters without capacitance at the switching node x
+    (a diode card without cjo, and either an ideal switch or a level-1 PMOS high-side
+    switch).  When the coil's current runs out into the open diode and switch, L / roff is
+    sub-nanosecond while the step is hundreds of nanoseconds, so an undamped trapezoidal
+    flux rate reflects v(x) above the input supply Vi (16.99 V on a 12 V supply), whereas
+    physically v(x) reaches Vi while the switch conducts and can never pass Vi.  Truth for
+    supply charge, minimum coil current and v(o): ngspice with tight tolerances and 3,000
+    steps across the run.  Judged: max v(x) in the last quarter within 10 reltol or 0.5 %
+    of Vi and never above Vi by more than 10 reltol or 0.2 %, minimum i(l1) in the last
+    quarter within 10 reltol or 0.2 % of peak i(l1), and whole-run supply charge of i(vi)
+    and final v(o) within 20 reltol or 0.5 %."""
+    specs = (
+        ("12V roff=41.9k", 12.0, 167.216e-6, "tran 167.22n 167.216u",
+         "Vi vi 0 12\nVg g 0 pulse(0 5 0 19.7n 19.7n 5.334u 8.3608u)\n"
+         ".model sw sw(vt=2.5 vh=0 ron=0.108 roff=41.9k)\n.model dd D(is=1e-9 n=1.1 rs=0.0433)\n"
+         "S1 vi x g 0 sw\nD1 0 x dd\nL1 x o 13.96u\nC1 o 0 3.864u\nR1 o 0 21.64\n", (1e-2, 1e-3, 1e-4)),
+        ("12V roff=10meg", 12.0, 120e-6, "tran 80n 120u",
+         "Vi vi 0 12\nVg g 0 pulse(0 5 0 20n 20n 1.2u 4u)\n"
+         ".model sw sw(vt=2.5 vh=0.2 ron=0.1 roff=10meg)\n.model dd D(is=1e-9 n=1.1 rs=0.03)\n"
+         "S1 vi x g 0 sw\nD1 0 x dd\nL1 x o 15u\nC1 o 0 2u\nR1 o 0 40\n", (1e-3, 1e-4)),
+        ("24V pmos", 24.0, 120e-6, "tran 80n 120u",
+         "Vi vi 0 24\nVg g 0 pulse(24 14 100n 20n 20n 1.2u 4u)\n"
+         "M1 x g vi vi pm w=1 l=1\n.model pm pmos(level=1 vto=-2 kp=5 rd=0.02)\n"
+         ".model dd D(is=1e-9 n=1.1 rs=0.03)\nD1 0 x dd\nL1 x o 25u\nC1 o 0 1.5u\nR1 o 0 60\n", (1e-3, 1e-4)),
+        ("12V bleed", 12.0, 120e-6, "tran 80n 120u",
+         "Vi vi 0 12\nVg g 0 pulse(0 5 0 20n 20n 1.2u 4u)\n"
+         ".model sw sw(vt=2.5 vh=0.2 ron=0.1 roff=10meg)\n.model dd D(is=1e-9 n=1.1 rs=0.03)\n"
+         "S1 vi x g 0 sw\nRs x 0 1.2k\nD1 0 x dd\nL1 x o 15u\nC1 o 0 2u\nR1 o 0 40\n", (1e-3, 1e-4)),
+    )
+    saves = ["x", "o", "i(vi)", "i(l1)"]
+    for label, vin, stop, analysis, body, reltols in specs:
+        h_ref = stop / 3000
+
+        def judge(t, d, reltol, body=body, vin=vin, stop=stop, h_ref=h_ref):
+            for options in (TIGHT, "reltol=1e-5 abstol=1e-13 vntol=1e-7"):
+                try:
+                    rt, rd = ngspice(body, f"tran {h_ref!r} {stop!r} 0 {h_ref!r}", saves, options)
+                    break
+                except Stopped as e:
+                    said = str(e)
+            else:
+                return False, f"no truth: {said}"
+            tail_x = [v for s, v in zip(t, d["x"]) if s >= 0.75 * stop]
+            over_vi = max(0.0, max(tail_x) - vin) / vin
+            under_vi = abs(max(tail_x) - vin) / vin
+            tail_il = [i for s, i in zip(t, d["i(l1)"]) if s >= 0.75 * stop]
+            ref_tail_il = [i for s, i in zip(rt, rd["i(l1)"]) if s >= 0.75 * stop]
+            rev = abs(min(tail_il) - min(ref_tail_il)) / max(rd["i(l1)"])
+            q = abs(trapezoid(t, d["i(vi)"]) / trapezoid(rt, rd["i(vi)"]) - 1)
+            out = abs(d["o"][-1] - rd["o"][-1]) / vin
+            olim, ulim, qlim = max(10 * reltol, 2e-3), max(10 * reltol, 5e-3), max(20 * reltol, 5e-3)
+            good = over_vi < olim and under_vi < ulim and rev < olim and q < qlim and out < qlim
+            return good, f"max v(x) = {max(tail_x):.5g} V (over {vin:g} V by {over_vi:.3g}, limit {olim:g}), min i(l1) off by {rev:.3g}, charge of i(vi) by {q:.3g}, v(o) by {out:.3g}"
+
+        for r in reltols:
+            yield Case(f"{label} {r:g}", body, analysis, saves, r, with_reltol(judge, r))
+
+
+def pulsed_tank():
+    """A tank of 1 MHz and 100 ohm with Q = 50 or 1000 that a pulse of 10 mA for 0.5 us strikes.
+    No source holds a node.  `--preset fast` took that for a circuit without any storage and
+    drew no step: it was 19 % off at Q = 50 and a reltol of 1e-3.  Truth: closed form, four
+    ramps of current into R, L and C.  Judged: v(a) at every row, within 20 reltol or 1 % of
+    its largest."""
+    r_wave, f = 100.0, 1e6
+    ell, c = r_wave / (2 * math.pi * f), 1 / (2 * math.pi * f * r_wave)
+    delay, edge, width, height = 0.1e-6, 10e-9, 0.5e-6, 10e-3
+    for q in (50, 1000):
+        rp = q * r_wave
+        a = 1 / (2 * rp * c)
+        w = math.sqrt(1 / (ell * c) - a * a)
+
+        def ramp(t, a=a, w=w):
+            return 0.0 if t <= 0 else ell * (1 - math.exp(-a * t) * (math.cos(w * t) + a / w * math.sin(w * t)))
+
+        def truth(t, ramp=ramp):
+            corners = ((delay, 1), (delay + edge, -1), (delay + edge + width, -1), (delay + 2 * edge + width, 1))
+            return height / edge * sum(sign * ramp(t - at) for at, sign in corners)
+
+        def judge(t, d, reltol, truth=truth):
+            exact = [truth(x) for x in t]
+            off = max(abs(x - y) for x, y in zip(d["a"], exact)) / max(map(abs, exact))
+            lim = max(20 * reltol, 1e-2)
+            return off < lim, f"v(a) off by {off:.3g} of its largest ({lim:g} allowed)"
+
+        body = f"I1 0 a pulse(0 10m 0.1u 10n 10n 0.5u 1)\nL1 a 0 {ell!r}\nC1 a 0 {c!r}\nR1 a 0 {rp!r}\n"
+        for r in (1e-2, 1e-3, 1e-4):
+            yield Case(f"Q={q} {r:g}", body, "tran 0.05u 40u", ["a"], r, with_reltol(judge, r))
+
+
+def mains_bridge():
+    """A rectifier bridge on a 50 Hz source that floats but for 1 megohm, with a line
+    inductance and a capacitor across the bridge.  The sine has no corner, and each time the
+    diodes let go the inductance is left ringing with 10 nF.  Without drawn steps nothing
+    damps that, as in `--preset fast` before it drew any here: twice the charge went to and
+    fro at a reltol of 1e-2.  Truth: ngspice with tight tolerances and 2 us steps.  Judged
+    over the last of three periods: the peak, the RMS and the mean size of the current of the
+    source, within 20 reltol or 3 %, and the output at the end within 20 reltol or 0.5 %."""
+    for label, vin, l, cx, cb, rl, cj, tt in (("325V", "325", "1m", "10n", "47u", "2k", "50p", "2u"),
+                                              ("17V", "17", "100u", "10n", "470u", "200", "50p", "0.5u")):
+        body = f"V1 a n sin(0 {vin} 50)\nRs a b 0.5\nLs b x {l}\nD1 x p d\nD2 n p d\nD3 0 x d\nD4 0 n d\n" \
+               f"Cx x n {cx}\nRg n 0 1meg\nC1 p 0 {cb}\nRl p 0 {rl}\n" \
+               f".model d d(is=1e-9 n=1.5 rs=20m cjo={cj} tt={tt})\n"
+        saves = ["p", "i(v1)"]
+
+        def measure(t, d):
+            k = bisect_left(t, 40e-3)
+            t, i = t[k:], d["i(v1)"][k:]
+            return (max(map(abs, i)), math.sqrt(trapezoid(t, [x * x for x in i]) / 20e-3), trapezoid(t, [abs(x) for x in i]) / 20e-3)
+
+        def judge(t, d, reltol, body=body, measure=measure):
+            try:
+                rt, rd = ngspice(body, "tran 20u 60m 0 2u", saves, "reltol=1e-5 abstol=1e-12 vntol=1e-7 chgtol=1e-15")
+            except Stopped as e:
+                return False, f"no truth: {e}"
+            peak, rms, size = (abs(x / y - 1) for x, y in zip(measure(t, d), measure(rt, rd)))
+            out = abs(d["p"][-1] / rd["p"][-1] - 1)
+            lim, lim_out = max(20 * reltol, 3e-2), max(20 * reltol, 5e-3)
+            return max(peak, rms, size) < lim and out < lim_out, \
+                f"i(v1): peak off by {peak:.3g}, RMS by {rms:.3g}, mean size by {size:.3g} ({lim:g} allowed), v(p) by {out:.3g} ({lim_out:g})"
+
+        for r in (1e-2, 1e-3, 1e-4):
+            yield Case(f"{label} {r:g}", body, "tran 0.1m 60m", saves, r, with_reltol(judge, r))
 
 
 FAMILIES = {f.__name__: f for f in (idiode, bclamp, steep, dcclamp, dcsweep, switch, jump, event, relax, current, zener, scale, flyback,
@@ -3128,7 +3414,9 @@ FAMILIES = {f.__name__: f for f in (idiode, bclamp, steep, dcclamp, dcsweep, swi
                                     relay, clampenergy, floor, skylatch, tgate, unseen, wavestart,
                                     observed, offset, stale, creep, kinkstart, tunnel, contradiction, edges, pwlsine, methods, pump5,
                                     varactor, capjump, twosrc, cancel, growth, icstart, coilstop, ringphase, bridgeonset,
-                                    fluxwindow, graze, struck, late, tinywave, printstep, buckstep)}
+                                    fluxwindow, graze, struck, late, tinywave, printstep, buckstep,
+                                    rc_switch, buck, dickson_tank, dcm_buck,
+                                    pulsed_tank, mains_bridge)}
 
 
 # Running --------------------------------------------------------------------
@@ -3159,12 +3447,14 @@ def result(raw):
     return list(plot.axis), {k: list(v) for k, v in plot.data.items()}
 
 
-def sumac(exe, case, folder, seconds):
+def sumac(exe, case, folder, seconds, preset=None):
     deck = f"* {case.name}\n{case.body}.{case.analysis}\n.save {saved(case.saves)}\n.end\n"
     (folder / "deck.cir").write_text(deck)
     raw = folder / "out.raw"
     raw.unlink(missing_ok=True)
     command = [exe, "run", "deck.cir", "--raw", "out.raw", "--reltol", f"{case.reltol:g}", "--threads", "1", "--quiet"]
+    if preset:
+        command += ["--preset", preset]
     code, text = execute(command, folder, seconds)
     if code != 0 or not raw.exists():
         said = " ".join(text.split())
@@ -3239,10 +3529,11 @@ HEAD = """\
 """
 
 
-def expected():
-    """What expected.txt says of Sumac, for each setting: (the outcome, the reason if it is
-    WRONG)."""
-    rows = [line for line in (HERE / "expected.txt").read_text().splitlines() if line and not line.startswith("#")]
+def expected(path=None):
+    """What expected.txt (or `path`) says of Sumac, for each setting: (the outcome, the
+    reason if it is WRONG)."""
+    source = Path(path) if path is not None else HERE / "expected.txt"
+    rows = [line for line in source.read_text().splitlines() if line and not line.startswith("#")]
     words = {line[:44].rstrip(): line[45:].split() for line in rows}
     return {key: (said[0], " ".join(itertools.dropwhile(RANK.__contains__, said))) for key, said in words.items()}
 
@@ -3250,6 +3541,8 @@ def expected():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--family", default=",".join(FAMILIES))
+    ap.add_argument("--preset", help="preset passed to Sumac runs")
+    ap.add_argument("--expected", help="table of expected outcomes (default: expected-fast.txt with --preset fast, else expected.txt)")
     ap.add_argument("--ngspice", action="store_true")
     ap.add_argument("--check", metavar="EXE")
     ap.add_argument("--out")
@@ -3259,6 +3552,8 @@ def main():
     ap.add_argument("--all", action="store_true", help="print every setting, not only those that are not right")
     ap.add_argument("programs", nargs="*")
     a = ap.parse_args()
+    default_expected = "expected-fast.txt" if (a.preset or "").lower() == "fast" else "expected.txt"
+    table_path = Path(a.expected) if a.expected else HERE / default_expected
     programs = dict(p.split("=", 1) for p in a.programs) | ({"sumac": a.check} if a.check else {})
     programs = {name: str(Path(exe).resolve()) for name, exe in programs.items()}
     names = list(programs) + (["ngspice"] if a.ngspice else [])
@@ -3274,7 +3569,7 @@ def main():
         if name == "ngspice":
             return judge(case, lambda: ngspice(case.ng_body, case.analysis, case.saves, f"reltol={case.reltol:g}", seconds, case.kit))
         with tempfile.TemporaryDirectory(dir=WORK) as folder:
-            return judge(case, lambda: sumac(programs[name], case, Path(folder), seconds))
+            return judge(case, lambda: sumac(programs[name], case, Path(folder), seconds, a.preset))
 
     results = {}
 
@@ -3309,23 +3604,27 @@ def main():
         sys.exit(f"{a.table} is not written: the skipped families would be missing in it")
     if a.table:
         known = {key: why for key, (_, why) in expected().items()}
+        for candidate in (table_path, Path(a.table)):
+            if candidate.exists():
+                known.update({key: why for key, (_, why) in expected(candidate).items() if why})
         why = lambda key, outcome: f"  {known.get(key) or '?'}" if outcome in ("WRONG", "CRASH") else ""
         lines = [f"{key:44} " + " ".join(f"{row[n][0]:6}" for n in names) + why(key, row[names[0]][0]) for key, row in results.items()]
         Path(a.table).write_text(HEAD + f"# {'setting':42} " + " ".join(f"{n:6}" for n in names) + "\n" + "\n".join(s.rstrip() for s in lines) + "\n")
     if a.check:
-        table = {key: outcome for key, (outcome, _) in expected().items()}
+        table = {key: outcome for key, (outcome, _) in expected(table_path).items()}
+        table_name = table_path.name
         rank = {k: RANK[row["sumac"][0]] for k, row in results.items()}
         missing = [k for k in rank if k not in table]
         worse = [k for k in rank if k in table and rank[k] > RANK[table[k]]]
         better = [k for k in rank if k in table and rank[k] < RANK[table[k]]]
         for k in missing:
-            print(f"expected.txt has no row for {k}: {results[k]['sumac']}")
+            print(f"{table_name} has no row for {k}: {results[k]['sumac']}")
         for k in worse:
             print(f"WORSE than expected ({table[k]}): {k}: {results[k]['sumac']}")
         for k in better:
             print(f"better than expected ({table[k]}): {k}")
-        print(f"of {len(rank)} settings {len(worse)} are worse than expected, {len(better)} better and {len(missing)} not in expected.txt")
-        sys.exit(1 if worse or missing else 0)
+        print(f"of {len(rank)} settings {len(worse)} are worse than expected, {len(better)} better and {len(missing)} not in {table_name}")
+        sys.exit(1 if worse or missing or not rank else 0)
 
 
 if __name__ == "__main__":

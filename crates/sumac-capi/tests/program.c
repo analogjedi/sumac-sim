@@ -992,6 +992,105 @@ static void three_nodes(void) {
     CHECK(collector(4.0, 3) == collector(4.0, 4));
 }
 
+static void modes_and_presets(void) {
+    const char *deck =
+        "modes\n"
+        "v1 in 0 pulse(0 1 1u 10n 10n 5u 12u)\n"
+        "r1 in out 1k\n"
+        "c1 out 0 1n\n"
+        "c2 in 0 10p\n"
+        ".tran 2u 24u\n"
+        ".end\n";
+    sumac_circuit *c_def = NULL, *c_sg = NULL, *c_acc = NULL, *c_fast = NULL;
+    sumac_result *r_def = NULL, *r_sg = NULL, *r_acc = NULL, *r_fast = NULL;
+    size_t sig_def, pts_def, sig_sg, pts_sg, sig_acc, pts_acc, sig_fast, pts_fast, k;
+    int cx;
+    const double *d_def, *d_sg, *d_acc;
+    const uint8_t *m_fast;
+    const char *json;
+
+    CHECK(sumac_circuit_create(&c_def) == SUMAC_OK);
+    CHECK(sumac_circuit_load_string(c_def, deck, "modes.cir") == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_def, "numeric", 2.0) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_set_option(c_def, "preset", 3.0) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_set_option(c_def, "preset", 0.5) == SUMAC_ERR_ARGUMENT);
+    CHECK(sumac_circuit_run(c_def, NULL, SUMAC_RAW_BINARY, &r_def) == SUMAC_OK);
+
+    CHECK(sumac_circuit_create(&c_sg) == SUMAC_OK);
+    CHECK(sumac_circuit_load_string(c_sg, deck, "modes.cir") == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_sg, "numeric", SUMAC_NUMERIC_STRICT) == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_sg, "preset", SUMAC_PRESET_GOLDEN) == SUMAC_OK);
+    CHECK(sumac_circuit_run(c_sg, NULL, SUMAC_RAW_BINARY, &r_sg) == SUMAC_OK);
+
+    CHECK(sumac_circuit_create(&c_acc) == SUMAC_OK);
+    CHECK(sumac_circuit_load_string(c_acc, deck, "modes.cir") == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_acc, "preset", SUMAC_PRESET_ACCURATE) == SUMAC_OK);
+    CHECK(sumac_circuit_run(c_acc, NULL, SUMAC_RAW_BINARY, &r_acc) == SUMAC_OK);
+
+    CHECK(sumac_result_plot_shape(r_def, 0, &sig_def, &pts_def, &cx) == SUMAC_OK);
+    CHECK(sumac_result_plot_shape(r_sg, 0, &sig_sg, &pts_sg, &cx) == SUMAC_OK);
+    CHECK(sumac_result_plot_shape(r_acc, 0, &sig_acc, &pts_acc, &cx) == SUMAC_OK);
+    CHECK(sig_def == sig_sg && sig_def == sig_acc);
+    CHECK(pts_def == pts_sg && pts_def == pts_acc);
+    for (k = 0; k < sig_def; k++) {
+        CHECK(sumac_result_data(r_def, 0, k, &d_def) == SUMAC_OK);
+        CHECK(sumac_result_data(r_sg, 0, k, &d_sg) == SUMAC_OK);
+        CHECK(sumac_result_data(r_acc, 0, k, &d_acc) == SUMAC_OK);
+        CHECK(memcmp(d_def, d_sg, pts_def * sizeof(double)) == 0);
+        CHECK(memcmp(d_def, d_acc, pts_def * sizeof(double)) == 0);
+    }
+
+    CHECK(sumac_circuit_create(&c_fast) == SUMAC_OK);
+    CHECK(sumac_circuit_load_string(c_fast, deck, "modes.cir") == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_fast, "numeric", SUMAC_NUMERIC_CERTIFIED) == SUMAC_OK);
+    CHECK(sumac_circuit_set_option(c_fast, "preset", SUMAC_PRESET_FAST) == SUMAC_OK);
+    CHECK(sumac_circuit_run(c_fast, NULL, SUMAC_RAW_BINARY, &r_fast) == SUMAC_OK);
+    CHECK(sumac_result_plot_shape(r_fast, 0, &sig_fast, &pts_fast, &cx) == SUMAC_OK);
+    CHECK(SUMAC_API_VERSION_MINOR == 7);
+    CHECK(sumac_api_version() == SUMAC_API_VERSION_MAJOR * 1000 + SUMAC_API_VERSION_MINOR);
+    CHECK(pts_fast < pts_def);
+    CHECK(sumac_result_marks(r_fast, 0, &m_fast) == SUMAC_OK);
+    for (k = 0; k < pts_fast; k++) {
+        CHECK(m_fast[k] <= SUMAC_ROW_WITHIN);
+    }
+    CHECK(sumac_result_stats_json(r_fast, &json) == SUMAC_OK);
+    CHECK(strstr(json, "\"numeric\":\"strict\",\"numeric_asked\":\"certified\",\"preset\":\"fast\"") != NULL);
+    CHECK(strstr(json, "\"undrawn_sources\":true") != NULL);
+    CHECK(strstr(json, "\"source_charges\":") != NULL);
+    {
+        size_t nw = 0;
+        const char *w = NULL;
+        int saw_cert = 0, saw_fast = 0, saw_sim_fast = 0;
+        sumac_sim *sim_fast = NULL;
+        CHECK(sumac_circuit_warning_count(c_fast, &nw) == SUMAC_OK);
+        for (k = 0; k < nw; k++) {
+            CHECK(sumac_circuit_warning(c_fast, k, &w) == SUMAC_OK);
+            if (strstr(w, "numeric=certified runs the strict path") != NULL) saw_cert = 1;
+            if (strstr(w, "preset=fast uses plain second-order") != NULL) saw_fast = 1;
+        }
+        CHECK(saw_cert && saw_fast);
+
+        CHECK(sumac_sim_create(c_fast, &sim_fast) == SUMAC_OK);
+        CHECK(sumac_sim_start(sim_fast, 2e-6, 24e-6, 0.0, 0) == SUMAC_OK);
+        CHECK(sumac_sim_warning_count(sim_fast, &nw) == SUMAC_OK);
+        for (k = 0; k < nw; k++) {
+            CHECK(sumac_sim_warning(sim_fast, k, &w) == SUMAC_OK);
+            if (strstr(w, "preset=fast uses plain second-order") != NULL) saw_sim_fast = 1;
+        }
+        CHECK(saw_sim_fast);
+        sumac_sim_free(sim_fast);
+    }
+
+    sumac_result_free(r_def);
+    sumac_result_free(r_sg);
+    sumac_result_free(r_acc);
+    sumac_result_free(r_fast);
+    sumac_circuit_free(c_def);
+    sumac_circuit_free(c_sg);
+    sumac_circuit_free(c_acc);
+    sumac_circuit_free(c_fast);
+}
+
 int main(int argc, char **argv) {
     pthread_t threads[4];
     int k;
@@ -1005,6 +1104,7 @@ int main(int argc, char **argv) {
     mistakes();
     coupled_with_itself();
     three_nodes();
+    modes_and_presets();
     explained();
     warned();
     unstable();

@@ -8,7 +8,7 @@ import os
 import sys
 from ctypes import CFUNCTYPE, POINTER, c_char_p, c_double, c_int, c_size_t, c_uint8, c_uint32, c_uint64, c_void_p
 
-API_VERSION = 6  # major * 1000 + minor of the header this file follows
+API_VERSION = 7  # major * 1000 + minor of the header this file follows
 
 _NAME = {"darwin": "libsumac_capi.dylib", "win32": "sumac_capi.dll"}.get(sys.platform, "libsumac_capi.so")
 

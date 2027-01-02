@@ -3,7 +3,8 @@
 **28 December 2026 · macOS 26.0 · 12 performance cores and 4 efficiency cores**
 
 Version 0.1.0 was measured. Every part of 0.1.1 that computes a waveform is the
-same, and 0.1.1 itself was not timed.
+same, and 0.1.1 itself was not timed. The engine of 0.1.2 has changed a little,
+and this page has no times of it.
 
 **One thread each, `reltol=1e-3`, against ngspice 47.** Seven of our nine
 benchmark circuits gave steady times in two sessions. Sumac took 0.62 to 0.80

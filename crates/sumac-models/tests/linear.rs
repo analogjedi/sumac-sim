@@ -183,6 +183,7 @@ fn mistakes_name_the_culprit() {
             "e1: the effective length is 0.00001 and the effective width 0",
         ),
         (on(Capacitor), None, "e1: needs a value for 'c'"),
+        (on(Capacitor).with("c", 1e-12).with("scale", f64::NAN), None, "e1: the scale factor is NaN"),
         (on(Capacitor), k(&[("tc1", 1.0)]), "e1: has no value, and model 'x' gives no capacitance"),
         (on(Capacitor), k(&[("cox", 1.0)]), "e1: needs a length 'l'"),
         (on(Inductor), None, "e1: needs a value for 'l'"),
@@ -247,4 +248,25 @@ fn coils_are_coupled_as_coils_can_be() {
     assert_eq!(said(40, &|i, j| Some(near(i, j))), None);
     let wrong = said(40, &|i, j| Some(if (i, j) == (7, 9) { 0.5 } else { near(i, j) }));
     assert_eq!(wrong, Some(format!("k78: 'l7', 'l8', 'l9' {no}")));
+}
+
+/// Capacitor `scale=` multiplies both explicit and model-computed capacitances,
+/// together with `m`, temperature coefficients and `ic`, matching ngspice 47.
+#[test]
+fn capacitor_scale_multiplies_value_geometry_and_initial_charge() {
+    let sys = system(
+        "\n.model cm c cj=1e-3 cjsw=1e-9 tc1=2e-3\n\
+         c1 a 0 c=2e-12 scale=1.5 m=3 tc1=1e-3 ic=4.0\n\
+         c2 b 0 cm l=10e-6 w=10e-6 scale=1.25 m=2\n\
+         .control\n",
+        77.0,
+    );
+    let s = sums(&sys, &[0.0, 1.0, 1.0], 0.0);
+    let (a, b) = (unknown(&sys, "a") as usize, unknown(&sys, "b") as usize);
+    // 2 pF * 1.5 * 3 * (1 + 1e-3 * (77 - 27)) = 9.45 pF
+    assert_close(s.c[a][a], 9.45e-12, 1e-15, 0.0, "scaled explicit capacitance");
+    assert_eq!(sys.capacitor_ics.len(), 1);
+    assert_close(sys.capacitor_ics[0].3, 9.45e-12, 1e-15, 0.0, "scaled ic capacitance");
+    // (1e-3 * 1e-10 + 1e-9 * 4e-5) * 1.25 * 2 * (1 + 2e-3 * 50) = 3.85e-13 F
+    assert_close(s.c[b][b], 3.85e-13, 1e-15, 0.0, "scaled model capacitance");
 }

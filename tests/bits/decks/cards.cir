@@ -2,7 +2,7 @@ The parameters of model cards that the other decks leave out
 .option tnom=25
 .model da d(is=1e-14 n=1.05 rs=9 cjo=1p vj=0.7 m=0.4 bv=6 ibv=2m nbv=1.2 tcv=0.4m tlev=1 tlevc=1 eg=1.13 gap1=6.9e-4 gap2=1090
 + trs=2m trs2=3u ttt1=1m ttt2=2u tm1=1m tm2=2u cta=1m tpb=1.1m jsw=1e-16 ns=1.2 cjp=0.2p php=0.8 mjsw=0.3 ctp=1.2m tphp=1.3m fcs=0.4 tt=1n
-+ ikp=3m jtun=1e-10 jtunsw=1e-13 ntun=25 xtitun=2.5 keg=0.9 area=1.2 pj=2)
++ ikp=3m jtun=1e-10 jtunsw=1e-13 ntun=25 xtitun=2.5 keg=0.9 area=1.2 pj=2 rsw=12)
 .model db d(level=3 is=3e-6 cj=1.2m vj=0.7 m=0.4 tlev=2 tlevc=0 eg=1.12 gap1=7.02e-4 gap2=1108 lm=2u wm=1u xm=0.1u xom=300n lp=3u wp=1u
 + xp=0.1u xoi=200n xw=0.05u bv=8 trs1=1m)
 .model na npn(ibe=2e-16 ibc=1.5e-16 iss=1e-17 subs=-1 bf=110 br=3 vaf=55 var=9 ikf=8m ikr=2m ise=2e-15 isc=1e-15 rb=90 irb=0.2m rbm=20 re=1 rc=15
@@ -36,6 +36,96 @@ The parameters of model cards that the other decks leave out
 .model ca c(cap=1p tc1=1m tc2=1u tnom=26)
 .model cb c(thick=5n di=3.8 cjsw=0.2n defl=9u defw=8u narrow=0.1u short=0.2u)
 .model cc c(cj=1m defl=9u del=0.1u)
+.model nploc psp103va(type=1 tr=27 swgeo=0 swigate=1 swimpact=1 swgidl=1 swjuncap=1 swjunasym=0 swnud=1 swedge=1
++ swdelvtac=1 swqsat=1 swqpart=0 swign=1 swfix=0 swsoa=1 qmc=1 tox=2.2e-09 toxov=2.2e-09 toxovd=2.2e-09 neff=3.2e+23
++ vfb=-0.9 np=4e+26 betn=0.07 cox=1.5e-14 cgov=4e-16 cgovd=4e-16 cgbov=2e-17 cinr=3e-16 cinrd=3e-16 fcinrdep=0.4
++ fcinracc=0.3 fcgovacc=0.25 fcgovaccd=0.25 cfr=2e-16 cfrd=2e-16 iginv=1e-15 igov=2e-16 igovd=2e-16 agidl=1e-13
++ agidld=1e-13 a1=0.9 a2=13 a3=0.7 a4=0.1 gfacnud=1.12 delvtac=0.01 betnedge=0.001 neffedge=4e+23 vfbedge=-0.84 rg=5
++ rse=3 rde=4 rbulk=30 rwell=25 rjuns=20 rjund=22 tref=26 munqs=1 munqso=1 l=1e-05 w=1e-05 sa=0 sb=0 sd=0 sca=0 scb=0
++ scc=0 sc=0 nf=1 ngcon=1 xgw=1e-07 nrs=0 nrd=0 jw=1e-06 delvto=0 delvt0=0 factuo=1 delvtoedge=0 factuoedge=1
++ absource=1e-12 lssource=1e-06 lgsource=1e-06 abdrain=1e-12 lsdrain=1e-06 lgdrain=1e-06 as=1e-12 ps=1e-06 ad=1e-12
++ pd=1e-06 mult=1 trise=0 dtemp=0 dta=0 ifactor=1 cfactor=1 stvfb=0.0005 st2vfb=0 epsrox=3.9 facneffac=1 vsbnud=0
++ dvsbnud=1 vnsub=0 nslp=0.05 dnsub=0 dphib=0 nov=5e+25 novd=5e+25 ct=0 ctg=0 ctb=0 stct=1 cf=0 cfac=0 cfd=0 cfb=0
++ psce=0 psceb=0 psced=0 stbet=1 mue=0.5 stmue=0 themu=1.5 stthemu=1.5 cs=0 stcs=0 thecs=2 stthecs=0 xcor=0 stxcor=0
++ feta=1 rs=30 strs=1 rsb=0 rsg=0 thesat=1 thesatac=1 stthesat=1 thesatb=0 thesatg=0 ax=3 axac=3 alp=0.01 alpac=0.01
++ alp1=0 alp2=0 vp=0.05 sta2=0 gco=0 stig=2 gc2=0.375 gc3=0.063 gc2ov=0.375 gc3ov=0.063 chib=3.1 bgidl=41 bgidld=41
++ stbgidl=0 stbgidld=0 cgidl=0 cgidld=0 cgovaccg=1 dvfbinr=0 axinr=0.5 fnt=1 fntexc=0 nfa=8e+22 nfb=3e+07 nfc=0 ef=1
++ stvfbedge=0.0005 dphibedge=0 ctedge=0 stbetedge=1 psceedge=0 pscebedge=0 pscededge=0 cfedge=0 cfdedge=0 cfbedge=0
++ fntedge=1 nfaedge=8e+22 nfbedge=3e+07 nfcedge=0 efedge=1)
+.model npglo psp103va(type=1 tref=26 swgeo=1 swigate=2 swimpact=1 swgidl=1 swjuncap=3 swjunasym=1 swnud=2 swedge=1
++ swdelvtac=1 swqsat=1 swqpart=1 swign=1 swfix=1 qmc=1 toxo=2.2e-09 toxovo=2.2e-09 toxovdo=2.3e-09 lov=2.5e-08
++ lovd=2.4e-08 nsubo=3e+23 npo=4e+26 vfbo=-0.92 uo=0.042 mueo=0.6 themuo=1.6 cso=0.2 thesato=0.25 thesataco=0.25
++ alpl=0.015 alpacl=0.015 alp1l1=0.008 alp2l1=0.005 cfl=5e-08 cfacl=5e-08 a1o=1.1 a2o=13 a3o=0.7 a4o=0.1
++ iginvlw=0.0001 igovw=2e-05 igovdw=2.2e-05 agidlw=1e-09 agidldw=1.1e-09 cgbovl=1e-17 cinrw=1.5e-16 cinrdw=1.4e-16
++ fcinrdepo=0.4 fcinracco=0.3 fcgovacco=0.25 fcgovaccdo=0.25 cfrw=1.2e-16 cfrdw=1.2e-16 gfacnudo=1.15 nsubedgeo=5e+23
++ vfbedgeo=-0.85 wedge=2e-08 rshg=8 rint=5e-12 rsh=12 rshd=14 rbulko=40 rwello=30 rjunso=25 rjundo=28 kuo=1e-07
++ kvtho=2e-08 stetao=1e-08 kvthoweo=0.001 kuoweo=-0.002 fntexcl=1e-06 lvaro=0 lvarl=0 lvarw=0 lap=0 wvaro=0 wvarl=0
++ wvarw=0 wot=0 dlq=0 dwq=0 vfbl=0 vfbw=0 vfblw=0 stvfbo=0.0005 stvfbl=0 stvfbw=0 stvfblw=0 st2vfbo=0 epsroxo=3.9
++ nsubw=0 wseg=1e-08 npck=1e+24 npckw=0 wsegp=1e-08 lpck=1e-08 lpckw=0 fol1=0 fol2=0 facneffaco=1 facneffacl=0
++ facneffacw=0 facneffaclw=0 gfacnudl=0 gfacnudlexp=1 gfacnudw=0 gfacnudlw=0 vsbnudo=0 dvsbnudo=1 vnsubo=0 nslpo=0.05
++ dnsubo=0 dphibo=0 dphibl=0 dphiblexp=1 dphibw=0 dphiblw=0 delvtaco=0 delvtacl=0 delvtaclexp=1 delvtacw=0 delvtaclw=0
++ npl=0 novo=5e+25 novdo=5e+25 cto=0 ctl=0 ctlexp=1 ctw=0 ctlw=0 ctgo=0 ctbo=0 stcto=1 cflexp=2 cfw=0 cfaclexp=2
++ cfacw=0 cfdo=0 cfbo=0 pscel=0 pscelexp=2 pscew=0 pscebo=0 pscedo=0 fbet1=0 fbet1w=0 lp1=1e-08 lp1w=0 fbet2=0
++ lp2=1e-08 betw1=0 betw2=0 wbet=1e-09 stbeto=1 stbetl=0 stbetw=0 stbetlw=0 muew=0 stmueo=0 stthemuo=1.5 csl=0
++ cslexp=1 csw=0 cslw=0 stcso=0 thecso=2 stthecso=0 xcoro=0 xcorl=0 xcorw=0 xcorlw=0 stxcoro=0 fetao=1 rsw1=50 rsw2=0
++ strso=1 rsbo=0 rsgo=0 thesatl=0.05 thesatlexp=1 thesatw=0 thesatlw=0 thesatacl=0.05 thesataclexp=1 thesatacw=0
++ thesataclw=0 stthesato=1 stthesatl=0 stthesatw=0 stthesatlw=0 thesatbo=0 thesatgo=0 axo=18 axl=0.4 axaco=18
++ axacl=0.4 alplexp=1 alpw=0 alpaclexp=1 alpacw=0 alp1lexp=0.5 alp1l2=0 alp1w=0 alp2lexp=0.5 alp2l2=0 alp2w=0 vpo=0.05
++ a1l=0 a1w=0 sta2o=0 a3l=0 a3w=0 a4l=0 a4w=0 gcoo=0 stigo=2 gc2o=0.375 gc3o=0.063 gc2ovo=0.375 gc3ovo=0.063 chibo=3.1
++ bgidlo=41 bgidldo=41 stbgidlo=0 stbgidldo=0 cgidlo=0 cgidldo=0 cgovaccgo=1 dvfbinro=0 axinro=0.5 fnto=1 nfalw=8e+22
++ nfblw=3e+07 nfclw=0 efo=1 lintnoi=0 alpnoi=2 wedgew=0 stvfbedgeo=0.0005 stvfbedgel=0 stvfbedgew=0 stvfbedgelw=0
++ dphibedgeo=0 dphibedgel=0 dphibedgelexp=1 dphibedgew=0 dphibedgelw=0 nsubedgel=0 nsubedgelexp=1 nsubedgew=0
++ nsubedgelw=0 ctedgeo=0 ctedgel=0 ctedgelexp=1 fbetedge=0 lpedge=1e-08 betedgew=0 stbetedgeo=1 stbetedgel=0
++ stbetedgew=0 stbetedgelw=0 psceedgel=0 psceedgelexp=2 psceedgew=0 pscebedgeo=0 pscededgeo=0 cfedgel=0 cfedgelexp=2
++ cfedgew=0 cfdedgeo=0 cfbedgeo=0 fntedgeo=1 nfaedgelw=8e+22 nfbedgelw=3e+07 nfcedgelw=0 efedgeo=1 kvthowel=0
++ kvthowew=0 kvthowelw=0 kuowel=0 kuowew=0 kuowelw=0 rgo=0 rvpoly=0 dlsil=0 saref=1e-06 sbref=1e-06 wlod=0 kvsat=0
++ kvsatac=0 tkuo=0 lkuo=0 wkuo=0 pkuo=0 llodkuo=0 wlodkuo=0 lkvtho=0 wkvtho=0 pkvtho=0 llodvth=0 wlodvth=0 lodetao=1
++ scref=1e-06 web=0 wec=0 imax=1000 trj=21 frev=1000 swjunexp=0 vjunref=2.5 fjunq=0.03 vjunrefd=2.5 fjunqd=0.03
++ cjorbot=0.001 cjorsti=1e-09 cjorgat=1e-09 vbirbot=1 vbirsti=1 vbirgat=1 pbot=0.5 psti=0.5 pgat=0.5 phigbot=1.16
++ phigsti=1.16 phiggat=1.16 idsatrbot=1e-12 idsatrsti=1e-18 idsatrgat=1e-18 csrhbot=100 csrhsti=0.0001 csrhgat=0.0001
++ xjunsti=1e-07 xjungat=1e-07 ctatbot=100 ctatsti=0.0001 ctatgat=0.0001 mefftatbot=0.25 mefftatsti=0.25
++ mefftatgat=0.25 cbbtbot=1e-12 cbbtsti=1e-18 cbbtgat=1e-18 fbbtrbot=1e+09 fbbtrsti=1e+09 fbbtrgat=1e+09
++ stfbbtbot=-0.001 stfbbtsti=-0.001 stfbbtgat=-0.001 vbrbot=10 vbrsti=10 vbrgat=10 pbrbot=4 pbrsti=4 pbrgat=4
++ cjorbotd=0.001 cjorstid=1e-09 cjorgatd=1e-09 vbirbotd=1 vbirstid=1 vbirgatd=1 pbotd=0.5 pstid=0.5 pgatd=0.5
++ phigbotd=1.16 phigstid=1.16 phiggatd=1.16 idsatrbotd=1e-12 idsatrstid=1e-18 idsatrgatd=1e-18 csrhbotd=100
++ csrhstid=0.0001 csrhgatd=0.0001 xjunstid=1e-07 xjungatd=1e-07 ctatbotd=100 ctatstid=0.0001 ctatgatd=0.0001
++ mefftatbotd=0.25 mefftatstid=0.25 mefftatgatd=0.25 cbbtbotd=1e-12 cbbtstid=1e-18 cbbtgatd=1e-18 fbbtrbotd=1e+09
++ fbbtrstid=1e+09 fbbtrgatd=1e+09 stfbbtbotd=-0.001 stfbbtstid=-0.001 stfbbtgatd=-0.001 vbrbotd=10 vbrstid=10
++ vbrgatd=10 pbrbotd=4 pbrstid=4 pbrgatd=4)
+.model npbin.0 psp103va(lmin=0.1u lmax=1u wmin=0.1u wmax=10u type=1 swgeo=2 swjuncap=0 swign=0 potox=2.3e-09
++ potoxov=2.3e-09 potoxovd=2.3e-09 povfb=-0.9 poneff=3e+23 ponp=3.5e+26 pobetn=0.015 pocox=2e-14 pocgov=5e-16
++ pocgovd=5e-16 pocfr=2e-16 pocfrd=2e-16 plvfb=0 pwvfb=0 plwvfb=0 postvfb=0.0005 plstvfb=0 pwstvfb=0 plwstvfb=0
++ post2vfb=0 poepsrox=3.9 plneff=0 pwneff=0 plwneff=0 pofacneffac=1 plfacneffac=0 pwfacneffac=0 plwfacneffac=0
++ pogfacnud=1 plgfacnud=0 pwgfacnud=0 plwgfacnud=0 povsbnud=0 podvsbnud=1 povnsub=0 ponslp=0.05 podnsub=0 podphib=0
++ pldphib=0 pwdphib=0 plwdphib=0 podelvtac=0 pldelvtac=0 pwdelvtac=0 plwdelvtac=0 plnp=0 pwnp=0 plwnp=0 ponov=5e+25
++ plnov=0 pwnov=0 plwnov=0 ponovd=5e+25 plnovd=0 pwnovd=0 plwnovd=0 poct=0 plct=0 pwct=0 plwct=0 poctg=0 poctb=0
++ postct=1 pocf=0 plcf=0 pwcf=0 plwcf=0 pocfac=0 plcfac=0 pwcfac=0 plwcfac=0 pocfd=0 pocfb=0 popsce=0 plpsce=0
++ pwpsce=0 plwpsce=0 popsceb=0 popsced=0 plbetn=0 pwbetn=0 plwbetn=0 postbet=1 plstbet=0 pwstbet=0 plwstbet=0
++ pomue=0.5 plmue=0 pwmue=0 plwmue=0 postmue=0 pothemu=1.5 postthemu=1.5 pocs=0 plcs=0 pwcs=0 plwcs=0 postcs=0
++ pothecs=2 postthecs=0 poxcor=0 plxcor=0 pwxcor=0 plwxcor=0 postxcor=0 pofeta=1 pors=30 plrs=0 pwrs=0 plwrs=0
++ postrs=1 porsb=0 porsg=0 pothesat=1 plthesat=0 pwthesat=0 plwthesat=0 pothesatac=1 plthesatac=0 pwthesatac=0
++ plwthesatac=0 postthesat=1 plstthesat=0 pwstthesat=0 plwstthesat=0 pothesatb=0 plthesatb=0 pwthesatb=0 plwthesatb=0
++ pothesatg=0 plthesatg=0 pwthesatg=0 plwthesatg=0 poax=3 plax=0 pwax=0 plwax=0 poaxac=3 plaxac=0 pwaxac=0 plwaxac=0
++ poalp=0.01 plalp=0 pwalp=0 plwalp=0 poalpac=0.01 plalpac=0 pwalpac=0 plwalpac=0 poalp1=0 plalp1=0 pwalp1=0 plwalp1=0
++ poalp2=0 plalp2=0 pwalp2=0 plwalp2=0 povp=0.05 poa1=1 pla1=0 pwa1=0 plwa1=0 poa2=10)
+.model npbin.1 psp103va(lmin=1u lmax=20u wmin=0.1u wmax=10u type=-1 swgeo=2 swjuncap=2 swjunexp=1 swign=1
++ potox=2.4e-09 potoxov=2.4e-09 potoxovd=2.4e-09 povfb=-0.95 poneff=2.8e+23 ponp=3.5e+26 pobetn=0.012 pocox=1.8e-14
++ pocgov=5e-16 pocgovd=5e-16 pocfr=2e-16 pocfrd=2e-16 posta2=0 poa3=1 pla3=0 pwa3=0 plwa3=0 poa4=0 pla4=0 pwa4=0
++ plwa4=0 pogco=0 poiginv=0 pliginv=0 pwiginv=0 plwiginv=0 poigov=0 pligov=0 pwigov=0 plwigov=0 poigovd=0 pligovd=0
++ pwigovd=0 plwigovd=0 postig=2 pogc2=0.375 pogc3=0.063 pogc2ov=0.375 pogc3ov=0.063 pochib=3.1 poagidl=0 plagidl=0
++ pwagidl=0 plwagidl=0 poagidld=0 plagidld=0 pwagidld=0 plwagidld=0 pobgidl=41 pobgidld=41 postbgidl=0 postbgidld=0
++ pocgidl=0 pocgidld=0 plcox=0 pwcox=0 plwcox=0 plcgov=0 pwcgov=0 plwcgov=0 plcgovd=0 pwcgovd=0 plwcgovd=0
++ pofcgovacc=0 pofcgovaccd=0 pocgovaccg=1 pocgbov=0 plcgbov=0 pwcgbov=0 plwcgbov=0 pocinr=0 plcinr=0 pwcinr=0
++ plwcinr=0 pocinrd=0 plcinrd=0 pwcinrd=0 plwcinrd=0 podvfbinr=0 pofcinrdep=0.3 pofcinracc=0.5 poaxinr=0.5 plcfr=0
++ pwcfr=0 plwcfr=0 plcfrd=0 pwcfrd=0 plwcfrd=0 pofnt=1 pofntexc=0 plfntexc=0 pwfntexc=0 plwfntexc=0 ponfa=8e+22
++ plnfa=0 pwnfa=0 plwnfa=0 ponfb=3e+07 plnfb=0 pwnfb=0 plwnfb=0 ponfc=0 plnfc=0 pwnfc=0 plwnfc=0 poef=1 povfbedge=-1
++ postvfbedge=0 plstvfbedge=0 pwstvfbedge=0 plwstvfbedge=0 podphibedge=0 pldphibedge=0 pwdphibedge=0 plwdphibedge=0
++ poneffedge=5e+23 plneffedge=0 pwneffedge=0 plwneffedge=0 poctedge=0 plctedge=0 pwctedge=0 plwctedge=0
++ pobetnedge=0.0005 plbetnedge=0 pwbetnedge=0 plwbetnedge=0 postbetedge=1 plstbetedge=0 pwstbetedge=0 plwstbetedge=0
++ popsceedge=0 plpsceedge=0 pwpsceedge=0 plwpsceedge=0 popscebedge=0 popscededge=0 pocfedge=0 plcfedge=0 pwcfedge=0
++ plwcfedge=0 pocfdedge=0 pocfbedge=0 pofntedge=1 ponfaedge=8e+22 plnfaedge=0 pwnfaedge=0 plwnfaedge=0 ponfbedge=3e+07
++ plnfbedge=0 pwnfbedge=0 plwnfbedge=0 ponfcedge=0 plnfcedge=0 pwnfcedge=0 plwnfcedge=0 poefedge=1 pokvthowe=0
++ plkvthowe=0 pwkvthowe=0 plwkvthowe=0 pokuowe=0 plkuowe=0 pwkuowe=0 plwkuowe=0)
 V1 in 0 dc 1.1 ac 1
 V2 lo 0 -9
 R1 in a 1k
@@ -70,10 +160,16 @@ R16 sub 0 rb
 C1 k 0 ca
 C2 k 0 cb
 C3 k 0 cc
-.save v(a) v(b) v(c) v(d) v(e) v(f) v(x) v(y) v(z) v(g) v(h) v(i) v(j) v(k) i(v1) @m1[cgg] @m1[cbd] @m1[gbd] @m4[ibs] @m2[ibd]
+R17 in p 4k
+N1 p p 0 0 npglo w=2u l=0.15u nf=2 ngcon=2 xgw=0.1u as=0.8p ad=0.7p ps=3.2u pd=3u nrs=0.5 nrd=0.5 sa=0.4u sb=0.5u sd=0.38u sc=1.2u sca=10 scb=1 scc=0.1 delvto=5m factuo=1.02 delvtoedge=2m factuoedge=0.98 mult=1 trise=2 dta=1 ifactor=1 cfactor=1 m=2
+N2 p g 0 0 nploc w=1u l=0.5u jw=1u absource=0.5p lssource=1.5u lgsource=1u abdrain=0.5p lsdrain=1.5u lgdrain=1u delvt0=-3m dtemp=3 ic=0.2,0.5,-0.1
+N3 p 0 0 0 npbin w=1.5u l=0.3u temp=35 off
+N4 0 0 p p npbin w=2u l=2u mult=1
+.save v(a) v(b) v(c) v(d) v(e) v(f) v(x) v(y) v(z) v(g) v(h) v(i) v(j) v(k) i(v1) @m1[cgg] @m1[cbd] @m1[gbd] @m4[ibs] @m2[ibd] v(p) @n1[id] @n1[cgg] @n2[ijs]
 .dc temp -40 130 34
 .dc V1 -0.5 1.6 0.3 temp 0 90 90
 .ac dec 3 1meg 10g
 .noise v(g) V1 dec 2 1k 1g
 .noise v(i,k) V1 dec 2 1k 1g
+.noise v(p) V1 dec 2 1k 1g
 .end

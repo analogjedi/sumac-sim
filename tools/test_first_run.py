@@ -10,6 +10,7 @@ Some put a copy of tools/first-run into a small repository in a temporary folder
 simulator, ngspice, tools/wp.py and tools/check that say what the real ones say, and with nothing else in the PATH.
 The others call its functions.  Nothing is built and nothing is downloaded.
 """
+import ast
 import contextlib
 import hashlib
 import importlib.machinery
@@ -19,6 +20,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -219,7 +221,7 @@ class Whole(unittest.TestCase):
         self.assertIn("| clocked comparator, 8 decisions | 19.7 ms | 0.29 % | 0.001 | 47.8 ms | 0.48 % | 0.001 | Sumac, 2.4 times |", report)
         self.assertIn("OK: 0 failed, 1 skipped, 4 parts; 22 tests did not run, see the table\n```\n", report)
         self.assertIn("from files without a commit.", report)
-        self.assertIn("10 to 30 minutes", output)
+        self.assertIn("35 to 45 minutes", output)
         self.assertRegex(output, r"OK, after \d+ s\. The report is ")
 
     def test_the_report_begins_with_what_was_not_tested(self):
@@ -229,7 +231,7 @@ class Whole(unittest.TestCase):
         rows = "- adapter tests: 8 ran and passed, 22 did not run\n  - verilator: Verilator was not found\n"
         for options, gaps in (("--all",), rows + "- kit devices: it needs the kit and ngspice\n"), \
                 (("--quick",), "- time and error on transistors: `tools/first-run` without `--quick`\n"
-                               "- the tests of this repository: `tools/first-run --check`, 10 to 30 minutes\n"):
+                               "- the tests of this repository: `tools/first-run --check`, 35 to 45 minutes\n"):
             self.assertIn(beginning + gaps + devices, self.run_it(*options)[2])
         report = self.run_it("--all", fail="build")[2]
         self.assertIn(beginning + "- examples: because of the build\n", report)
@@ -360,6 +362,169 @@ class Whole(unittest.TestCase):
             time.sleep(0.05)
         self.assertIn(state[:1], ("", "Z"))
 
+    def kits(self, **changed):
+        """Small kits on this disk in place of those in the network, each with the files that its example includes. Gives
+        {name: the folder where one is put}."""
+        module, small, places = load(), {}, {}
+        for name, about in module.KITS.items():
+            site = self.home / f"site of {name}"
+            deck = (REPO / "examples" / module.EXAMPLES[name][0]).read_text(encoding="utf-8")
+            files = {file: f"* {name} {file}\n" for file in about["files"] if f"/{file}" in deck}
+            for file, text in {"LICENSE": f"license of {name}\n", **{about["models"] + f: text for f, text in files.items()}}.items():
+                self.put(site / file, text)
+            digest = lambda text: hashlib.sha256(text.encode()).hexdigest()
+            small[name] = {**about, "from": site.as_uri() + "/", "license": digest(f"license of {name}\n"),
+                           "files": {file: digest(text) for file, text in files.items()}, **changed.get(name, {})}
+            places[name] = self.repo / "target/first-run/root" / about["place"]
+        begin = '\nif __name__ == "__main__":'
+        script = FIRST_RUN.read_text(encoding="utf-8")
+        self.assertEqual(script.count(begin), 1)
+        self.put(self.repo / "tools/first-run", script.replace(begin, f"\nKITS.update({small!r})\n{begin}"))
+        return places
+
+    def test_a_kit_needs_neither_rust_nor_zstd_nor_ngspice(self):
+        places = self.kits()
+        status, output, report = self.run_it("--kit", "gf180", "--kit", "ihp", "--kit", "gf180", path="")
+        self.assertEqual((status, report), (0, None), output)
+        self.assertEqual(output.count("== gf180"), 1)
+        for name, place in places.items():
+            site = self.home / f"site of {name}"
+            files = [f.relative_to(site) for f in site.rglob("*") if f.is_file()]
+            self.assertGreater(len(files), 1)
+            self.assertEqual(sorted(f.relative_to(place) for f in place.rglob("*") if f.is_file()), sorted(files))
+            self.assertTrue(all((place / f).read_bytes() == (site / f).read_bytes() for f in files))
+        self.assertEqual({p.name for p in (self.repo / "target/first-run").iterdir()}, {"lock", "root"})
+        self.assertIn(
+            "Its non-quasi-static RF MOSFETs (rfmode=1), resistors of polysilicon, varicap and MOM capacitors do not yet: they stop with an error.",
+            output,
+        )
+        # Once more: nothing is asked for, not even whether there is a network.
+        for name in places:
+            shutil.rmtree(self.home / f"site of {name}")
+        status, output, _ = self.run_it("--kit", "ihp", path="")
+        self.assertEqual(status, 0, output)
+        self.assertIn("there from before, every file as published", output)
+        self.assertNotIn("downloading", output)
+
+    @unittest.skipUnless(shutil.which("sh"), "there is no shell")
+    def test_the_lines_that_run_an_example_with_a_kit_run_as_they_stand(self):
+        self.kits()
+        self.everything()  # The kit of SkyWater is on this machine, and is linked to.
+        names = load().EXAMPLES
+        for deck, *_ in names.values():
+            self.put(self.repo / "examples" / deck, (REPO / "examples" / deck).read_text(encoding="utf-8"))
+        self.program(self.path / "python3", "import sys\nprint('looks at', *sys.argv[2:])")
+        said = """import os, re, sys
+deck = open(sys.argv[2]).read()
+for variable, file in re.findall(r'"[$](\\w+)/([^"]+)"', deck):
+    print(variable, os.path.exists(os.path.join(os.environ[variable], file)))
+"""
+        for target in (None, str(self.home / "else where")):
+            status, output, _ = self.run_it("--kit", "all", target=target)
+            self.assertEqual(status, 0, output)
+            self.assertEqual(output.count("cargo build --release\n"), 3)
+            # Otherwise cargo would build into another folder than the one of the line that follows.
+            said_so = f"export CARGO_TARGET_DIR={shlex.quote(target or '')}\ncargo build --release\n"
+            self.assertEqual(output.count(said_so), 3 if target else 0, output)
+            self.program((Path(target) if target else self.repo / "target") / "release/sumac", said)
+            _, output, _ = self.run_it("--kit", "all", target=target)
+            self.assertNotIn("cargo build", output)
+            blocks = re.findall(r"An example with it:\n\n(.*?)\n\n", output, re.S)
+            self.assertEqual(len(blocks), 3, output)
+            for block, (deck, signal, variable, _) in zip(blocks, names.values()):
+                done = subprocess.run([shutil.which("sh"), "-e", "-c", block], env={"PATH": str(self.path)}, cwd=str(self.home),
+                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8")
+                self.assertEqual(done.returncode, 0, done.stdout)
+                self.assertIn(f"{variable} True\n", done.stdout)
+                self.assertNotIn("False", done.stdout)
+                self.assertTrue(done.stdout.endswith(f"looks at {Path(deck).stem}.raw {signal}\n"), done.stdout)
+
+    def test_a_kit_without_a_network(self):
+        # One that cannot be had does not cost the other.
+        places = self.kits(gf180={"from": (self.home / "no such site").as_uri() + "/"})
+        status, output, _ = self.run_it("--kit", "gf180", "--kit", "ihp", path="")
+        self.assertEqual(status, 1, output)
+        self.assertIn("   FAILED: no LICENSE\n", output)
+        self.assertIn("Is there a network?", output)
+        # This is for the terminal, so it is the real folder, also where CARGO_TARGET_DIR names it.
+        self.assertIn(f"put it into {self.repo}/target/first-run/kit-gf180.part and start this again", output)
+        elsewhere = self.run_it("--kit", "gf180", path="", target="else where")[1]
+        self.assertIn(f"put it into {self.home}/else where/first-run/kit-gf180.part and start this again", elsewhere)
+        self.assertNotIn("Traceback", output)
+        self.assertTrue(output.endswith("FAILED: gf180\n"), output)
+        self.assertFalse(places["gf180"].exists())
+        self.assertTrue((places["ihp"] / "LICENSE").exists())
+
+    @unittest.skipUnless(load().zstd_in_python() is None, "this Python unpacks zstd itself, so nothing is missing")
+    def test_without_zstd_the_other_kits_are_fetched(self):
+        places = self.kits()
+        for names in (["all"], ["sky130", "ihp", "gf180"]):
+            status, output, _ = self.run_it(*(word for name in names for word in ("--kit", name)), path="")
+            self.assertEqual(status, 2, output)
+            self.assertIn("   zstd (to unpack the kit)\n", output)
+            self.assertNotIn("Rust", output)
+            self.assertNotIn("compiler", output)
+            self.assertEqual(output.count("   right: "), 2, output)
+            self.assertTrue(output.splitlines()[-1].startswith("NOT FETCHED: sky130. "), output)
+            for place in places.values():
+                self.assertTrue((place / "LICENSE").exists())
+                shutil.rmtree(place)
+        # What failed counts for more than what is missing.
+        shutil.rmtree(self.home / "site of ihp")
+        status, output, _ = self.run_it("--kit", "all", path="")
+        self.assertEqual(status, 1, output)
+        self.assertTrue(output.endswith("FAILED: ihp\n"), output)
+
+    def test_a_kit_with_a_proxy_whose_address_is_malformed(self):
+        # As it stands in the environment of some people, with one slash. Nothing goes to the network.
+        self.kits(gf180={"from": "http://127.0.0.1:9/"})
+        with mock.patch.dict(os.environ, http_proxy="http:/me:secret@127.0.0.1:80", no_proxy=""):
+            status, output, _ = self.run_it("--kit", "gf180", "--kit", "ihp", path="")
+        self.assertEqual(status, 1, output)
+        self.assertIn("LICENSE: not asked for, because an address is malformed. Is that of your proxy right", output)
+        self.assertNotIn("Traceback", output)
+        self.assertNotIn("secret", output)
+        self.assertTrue(output.endswith("FAILED: gf180\n"), output)
+
+    def test_a_kit_whose_place_cannot_be_written(self):
+        places = self.kits()
+        self.put(places["gf180"].parent, "a file where a folder has to be")
+        status, output, _ = self.run_it("--kit", "gf180", "--kit", "ihp", path="")
+        self.assertEqual(status, 1, output)
+        self.assertIn("   FAILED: ", output)
+        self.assertNotIn("Traceback", output)
+        self.assertTrue(output.endswith("FAILED: gf180\n"), output)
+        self.assertTrue((places["ihp"] / "LICENSE").exists())
+
+    def test_the_folder_that_is_printed_for_the_tests_leads_to_the_kits(self):
+        # Where tests/kit looks below SUMAC_REFEREE_ROOT.
+        self.kits()
+        self.everything()
+        output = self.run_it("--kit", "all")[1]
+        root = Path(shlex.split(re.search("^export SUMAC_REFEREE_ROOT=(.*)$", output, re.M).group(1))[0])
+        for name, module in (("gf180", "gf180"), ("ihp", "ihp_hbt"), ("ihp", "ihp"), ("sky130", "sky130")):
+            text = (REPO / f"tests/kit/{module}.py").read_text(encoding="utf-8")
+            standard = ast.literal_eval(re.search(r"^    standard = (\(.*?\))", text, re.M).group(1))
+            file = {"gf180": "sm141064.spice", "ihp": "cornerHBT.lib", "sky130": "sky130.lib.spice"}[name]
+            self.assertTrue(any(found.name == file for place in standard
+                                for found in [root / place, *(root / place).rglob(file)] if found.is_file()), (name, standard))
+
+    def test_a_kit_goes_with_no_other_option(self):
+        self.everything()
+        for more in (["--quick"], ["--all"], ["--check"], ["--ngspice"], ["--jobs", "2"]):
+            status, output, report = self.run_it("--kit", "ihp", *more)
+            self.assertEqual((status, report), (2, None), output)
+            self.assertIn("--kit only fetches models and goes with no other option", output)
+        self.assertEqual(self.run_it("--kit", "sg13g3")[0], 2)
+        self.assertFalse((self.repo / "target").exists())
+
+    def test_a_kit_leaves_the_report_of_an_earlier_run_alone(self):
+        self.kits()
+        self.everything()
+        _, _, before = self.run_it("--quick")
+        status, _, after = self.run_it("--kit", "ihp")
+        self.assertEqual((status, after), (0, before))
+
     def test_a_relative_target_folder(self):
         # It counts from where the command was given, for all that is started from there.
         self.everything()
@@ -389,7 +554,7 @@ class Parts(unittest.TestCase):
         theirs = self.folder / self.tool.KIT / self.tool.LIBRARY
         theirs.parent.mkdir(parents=True)
         theirs.write_text("models")
-        for root, said in ((self.folder, "found on this machine"), (self.tool.ROOT, "there from before")):
+        for root, said in ((self.folder, "found on this machine"), (self.tool.ROOT, "found on this machine by an earlier run, not checked")):
             with mock.patch.dict(os.environ, SUMAC_REFEREE_ROOT=str(root)):
                 self.assertIn(said, self.tool.kit(mock.Mock())[0])
             self.assertEqual((self.tool.ROOT / self.tool.KIT / self.tool.LIBRARY).read_text(), "models")
@@ -462,6 +627,169 @@ class Parts(unittest.TestCase):
         self.assertEqual([p.name for p in self.tool.WORK.iterdir()], ["file"])
         self.assertEqual((self.tool.WORK / "file").read_bytes(), b"right")
         self.tool.fetch([], {"file": hashlib.sha256(b"right").hexdigest()})  # There now, so nothing is asked for.
+
+    def small_kit(self):
+        """One of three files, in place of IHP's."""
+        files = {"LICENSE": "license", "models/a.lib": "a", "models/b.lib": "b"}
+        for name, text in files.items():
+            (self.site / name).parent.mkdir(exist_ok=True)
+            (self.site / name).write_text(text)
+        digest = {name: hashlib.sha256(text.encode()).hexdigest() for name, text in files.items()}
+        self.tool.KITS = {"ihp": {"title": "a kit", "place": "deps/kit", "models": "models/", "from": self.site.as_uri() + "/",
+                                  "license": digest["LICENSE"], "files": {n: digest[f"models/{n}"] for n in ("a.lib", "b.lib")}}}
+        return self.tool.ROOT / "deps/kit"
+
+    def test_a_file_of_a_kit_that_somebody_has_changed(self):
+        own = self.small_kit()
+        self.tool.kit_of_files("ihp")
+        (own / "models/a.lib").write_text("mine")
+        (own / "models/b.lib").unlink()
+        with self.assertRaises(self.tool.Failed) as failed:
+            self.tool.kit_of_files("ihp")
+        self.assertIn("1 of the files in", failed.exception.line)
+        self.assertTrue(failed.exception.more.startswith("models/a.lib\nNothing was touched."), failed.exception.more)
+        self.assertEqual((own / "models/a.lib").read_text(), "mine")
+        self.assertFalse((own / "models/b.lib").exists())
+        # A link that leads nowhere is somebody's, too.
+        (own / "models/a.lib").unlink()
+        (own / "models/a.lib").symlink_to(self.folder / "gone")
+        with self.assertRaises(self.tool.Failed):
+            self.tool.kit_of_files("ihp")
+        self.assertTrue((own / "models/a.lib").is_symlink())
+
+    def test_a_kit_of_which_a_file_is_missing(self):
+        # As after a run that was ended while it put them there. What is somebody else's in that folder stays.
+        own = self.small_kit()
+        self.tool.kit_of_files("ihp")
+        (own / "models/b.lib").unlink()
+        (own / "models/notes").write_text("mine")
+        (self.site / "models/a.lib").unlink()  # Not asked for again.
+        self.assertIn("1 files, downloaded", self.tool.kit_of_files("ihp")[0])
+        self.assertEqual({f.name: f.read_text() for f in (own / "models").iterdir()}, {"a.lib": "a", "b.lib": "b", "notes": "mine"})
+
+    def test_a_kit_with_a_file_that_is_not_the_one_we_know(self):
+        own = self.small_kit()
+        (self.site / "models/b.lib").write_text("another")
+        with self.assertRaises(self.tool.Failed) as failed:
+            self.tool.kit_of_files("ihp")
+        self.assertIn("its SHA-256 differs, so it was deleted", failed.exception.more)
+        self.assertFalse(own.exists())
+        self.assertEqual(sorted(f.name for f in self.tool.WORK.rglob("*") if f.is_file()), ["LICENSE", "a.lib"])
+        # It goes on from there once the file is right, and leaves nothing behind.
+        (self.site / "models/b.lib").write_text("b")
+        self.tool.kit_of_files("ihp")
+        self.assertEqual([p.name for p in self.tool.WORK.iterdir()], ["root"])
+
+    def test_a_download_that_breaks_off_leaves_no_half_of_a_file(self):
+        self.small_kit()
+        with mock.patch.object(shutil, "copyfileobj", side_effect=ConnectionResetError("reset by peer")):
+            with self.assertRaises(self.tool.Failed) as failed:
+                self.tool.kit_of_files("ihp")
+        self.assertIn("reset by peer", failed.exception.more)
+        self.assertEqual([f for f in self.tool.WORK.rglob("*") if f.is_file()], [])
+
+    def test_nothing_is_put_into_a_folder_that_is_only_linked_to(self):
+        own, theirs = self.small_kit(), self.folder / "clone"
+        (theirs / "models").mkdir(parents=True)
+        (theirs / "LICENSE").write_text("license")
+        own.parent.mkdir(parents=True)
+        own.symlink_to(theirs)
+        with self.assertRaises(self.tool.Failed) as failed:
+            self.tool.kit_of_files("ihp")
+        self.assertIn("is a link to a folder elsewhere, in which 2 files of the kit are missing", failed.exception.line)
+        self.assertEqual(list((theirs / "models").iterdir()), [])
+        for name in "ab":  # A whole clone does as it is.
+            (theirs / f"models/{name}.lib").write_text(name)
+        self.assertIn("there from before", self.tool.kit_of_files("ihp")[0])
+
+    def test_nothing_is_put_into_a_folder_that_a_link_in_the_kit_leads_to(self):
+        own, theirs = self.small_kit(), self.folder / "clone"
+        theirs.mkdir()
+        (theirs / "a.lib").write_text("a")
+        own.mkdir(parents=True)
+        (own / "models").symlink_to(theirs)
+        with self.assertRaises(self.tool.Failed) as failed:
+            self.tool.kit_of_files("ihp")
+        self.assertIn("leads to a folder elsewhere, in which 1 files of the kit are missing", failed.exception.line)
+        self.assertEqual([f.name for f in theirs.iterdir()], ["a.lib"])
+        self.assertEqual([f.name for f in own.iterdir()], ["models"])
+        # One that stays in the kit is no harm.
+        (own / "models").unlink()
+        (own / "real").mkdir()
+        (own / "models").symlink_to("real")
+        self.tool.kit_of_files("ihp")
+        self.assertEqual(sorted(f.name for f in (own / "real").iterdir()), ["a.lib", "b.lib"])
+
+    def test_a_kit_of_skywater_that_was_not_checked_is_not_called_right(self):
+        theirs = self.folder / self.tool.KIT / self.tool.LIBRARY
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("* not a kit")
+        for root in (self.folder, self.tool.ROOT):  # The second is what the first run tells the reader to set.
+            said = io.StringIO()
+            with mock.patch.dict(os.environ, SUMAC_REFEREE_ROOT=str(root)), contextlib.redirect_stdout(said):
+                self.assertEqual(self.tool.kits(["sky130"]), 0)
+            self.assertIn(f"not checked: {self.folder / self.tool.KIT}\n", said.getvalue())
+            self.assertNotIn("right", said.getvalue())
+            self.assertNotIn("1.0.547", said.getvalue())
+
+    def test_a_kit_of_skywater_without_its_library_is_not_deleted(self):
+        own, theirs = self.tool.ROOT / self.tool.KIT, self.folder / self.tool.KIT / self.tool.LIBRARY
+        for place, text in ((own / "corners/nfet.spice", "mine"), (theirs, "theirs")):
+            place.parent.mkdir(parents=True)
+            place.write_text(text)
+        with mock.patch.dict(os.environ, SUMAC_REFEREE_ROOT=str(self.folder)):
+            self.assertEqual(self.tool.kits(["sky130"]), 1)
+            self.assertEqual((own / "corners/nfet.spice").read_text(), "mine")
+            shutil.rmtree(own)
+            own.mkdir()  # An empty one is nobody's work.
+            self.assertEqual(self.tool.kits(["sky130"]), 0)
+        self.assertEqual((own / self.tool.LIBRARY).read_text(), "theirs")
+
+    def test_the_kit_of_skywater_is_not_exchanged_for_a_link(self):
+        own, theirs = (root / self.tool.KIT / self.tool.LIBRARY for root in (self.tool.ROOT, self.folder))
+        for place, text in ((own, "mine"), (theirs, "theirs")):
+            place.parent.mkdir(parents=True)
+            place.write_text(text)
+        with mock.patch.dict(os.environ, SUMAC_REFEREE_ROOT=str(self.folder)):
+            self.assertEqual(self.tool.kits(["sky130"]), 0)
+        self.assertEqual(own.read_text(), "mine")
+
+    def test_the_table_of_the_kits(self):
+        self.assertEqual(set(self.tool.EXAMPLES), {*self.tool.KITS, "sky130"})
+        for name, about in self.tool.KITS.items():
+            self.assertRegex(about["from"], r"^https://raw\.githubusercontent\.com/[\w-]+/[\w-]+/[0-9a-f]{40}/$")
+            for file, digest in {**about["files"], "LICENSE": about["license"]}.items():
+                self.assertRegex(digest, "^[0-9a-f]{64}$", file)
+                self.assertRegex(file, r"^\w+(\.(lib|spice))?$")
+        self.assertEqual([len(about["files"]) for about in self.tool.KITS.values()], [4, 38])
+        self.assertNotIn("verilog", " ".join(about["models"] for about in self.tool.KITS.values()))
+        # What an example includes is in the table.
+        for name, (deck, *_, variable, models) in self.tool.EXAMPLES.items():
+            text = (REPO / "examples" / deck).read_text(encoding="utf-8")
+            files = set(re.findall(rf'"\${variable}/([^"]+)"', text))
+            self.assertTrue(files, deck)
+            self.assertLessEqual(files, set(self.tool.KITS[name]["files"]) if name in self.tool.KITS else {"sky130.lib.spice"})
+            self.assertIn(f"tools/first-run --kit {name} ", text)
+
+    def test_the_digests_of_the_kits(self):
+        """Each of them, and the commit, is a long number in which a wrong digit does not strike the eye. The commit stands
+        in THIRD-PARTY.md too. The digests are those of a clone, where there is one at that commit."""
+        told = (REPO / "THIRD-PARTY.md").read_text(encoding="utf-8")
+        root = Path(os.environ.get("SUMAC_REFEREE_ROOT") or REPO.parent)
+        clones = 0
+        for name, about in self.tool.KITS.items():
+            commit = about["from"].split("/")[-2]
+            self.assertIn(commit, told)
+            clone = root / about["place"]
+            if not (clone / ".git").exists() or self.tool.output("git", "-C", str(clone), "rev-parse", "HEAD") != commit:
+                continue
+            clones += 1
+            for file, digest in {"LICENSE": about["license"], **{about["models"] + f: d for f, d in about["files"].items()}}.items():
+                # What is committed, and not what somebody may have changed in the folder.
+                held = subprocess.run(["git", "-C", str(clone), "show", f"{commit}:{file}"], stdout=subprocess.PIPE, check=True).stdout
+                self.assertEqual(hashlib.sha256(held).hexdigest(), digest, file)
+        if clones < len(self.tool.KITS):
+            self.skipTest(f"{clones} of {len(self.tool.KITS)} kits are here as a clone at the commit that we know")
 
     def archive(self, name, files):
         with tarfile.open(self.site / name, "w:gz") as tar:

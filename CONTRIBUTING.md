@@ -47,10 +47,12 @@ tools/check
 
 The first command builds and runs the workspace tests, the second runs everything, and `--kit` adds comparisons with
 ngspice: every device of the SkyWater 130 and GF180MCU kits, SPICE's MOSFET levels 1 to 3, the VDMOS and VBIC on cards
-of our own, and the bipolar transistors of IHP's SG13G2 kit. (GF180MCU is also held against what its foundry has
+of our own, and the working devices of IHP's SG13G2 kit, for whose MOSFETs ngspice needs [a compiled
+model](docs/manual.md#the-model-that-ngspice-needs-for-sg13g2). (GF180MCU is also held against what its foundry has
 published.) It needs Python 3 besides Rust, and the first run takes some minutes, most of them compiling. What needs
 Verilator, Icarus Verilog, ngspice or a kit is skipped where they are missing, and [the manual](docs/manual.md) says
-where it looks for them. Paste the table into the pull request, skipped parts and all.
+where it looks for them. `python3 tools/first-run --kit all` fetches the kits. Paste the table into the pull request,
+skipped parts and all.
 
 The families of hard circuits are run by a program of their own. For one family, here a charge pump:
 

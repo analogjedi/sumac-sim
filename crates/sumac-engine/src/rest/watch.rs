@@ -17,7 +17,10 @@
 use super::state::{growing, most, Derivatives, Verdict};
 use super::{again, ask, words, Factors, Mode, Question};
 use crate::equations::Hold;
-use crate::tran::{drawn::followed, Stepper};
+use crate::tran::{
+    drawn::{followed, followed_fast_trap},
+    Stepper,
+};
 use crate::{Core, Error, Stats};
 use sumac_circuit::Integration;
 use sumac_num::{math, real, C64};
@@ -101,7 +104,14 @@ fn loss(method: Integration) -> (f64, i32) {
 }
 
 /// The longest step that keeps the growth of a mode with this rate and frequency.
-fn longest(rate: f64, w: f64, method: Integration, reltol: f64) -> f64 {
+fn longest(rate: f64, w: f64, method: Integration, drawn: bool, reltol: f64) -> f64 {
+    if method == Integration::Trapezoidal && !drawn {
+        // Plain trapezoidal integration has unit modulus at `rate = 0` and multiplies a
+        // positive growth rate `rate` by `1 / (1 + (w h)^2 / 4) + O(rate^2 h)`, while a
+        // real growth rate gains `(rate h)^2 / 12`.
+        let osc = 2.0 * (GROWTH / (1.0 - GROWTH)).sqrt() / w;
+        return math::min(osc, 2.0 * followed_fast_trap(reltol) / rate);
+    }
     let (loss, power) = loss(method);
     let slow = real::pow(GROWTH * rate / (loss * w), 1.0 / f64::from(power - 1)) / w;
     math::min(slow, followed(reltol) / rate)
@@ -128,6 +138,8 @@ struct Watched {
     from: f64,
     /// So many powers of e it has lost while steps were held only because it was to come.
     lost: f64,
+    /// Accumulated plain-trapezoidal phase lag (in radians) on resolved steps under `preset=fast`.
+    phase_lag: f64,
 }
 
 /// When something was asked last, as the work of the run until then, and how much work it was.
@@ -201,6 +213,12 @@ pub(crate) struct Watch {
     /// What is to be mentioned when it first makes a step shorter, and whether that is something
     /// that only comes.
     news: Option<(String, bool)>,
+    /// Largest accumulated plain-trapezoidal phase lag (in radians) across watched oscillating modes.
+    osc_phase_lag: f64,
+    /// Bounded post-switch discovery checks under `preset=fast` when a switch releases an initially
+    /// damped resonator before any high-Q mode is watched.
+    pending_switch_look: bool,
+    switch_looks: u32,
 }
 
 impl Watch {
@@ -237,7 +255,14 @@ impl Watch {
             warned: false,
             partly: false,
             news: None,
+            osc_phase_lag: 0.0,
+            pending_switch_look: false,
+            switch_looks: 0,
         }
+    }
+
+    pub fn osc_phase_lag(&self) -> Option<f64> {
+        (self.osc_phase_lag > 0.0).then_some(self.osc_phase_lag)
     }
 
     /// At time 0. `rests`: the circuit is at its operating point, and nothing moves unless a source
@@ -268,7 +293,29 @@ impl Watch {
     pub fn committed(&mut self, core: &mut Core, s: &mut Stepper) {
         self.done += self.next;
         self.next = 0.0;
-        let last = std::mem::replace(&mut self.before, s.time - self.time);
+        let dt = s.time - self.time;
+        if dt > 0.0
+            && !s.last_step_drawn()
+            && core.opt.preset == sumac_circuit::Preset::Fast
+            && core.opt.method == Integration::Trapezoidal
+        {
+            let before_lag = self.osc_phase_lag;
+            for w in &mut self.watched {
+                let omega = w.mode.s.im;
+                if omega > 0.0 && omega * dt <= std::f64::consts::PI {
+                    let lag = math::max(omega * dt - 2.0 * real::atan(0.5 * omega * dt), 0.0);
+                    w.phase_lag += lag;
+                    self.osc_phase_lag = math::max(self.osc_phase_lag, w.phase_lag);
+                }
+            }
+            if self.osc_phase_lag > before_lag {
+                let updated = crate::fast_trap_warning(Some(self.osc_phase_lag));
+                if let Some(slot) = core.warnings.iter_mut().find(|w| w.starts_with("preset=fast uses plain second-order")) {
+                    *slot = updated;
+                }
+            }
+        }
+        let last = std::mem::replace(&mut self.before, dt);
         (self.time, self.step) = (s.time, math::max(last, self.before));
         if let Some((news, comes)) = self.news.take_if(|_| s.is_held()) {
             core.notes.push(news);
@@ -281,19 +328,42 @@ impl Watch {
         // Where one had no answer, the next would only cost as much.
         let may_ask = !self.warned && self.free + self.operations <= FREE;
         let comes_to_rest = self.comes_to_rest(core, s);
+        let is_high_q = |w: &Watched| w.mode.s.im > 0.0 && w.mode.s.re.abs() <= 0.2 * w.mode.s.im;
+        let just_switched = s.take_just_switched();
+        if just_switched && !self.grown && !self.watched.iter().any(is_high_q) {
+            self.pending_switch_look = true;
+        }
+        let release_look = self.pending_switch_look && !s.in_fast_burst() && {
+            self.pending_switch_look = false;
+            !self.grown
+                && !self.watched.iter().any(is_high_q)
+                && self.switch_looks < RESTS
+                && !self.warned
+                && self.at_rest + self.operations <= FREE
+        };
+        if release_look {
+            self.switch_looks += 1;
+        }
         self.due = if s.time >= self.stop {
             if self.told || !may_ask { Due::Nothing } else { Due::End }
         } else if s.time - self.asked >= PART * self.stop && may_ask {
             Due::Free
         } else if waits && whole.cost <= left {
             Due::Whole
-        } else if comes_to_rest && !self.warned && self.at_rest + self.operations <= FREE {
+        } else if (comes_to_rest || release_look) && !self.warned && self.at_rest + self.operations <= FREE {
             Due::Rest
         } else if !self.watched.is_empty() && self.done - short.at >= RATIO * short.cost && short.cost + kept <= left {
             Due::Short
         } else {
             Due::Nothing
         };
+        if core.opt.preset == sumac_circuit::Preset::Fast
+            && core.opt.method == Integration::Trapezoidal
+            && matches!(self.due, Due::Nothing)
+            && self.wants_fast_draws() != s.fast_draws_active()
+        {
+            let _ = self.hold(core, s);
+        }
         let _ = self.look(core, s);
     }
 
@@ -371,12 +441,31 @@ impl Watch {
         Ok(())
     }
 
+    /// Whether `preset=fast` draws its smooth steps too, for the sake of a watched oscillation
+    /// that hardly dies away. What a switch does meanwhile says nothing about that: a rule that
+    /// counted the switchings left resonators wrong by their whole amplitude, even where the
+    /// switch was in another circuit. Not where the steps are too long to follow it anyway.
+    fn wants_fast_draws(&self) -> bool {
+        self.watched.iter().any(|w| {
+            let im = w.mode.s.im;
+            im > 0.0 && w.mode.s.re.abs() <= 0.2 * im && (self.grown || self.step * im <= std::f64::consts::PI)
+        })
+    }
+
     /// Hold the steps for the sake of what grows or will. Returns the longest step, if it is a
     /// limit, and which mode it is for.
     fn hold(&self, core: &Core, s: &mut Stepper) -> Option<(f64, usize)> {
+        if core.opt.preset == sumac_circuit::Preset::Fast && core.opt.method == Integration::Trapezoidal {
+            s.set_fast_draws(self.wants_fast_draws(), &core.eq);
+        }
         let slowest = 1.0 / (self.stop - s.time);
-        let limit = |C64 { re, im }: C64| longest(math::max(re.abs(), slowest), im, core.opt.method, core.opt.reltol);
-        let all = self.watched.iter().enumerate().filter(|w| w.1.comes > 0 && (self.grown || self.vain < VAIN) || w.1.mode.s.re > SLOW * slowest);
+        let drawn = s.draws() || core.opt.preset != sumac_circuit::Preset::Fast;
+        let limit = |C64 { re, im }: C64| longest(math::max(re.abs(), slowest), im, core.opt.method, drawn, core.opt.reltol);
+        let all = self
+            .watched
+            .iter()
+            .enumerate()
+            .filter(|w| w.1.comes > 0 && (self.grown || self.vain < VAIN) || w.1.mode.s.re > SLOW * slowest);
         let least = all.map(|(k, w)| (limit(w.mode.s), k)).min_by(|a, b| a.0.total_cmp(&b.0));
         let held = s.hold(least.map_or(f64::INFINITY, |l| l.0));
         least.filter(|_| held)
@@ -402,9 +491,10 @@ impl Watch {
 
     /// Watch a mode from now on. `before` is where it was.
     fn watch(&self, mode: Mode, before: Option<&Watched>, time: f64) -> Watched {
+        let phase_lag = before.map_or(0.0, |b| b.phase_lag);
         let (rate, rest) = (mode.s.re, self.stop - time);
         let Some(b) = before.filter(|b| rate * rest <= SLOW && time > b.time) else {
-            return Watched { mode, time, comes: 0, from: rate, lost: 0.0 };
+            return Watched { mode, time, comes: 0, from: rate, lost: 0.0, phase_lag };
         };
         let lost = b.lost + if b.comes > 0 { b.mode.s.re.abs() * (time - b.time) } else { 0.0 };
         // Whether a straight line through both rates gets to zero before the end, and whether
@@ -412,7 +502,14 @@ impl Watch {
         let rise = rate - b.mode.s.re;
         let slope = rise / (time - b.time);
         let comes = rise > mode.rounding && rate + slope * rest > 0.0 && lost + 0.5 * rate * rate / slope < KEPT;
-        Watched { mode, time, comes: if comes { b.comes + 1 } else { 0 }, from: if comes && b.comes > 0 { b.from } else { rate }, lost }
+        Watched {
+            mode,
+            time,
+            comes: if comes { b.comes + 1 } else { 0 },
+            from: if comes && b.comes > 0 { b.from } else { rate },
+            lost,
+            phase_lag,
+        }
     }
 
     fn watch_these(&mut self, watched: Vec<Watched>) {
@@ -508,5 +605,38 @@ mod tests {
         let kept = Stats { evaluations: 40, factorizations: 70, checks: 60, kept_slopes: 60, ..taken };
         assert_eq!(work(&taken, FACTORIZATION), work(&kept, FACTORIZATION));
         assert_eq!(work(&taken, 50.0), work(&kept, 50.0));
+    }
+
+    /// Plain trapezoidal integration multiplies `exp((rate + j w) t)` over a step `h` by
+    /// `(1 + z / 2) / (1 - z / 2)` with `z = (rate + j w) h`. Unlike Gear2 or TR-BDF2 (which lose
+    /// a fixed power of `w h` even at `rate = 0`), plain trapezoidal has `|R(j w h)| = 1` and
+    /// scales `rate` by `1 / (1 + (w h)^2 / 4)`, so the relative loss of growth rate is
+    /// `(w h)^2 / (4 + (w h)^2)` with zero exponent on `rate / w`.
+    #[test]
+    fn plain_trapezoidal_longest_step_matches_exact_bilinear_modulus() {
+        let w = 1e7;
+        for reltol in [1e-2, 1e-3, 1e-4, 1e-5] {
+            for ratio in [1e-7, 1e-5, 1e-3, 1e-2, 0.05, 0.2, 0.5] {
+                let rate = ratio * w;
+                let h = longest(rate, w, Integration::Trapezoidal, false, reltol);
+                let half_z = C64::new(0.5 * rate * h, 0.5 * w * h);
+                let mult = (C64::ONE + half_z) / (C64::ONE - half_z);
+                let eff_rate = real::ln(mult.abs()) / h;
+                let frac_change = 1.0 - eff_rate / rate;
+                // Must never lose more than GROWTH (2 %), and never overshoot by more than 3 reltol.
+                assert!(
+                    frac_change <= GROWTH * 1.005 && frac_change >= -3.1 * reltol,
+                    "ratio={ratio:e} reltol={reltol:e}: h={h:e}, eff_rate/rate={}, frac_change={frac_change:e}",
+                    eff_rate / rate
+                );
+                if ratio <= 1e-2 {
+                    // In the oscillatory regime `w h` hits the ceiling tightly at `GROWTH` across 5 decades of Q.
+                    assert!(
+                        (frac_change - GROWTH).abs() <= 5e-4,
+                        "ratio={ratio:e}: expected ~{GROWTH}, got {frac_change}"
+                    );
+                }
+            }
+        }
     }
 }

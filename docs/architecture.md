@@ -26,6 +26,7 @@ worst outcome, so anything not supported is an error that names the culprit. (Un
 | `sumac-device` | The device interface, `Circuit` to `System`, and checks every model must pass |
 | `sumac-models` | Built-in elements and semiconductor models, among the MOSFETs SPICE's levels 1 to 3 (`mos1.rs`, `mos2.rs` and `mos3.rs`, in the transistor of `mosfet.rs`, with `meyer.rs` and `mos_parts.rs`), the power MOSFET (`vdmos.rs`) and, under its own notice, BSIM3 v3.2 |
 | `sumac-bsim4` | The BSIM4 v4.5 and v4.6 MOSFET models, under its own notice |
+| `sumac-psp103` | The PSP 103.8 MOSFET model with the junctions of JUNCAP 200, under its own notice |
 | `sumac-engine` | Operating point, DC sweep, AC, noise, transient, transfer functions, sensitivities, poles and zeros |
 | `sumac-post` | What is made of results: expressions, measurements, tables, spectra. It knows nothing of circuits |
 | `sumac-script` | The language of the `.control` block. It knows nothing of circuits either |
@@ -38,8 +39,9 @@ worst outcome, so anything not supported is an error that names the culprit. (Un
 judge of both accuracy and speed.
 
 `tests/kit` compares every device of the SkyWater 130 kit with ngspice; its
-`kit.md` has the results. It does the same with GF180MCU (`gf180.md`) and, on cards of our own
-in `classic.lib`, with the MOSFET levels of SPICE (`classic.md`).
+`kit.md` has the results. It does the same with GF180MCU (`gf180.md`), with the devices of SG13G2
+that work (`ihp.md`; for its PSP 103 MOSFETs ngspice needs a compiled model) and, on cards of our
+own, with the MOSFET levels of SPICE and the VDMOS (`classic.lib`, `classic.md`) and with VBIC (`vbic.md`).
 
 ## A netlist that asks for many runs
 
@@ -162,7 +164,7 @@ bound is the usual reason and not the only one, so the message does not claim it
    the voltages of nodes, the currents of sources and inductors, and every current that is
    the rate of change of a charge. What it comes to in a transient analysis, and what is not
    promised there, is said [below](#what-a-transient-analysis-promises). It is the rule and
-   not yet the record: of the 1,706 cases in `tests/families`, 53 come back wrong with exit
+   not yet the record: of the 1,798 cases in `tests/families`, 54 come back wrong with exit
    code 0. "Known limits and defects" in [manual.md](manual.md) says which.
 4. No stop where ngspice 47 completes at the same `reltol` and default options otherwise, on
    the circuit families in `tests/families`. `expected.txt` there has every case, and what
@@ -335,8 +337,8 @@ Measured, not proven:
   steps and 6000 walks of 2000 steps on the method's own formula.
 - A mode that grows is followed so that the logarithm of its growth in a step is right to 0.3 % at
   `reltol` 1e-3: a latch of 11 ps decided within 0.13 ps of its time.
-- 1625 of the 1706 settings of the test families are right. 28 stop with a message: these
-  circuits have no state to report, and ngspice stops there as well. The 53 that are wrong are
+- 1716 of the 1798 settings of the test families are right. 28 stop with a message: these
+  circuits have no state to report, and ngspice stops there as well. The 54 that are wrong are
   named with their reasons in `tests/families/expected.txt`; 38 of them belong to `gear` and
   `trbdf2`.
 
@@ -385,10 +387,10 @@ engine computes.
 
 A row of `expected.txt` that says `stop` for Sumac where ngspice has a result breaks rule 4,
 and one that says `WRONG` breaks rule 3. The check fails when a row gets worse and says so
-when one gets better. Of the 1,706 rows 1,625 are right today. 28 stop, and ngspice has nothing
+when one gets better. Of the 1,798 rows 1,716 are right today. 28 stop, and ngspice has nothing
 to report in them either: comparators and rings of stages that drive each other without any
 charge (`race`, 16), and circuits whose equations contradict each other (`contradiction`, 12).
-53 are wrong:
+54 are wrong:
 
 - 38 with `gear` and `trbdf2` (`methods`, 24, and `held`, 14). Their steps are not drawn, and
   the area under the lines between their rows is not the charge that has moved.
@@ -397,7 +399,8 @@ charge (`race`, 16), and circuits whose equations contradict each other (`contra
 - 6 of `tunnel`: a current that flows only in a narrow band of voltage. Its peak comes out 41 to
   73 % too low, as two points are farther apart than the band is wide.
 - 2 of `floor`: two events 1.1 instants apart come out up to 5.4 instants apart.
-- 1 of `offset`: one row, 1 ps after a clamp has let go, is 8.01 V off where 8.00 V are allowed.
+- 2 of `offset`: one row, 1 ps after a clamp has let go, is 8.01 V off where 8.00 V are allowed; and behind a
+  clamp as steep as `exp(v / 0.26 mV)` with 1 pF at its node the first drawn step starts 38 V too low.
 
 All this speaks for the circuits in the families and no others. These limits are known:
 
@@ -406,11 +409,12 @@ All this speaks for the circuits in the families and no others. These limits are
   and 1 nF makes 28 changes instead of 32 after a step of 1 V at `reltol` 1e-3 and 20 at 1e-5, and
   2 us after it its output behind another such filter is 0.196 V and 0.243 V instead of 0.282 V.
   Only the longest step bounds it.
-- **A constant hides a wall in the same behavioural law.** `I = 1 + 1e-9*(exp((v(1)-400)/0.26m) - 1)`,
-  whose 1 A comes from another source, stays at 400 V with `gear` and `trbdf2` when the current
-  that has held it there goes, and 1.6 mV is right. A behavioural source has no bend length, and
-  the test that stands in for one compares with all of its current. With `trap` this circuit comes
-  out right, which is no proof for another one. The constant part in a source of its own cures it.
+- **A constant hides a wall in the same behavioural law, in a DC sweep.** `I = 10 + 1e-9*(exp((v(1)-400)/25.9m) - 1)`,
+  whose 10 A come from another source, stays at 400 V at the point of the sweep where the current
+  that has held it there is gone, and 1.6 mV is right. A behavioural source has no bend length, and
+  the test that stands in for one compares with all of its current. A `reltol` of 1e-4 or the
+  constant part in a source of its own cures it. Transient analyses had the same with `gear` and
+  `trbdf2` up to 0.1.1; of 1,000 random clamps none stays up now.
 - **A bend length is what a device declares.** That of a diode is exact. Transistors declare
   half of the shortest voltage in their exponentials, because products of these bend up to 1.4
   times as fast. Where two formulas of a model meet with different slopes there is none: where
@@ -1084,7 +1088,11 @@ rule is moved a little, onto the state whose charges move as fast as smooth wave
   in a step of a small circuit it changes about 110 times, and reading a counter of
   the processor so often made a step look 2.4 times as expensive as it is.
 - A first step of two stages is drawn in the same way. Its currents are judged, too, which the
-  voltages do not do: a clamp holds them.
+  voltages do not do: a clamp holds them. If something in the drawn end is three times as
+  large as ever before (`LOST`), one Newton step of the undrawn equations has to leave it about where it
+  is, or the undrawn end is kept. Just behind a very steep clamp the derivatives from before it ask for
+  1e77 V, and next to that every later correction looks small. But a clamp at 12 V may also let go
+  to -2100 V, and that is a solution. An end that is 10 % off passes: see `offset` in `tests/families`.
 - A mode that grows is followed up to 0.6 of its time constants in a step at a `reltol` of 1e-3,
   and less at a tighter one. While it is smaller than the tolerances no error shows it, but how
   it grows is when a latch decides. The matrix of a step that is longer by as much has other

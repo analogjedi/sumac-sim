@@ -1,0 +1,4 @@
+# Expected digests of tests/bits/bits.py.
+# When a change is meant to alter the bits, update these lines from target/check/same-bits.log.
+digest 5b9344d6d1a80bae of 48 decks
+kit digest 9cada73f240396ce of 4 decks

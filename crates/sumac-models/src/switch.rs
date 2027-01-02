@@ -249,6 +249,10 @@ impl DeviceBatch for Switches {
         &self.topology
     }
 
+    fn stores_anything(&self) -> bool {
+        false
+    }
+
     fn eval(&self, cx: &EvalCx<'_>, blocks: Range<usize>, mut out: EvalOut<'_>) -> EvalFlags {
         let mut limited = false;
         for (slot, i) in blocks.enumerate() {
@@ -499,6 +503,10 @@ impl SmoothSwitches {
 impl DeviceBatch for SmoothSwitches {
     fn topology(&self) -> &Topology {
         &self.topology
+    }
+
+    fn stores_anything(&self) -> bool {
+        false
     }
 
     fn eval(&self, cx: &EvalCx<'_>, blocks: Range<usize>, out: EvalOut<'_>) -> EvalFlags {

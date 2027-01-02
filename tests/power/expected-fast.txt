@@ -1,0 +1,17 @@
+# What tests/power/power.py --preset fast finds that is not right, with the reason.
+# Everything else is right at 1e-3 and at 1e-4.
+# circuit                 reltol  state
+#
+# Two sources that read each other hold a latch, and it starts from neither state. ngspice stops as well.
+boost-nor-latch           1e-3    stop
+boost-nor-latch           1e-4    stop
+# The mean input current is 0.68 % off (limit 0.24 %): the leakage rings through the supply. That hangs on
+# the last digits of the circuit: of ten copies with slightly other parts the worst is 1.3 % off. ngspice stops.
+flyback-1meg              1e-4    WRONG
+# Cross-coupled 5 V charge pump: v(out) stays within 0.24 % at 1e-3 and 0.017 % at 1e-4, while mean i(vdd)
+# accumulates per-cycle charge error across undrawn stretches (doubler-cross-sky5v is WRONG at 1e-3 in golden too).
+doubler-cross-sky5v       1e-3    WRONG
+doubler-cross-sky5v       1e-4    WRONG
+# The ripple of the output, 19.5 V, is 0.66 % off; the mean is right. That hangs on the last digits: of ten copies
+# with slightly other parts the worst was 0.79 % off, and 0.14 % with the default. ngspice 47 stops.
+three-phase               1e-4    WRONG

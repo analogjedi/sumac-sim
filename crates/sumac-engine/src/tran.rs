@@ -24,7 +24,7 @@ pub(crate) mod point;
 mod rows;
 
 use crate::drive::Drive;
-use crate::equations::{Equations, Hold, Mode, Slopes, Values, Way};
+use crate::equations::{Equations, Hold, Mode, NoisyUndeclared, Slopes, Values, Way};
 use crate::follow::{coupled, Coupled, Follow};
 use crate::history::{cubic, History};
 use crate::joined::Links;
@@ -35,7 +35,7 @@ use crate::time::{instant, RESOLUTION};
 use crate::{Core, Error, ErrorTerm, Place, SetBy, SolveFor};
 use drawn::{Breaks, Drawing, Growth};
 use event::{Before, Change, Search};
-use sumac_circuit::{Integration, Options};
+use sumac_circuit::{Integration, Options, Preset};
 use sumac_device::{Limiting, Unknown, UnknownKind};
 use sumac_num::math;
 use jump::{Crossing, Departure, TakenBack};
@@ -128,6 +128,22 @@ const BLIND_FOR: u32 = 3;
 const BLIND: f64 = 16.0;
 const BENT: f64 = 10.0;
 const SEEN: f64 = 1e-3;
+/// Under `preset=fast` something rings if the voltage of a coil turns round so many times in undrawn
+/// steps, each time after at most `SWIFT` times the steps that a sine takes for it whose error sets
+/// the pace. 2 and 4 turns make little difference to resonant converters, flybacks and rectifiers.
+const TURNS: u32 = 3;
+const SWIFT: f64 = 1.5;
+/// Drawn steps damp what rings. They go on until a step is this many times as long as the last undrawn
+/// one, or has no error to speak of.
+const DAMPED: f64 = 8.0;
+/// But what rings on by itself is only followed at a higher price. So the first trial ends after so
+/// many steps if none has become longer by the factor `PAYS`, which is what a drawn step costs more.
+/// Each trial that fails makes the next twice as long, up to `LONGEST_TRIAL`, and after `PAUSE` times
+/// as many undrawn steps. A flyback with a leakage of 1.5 % needs 300.
+const TRIAL: u32 = 32;
+const LONGEST_TRIAL: u32 = 512;
+const PAYS: f64 = 1.5;
+const PAUSE: u32 = 4;
 /// Up to this part of the run an instant is as long as at this part of it.
 const EARLY: f64 = 1e-2;
 /// See `Stepper::floor`: this part of the largest voltage in the circuit.
@@ -246,10 +262,39 @@ fn unseen(opt: &Options) -> f64 {
     (sumac_num::math::exp(sumac_num::math::ln(error) * (2.0 / 3.0)) / 8.0).min(0.1)
 }
 
+/// See [`SWIFT`]. A sine wave whose steps just meet the error limit, `h^3 w^3 / 12 = trtol reltol`,
+/// takes `pi / (w h)` of them to turn round: 3, 7 and 15 with `reltol` at 1e-2, 1e-3 and 1e-4.
+fn half_wave(opt: &Options) -> u32 {
+    let part = sumac_num::math::exp(sumac_num::math::ln(12.0 * opt.trtol * opt.reltol) / 3.0);
+    (SWIFT * std::f64::consts::PI / part).ceil().min(1e3) as u32
+}
+
 pub(crate) struct Stepper {
     pub time: f64,
     /// Steps end with the currents that belong to their end: see [`drawn`].
     draws: bool,
+    /// Under `preset=fast` with `method=trap` and time-free charges, steps can be drawn.
+    can_fast_draw: bool,
+    /// Under `preset=fast`, draw smooth interior steps while `Watch` tracks a high-Q oscillation.
+    fast_draws: bool,
+    /// Under `preset=fast`, draw steps after a corner, jump, switch or reflection until settled.
+    fast_burst: bool,
+    burst_drawn: u32,
+    /// See [`Stepper::ringing`]: the coils, and what their voltages have done in undrawn steps.
+    turns: Vec<(usize, Turns)>,
+    damping: Damping,
+    /// The most steps between two turns of what rings: see [`SWIFT`].
+    half_wave: u32,
+    /// Whether the present attempt in `try_steps` uses the drawn path.
+    drawing_now: bool,
+    /// Whether the last committed step was drawn (or a jump/settling level step).
+    last_step_drawn: bool,
+    /// Whether `source_charges` coulomb accounting is active (`preset=fast` with `method=trap`).
+    tracks_sources: bool,
+    /// Whether the last step ended at a jump, under `preset=fast` with `method=trap`.
+    just_switched: bool,
+    record_start: f64,
+    undrawn_recorded_steps: u64,
     /// Its work space, in place between the steps.
     drawing: Option<Box<Drawing>>,
     /// Whether the end of the present attempt is drawn.
@@ -266,6 +311,13 @@ pub(crate) struct Stepper {
     breaks: Breaks,
     /// For looks at devices that contain the time beside the present one.
     beside: Option<Box<Values>>,
+    /// Timestamp at which `values` was most recently evaluated.
+    evaluated_time: f64,
+    /// Sign-reversal and fruitless-search tracker for unknowns whose undeclared
+    /// remainder oscillates or stays within tolerance around an operating value.
+    noisy_undeclared: Vec<Option<NoisyUndeclared>>,
+    /// The same at the committed point: a proposal that is given up leaves no mark.
+    noisy_kept: Vec<Option<NoisyUndeclared>>,
     /// See [`Proposal::quiet`]: the same for the step that led to the committed point.
     quiet: bool,
     /// Slopes of all unknowns at the committed point, if the last step was drawn.
@@ -463,6 +515,7 @@ pub(crate) struct Stepper {
     ahead: Ahead,
     /// What `h` comes from.
     set_by: SetBy,
+    pub(crate) source_tracker: crate::source_charges::SourceTracker,
 }
 
 struct Inner {
@@ -495,6 +548,10 @@ struct Proposal {
     two_stages: bool,
     /// Its end is drawn, so the slopes there are known.
     drawn: bool,
+    /// Under `preset=fast`, this step belongs to a drawn transient burst.
+    fast_burst: bool,
+    reset_burst: bool,
+    fast_settled: bool,
     /// Its rates are twice the change of the charges per time less those that it began with, and no
     /// drawing has replaced them. An error in those is in them as well, with the other sign, and however
     /// short the step is. A second step like it would hand it on. Any circuit can come to this, wherever
@@ -524,6 +581,28 @@ struct Proposal {
     set_by: SetBy,
     next_by: SetBy,
     error_term: ErrorTerm,
+}
+
+/// How the voltage of a coil goes up and down in undrawn steps: see [`Stepper::ringing`].
+#[derive(Clone, Copy, Default)]
+struct Turns {
+    /// The largest there ever was, and where it is furthest since it has turned last.
+    largest: f64,
+    furthest: f64,
+    up: bool,
+    /// Steps since then, and turns that came soon one after the other.
+    steps: u32,
+    count: u32,
+}
+
+/// A burst of drawn steps that damps what rings: see [`TRIAL`].
+struct Damping {
+    /// Length of the undrawn step before it, or 0 if there is none, and its steps so far.
+    from: f64,
+    steps: u32,
+    trial: u32,
+    /// Undrawn steps before the next trial.
+    pause: u32,
 }
 
 /// What there is to know of the way through a step.
@@ -705,10 +784,36 @@ impl Stepper {
         // with what the pivots are for a very short one.
         let known = reduced.matrix(eq, &values, 100.0 / h, &mut solver.a, pool)
             && solver.factor(&reduced.pattern).is_ok();
+        // The slopes of a charge that contains the time are not only those of the unknowns.
+        let draws = opt.preset != Preset::Fast
+            && opt.method == Integration::Trapezoidal
+            && !eq.moves_charge_by_itself();
+        let tracks_sources = opt.preset == Preset::Fast && opt.method == Integration::Trapezoidal;
+        // Where nothing stores anything, no step has a past to get wrong.
+        // That spares such circuits an error, but does not mend it: with an RC anywhere in the circuit the
+        // first row after a clamp without storage has let go is 43 V off (`offset` in tests/families).
+        let can_fast_draw = tracks_sources && !eq.moves_charge_by_itself() && eq.stores_anything();
+        let source_tracker = if tracks_sources {
+            crate::source_charges::SourceTracker::new(&values.current)
+        } else {
+            crate::source_charges::SourceTracker::default()
+        };
         let mut s = Stepper {
             time: 0.0,
-            // The slopes of a charge that contains the time are not only those of the unknowns.
-            draws: opt.method == Integration::Trapezoidal && !eq.moves_charge_by_itself(),
+            draws,
+            can_fast_draw,
+            fast_draws: false,
+            fast_burst: can_fast_draw,
+            burst_drawn: 0,
+            turns: (1..n).filter(|&u| can_fast_draw && counts[u] > 0.0 && !is_node(u)).map(|u| (u, Turns::default())).collect(),
+            half_wave: half_wave(opt),
+            damping: Damping { from: 0.0, steps: 0, trial: TRIAL, pause: 0 },
+            drawing_now: false,
+            last_step_drawn: false,
+            tracks_sources,
+            just_switched: false,
+            record_start: 0.0,
+            undrawn_recorded_steps: 0,
             drawing: Some(Box::new(Drawing::new(eq.len()))),
             is_drawn: false,
             first_volts: 0.0,
@@ -717,6 +822,9 @@ impl Stepper {
             last_but_one: f64::INFINITY,
             breaks: Breaks::default(),
             beside: None,
+            evaluated_time: 0.0,
+            noisy_undeclared: vec![None; n],
+            noisy_kept: vec![None; n],
             quiet: false,
             slope0: zero(),
             slopes_known: false,
@@ -833,6 +941,7 @@ impl Stepper {
                 length_next: 0.0,
             },
             set_by: SetBy::Restart,
+            source_tracker,
         };
         s.x1.copy_from_slice(x);
         s.measure(eq, false);
@@ -849,6 +958,34 @@ impl Stepper {
             Some(d) if self.gone_back => &d.landing,
             _ => self.history.newest(),
         }
+    }
+    pub(crate) fn draws(&self) -> bool {
+        self.draws || self.fast_draws
+    }
+    pub(crate) fn fast_draws_active(&self) -> bool {
+        self.fast_draws
+    }
+    pub(crate) fn set_fast_draws(&mut self, draws: bool, _eq: &Equations) {
+        self.fast_draws = draws && self.can_fast_draw;
+    }
+    pub(crate) fn last_step_drawn(&self) -> bool {
+        self.last_step_drawn
+    }
+    pub(crate) fn in_fast_burst(&self) -> bool {
+        self.fast_burst
+    }
+    pub(crate) fn take_just_switched(&mut self) -> bool {
+        std::mem::replace(&mut self.just_switched, false)
+    }
+    pub(crate) fn reset_recorded_steps(&mut self, record_start: f64) {
+        self.record_start = record_start;
+        self.undrawn_recorded_steps = 0;
+    }
+    pub(crate) fn undrawn_recorded_steps(&self) -> u64 {
+        self.undrawn_recorded_steps
+    }
+    pub(crate) fn current_at_committed(&self) -> Option<&[f64]> {
+        (self.time > 0.0).then_some(&self.current_there)
     }
     /// What the devices remember at the committed point.
     pub fn memory(&self) -> &[f64] {
@@ -934,6 +1071,9 @@ impl Stepper {
             points: self.history.len(),
             two_stages: false,
             drawn: false,
+            fast_burst: self.fast_burst,
+            reset_burst: false,
+            fast_settled: false,
             may_ring: false,
             quiet: false,
             settles: false,
@@ -1012,7 +1152,7 @@ impl Stepper {
         let mut points = self.history.len();
         let mut compare = self.signs.is_some();
         let (mut refused, mut flips) = (0, 0);
-        let mut tamed = !self.draws;
+        let mut tamed = !self.draws && !(core.opt.preset == Preset::Fast && core.opt.method == Integration::Trapezoidal);
         let mut refused_by_volts = false;
         let mut as_long = false;
         let mut by_amps = Refused::default();
@@ -1030,7 +1170,10 @@ impl Stepper {
         let mut quick = self.quickness(shortest);
         // In a jump charge moves in no time, and the rates are its impulse. As long a step again
         // finds those that are left when it is over.
-        let mut settling = self.draws && self.across && !self.gone_back && self.last > waited;
+        let settles_jumps = self.draws || (core.opt.preset == Preset::Fast && core.opt.method == Integration::Trapezoidal);
+        let mut settling = settles_jumps && self.across && !self.gone_back && self.last > waited;
+        let mut burst = self.fast_burst;
+        let mut reset_burst = false;
         if self.acts_by_itself {
             for (next, seen) in self.seen_next.iter_mut().zip(&self.seen) {
                 next.copy_from_slice(seen);
@@ -1114,13 +1257,21 @@ impl Stepper {
             // The length that was asked for tells whether a shorter one exists. The step is as
             // long as its times are apart, or the rates would be those of another one.
             let asked = dt;
-            if self.draws {
+            if self.draws || (core.opt.preset == Preset::Fast && core.opt.method == Integration::Trapezoidal) {
                 dt = t1 - from;
             }
             let points_now = if jump || settling { 1 } else { points };
             let formula = self.formula(core.opt.method, dt, points_now);
+            let draws_now = self.draws || self.fast_draws || burst;
+            self.drawing_now = draws_now;
             // Where the past was only set aside, after refusals, the rates still are what they were.
-            let from_rates = self.draws && points_now < 2 && !jump && !settling && self.history.len() > 1 && !self.may_ring;
+            let from_rates = draws_now
+                && (self.draws || self.slopes_known)
+                && points_now < 2
+                && !jump
+                && !settling
+                && self.history.len() > 1
+                && !self.may_ring;
             // The stages are shorter than the step, and are steps as well.
             let room = dt >= STAGES * shortest;
             let two_stages = room && !jump && !settling && !from_rates && (core.opt.method == Integration::TrBdf2 || points_now < 2);
@@ -1136,6 +1287,7 @@ impl Stepper {
             let setting = Setting { points: points_now, compare: compare && !self.jumps, bend: self.bend };
             let mut crossing = None;
             self.bent = None;
+            self.is_drawn = false;
             let attempt = if jump {
                 let Some((attempt, done)) = self.jump(core, t1, dt, shortest, &mut quick)? else {
                     h = quick.next;
@@ -1157,12 +1309,24 @@ impl Stepper {
                 self.from_rates(core, t1, dt, setting)?
             } else if two_stages {
                 let attempt = self.two_stages(core, t1, dt, setting)?;
-                if self.draws { self.draw_first(core, t1, dt, setting, 2.0 / (GAMMA * dt), attempt)? } else { attempt }
-            } else if self.draws && points_now > 1 {
+                if draws_now { self.draw_first(core, t1, dt, setting, 2.0 / (GAMMA * dt), attempt)? } else { attempt }
+            } else if draws_now && points_now > 1 {
                 self.drawn(core, t1, formula, setting)?
             } else {
                 self.is_drawn = false;
-                self.one_stage(core, t1, formula, setting)?
+                let attempt = self.one_stage(core, t1, formula, setting)?;
+                if self.can_fast_draw
+                    && points_now > 1
+                    && matches!(attempt, Attempt::Done { .. })
+                    && self.rate_reflected(core, dt)
+                {
+                    burst = true;
+                    reset_burst = true;
+                    self.drawing_now = true;
+                    self.drawn(core, t1, formula, setting)?
+                } else {
+                    attempt
+                }
             };
             // The shortest one is tried before giving up. Close to the end it is all
             // that is left.
@@ -1197,16 +1361,33 @@ impl Stepper {
                         _ if grow >= most => SetBy::Growth,
                         _ => SetBy::Error,
                     };
-                    let error_term = if self.is_drawn && !jump { self.largest_term(error) } else { ErrorTerm::NotDrawn };
+                    let drawn_step = self.is_drawn && !jump;
+                    let error_term = if drawn_step { self.largest_term(error) } else { ErrorTerm::NotDrawn };
+                    let quiet = drawn_step
+                        && !settling
+                        && points_now > 1
+                        && error < QUIET
+                        && self.values.new_memory == self.values.memory;
+                    // Only a burst asks: looking for spikes costs the default 1 to 2 % of its work.
+                    let fast_settled = quiet
+                        || (burst
+                            && drawn_step
+                            && !settling
+                            && points_now > 1
+                            && refused == 0
+                            && self.values.new_memory == self.values.memory
+                            && !self.fast_spike_active(core));
                     self.proposal = Some(Proposal {
                         time: t1,
                         next_h,
                         points: points_now,
                         two_stages,
-                        drawn: self.is_drawn && !jump,
+                        drawn: drawn_step,
+                        fast_burst: burst,
+                        reset_burst,
+                        fast_settled,
                         may_ring: from_rates && !self.is_drawn,
-                        quiet: self.is_drawn && !jump && !settling && points_now > 1 && error < QUIET
-                            && self.values.new_memory == self.values.memory,
+                        quiet,
                         settles: settling,
                         still: false,
                         signs: self.signs_next.take(),
@@ -1250,6 +1431,8 @@ impl Stepper {
                         // past says nothing about it, and compared with a long
                         // step before, a short one would pass with any error.
                         points = 1;
+                        burst = self.can_fast_draw;
+                        reset_burst = true;
                     }
                     let order = if let Attempt::Broken { .. } = attempt { 0 } else { order };
                     dt * growth(error, order).clamp(0.05, 0.7)
@@ -1287,7 +1470,7 @@ impl Stepper {
                 let next = by_amps.next(dt, error, shorter, most);
                 if by_amps.back.is_some() {
                     // What grows is asked about anew.
-                    (h, tamed) = (next, !self.draws);
+                    (h, tamed) = (next, !(self.draws || self.tracks_sources));
                     continue;
                 }
                 shorter = next;
@@ -1326,6 +1509,7 @@ impl Stepper {
     /// change direction here for a reason this module does not know about.
     pub fn commit(&mut self, core: &mut Core, corner: bool) {
         let p = self.proposal.take().expect("no step is proposed");
+        self.drawing_now = false;
         self.taken_back = None;
         self.leap_kept = (self.leap, self.refusals);
         self.is_held &= !p.still;
@@ -1334,7 +1518,7 @@ impl Stepper {
         core.stats.set_by[p.set_by as usize] += 1;
         core.stats.error_term[p.error_term as usize] += 1;
         let dt = p.time - self.from();
-        let kink = self.draws && !p.still && p.is_kink(self.since);
+        let kink = (self.draws || self.fast_draws || p.fast_burst) && !p.still && p.is_kink(self.since);
         self.since += 1;
         if p.still {
             self.repeat_row(core, p.time);
@@ -1347,12 +1531,13 @@ impl Stepper {
         (self.written, self.inner.written) = (false, false);
         self.tried = false;
         if p.still {
+            self.noisy_kept.copy_from_slice(&self.noisy_undeclared);
             // The next step begins where the solution is from, and crosses what
             // happens here.
             self.time = p.time;
             core.stats.accepted += 1;
             if corner || self.at_corner() {
-                self.restart(&core.drive);
+                self.restart_at(&core.drive, true);
                 self.passed = true;
             }
             return;
@@ -1394,6 +1579,24 @@ impl Stepper {
         if !p.settles {
             self.remember_departure(p.crossing);
         }
+        let t0 = self.from();
+        let step_drawn = p.drawn || (self.can_fast_draw && (p.crossing.is_some() || p.settles));
+        self.last_step_drawn = step_drawn;
+        if self.tracks_sources && p.time > t0 && t0 >= self.record_start && !step_drawn {
+            self.undrawn_recorded_steps += 1;
+        }
+        if self.source_tracker.is_active() {
+            self.source_tracker.on_commit(
+                t0,
+                p.time,
+                step_drawn,
+                self.history.newest(),
+                &self.x1,
+                &self.q0,
+                &self.q1,
+                &self.current_there,
+            );
+        }
         self.slopes_known = p.drawn;
         self.may_ring = p.may_ring;
         if p.drawn {
@@ -1416,9 +1619,42 @@ impl Stepper {
         std::mem::swap(&mut self.rate_before, &mut self.rate0);
         std::mem::swap(&mut self.rate0, &mut self.rate1);
         self.remember_change();
+        let state_changed = self.values.new_memory != self.values.memory;
+        if self.tracks_sources && p.crossing.is_some() {
+            self.just_switched = true;
+        }
         std::mem::swap(&mut self.values.memory, &mut self.values.new_memory);
+        if state_changed || p.reset_burst || !p.drawn {
+            self.burst_drawn = 0;
+        } else if p.fast_burst && p.points > 1 {
+            self.burst_drawn = self.burst_drawn.saturating_add(1);
+        }
+        let damps = self.can_fast_draw && {
+            let (by_error, afresh) = (p.next_by == SetBy::Error, p.reset_burst || state_changed);
+            self.damps(core, dt, step_drawn, by_error, p.quiet, afresh)
+        };
+        self.fast_burst = if state_changed || damps {
+            self.can_fast_draw
+        } else if p.fast_burst
+            && !kink
+            && ((p.quiet && self.since >= 2) || (p.fast_settled && self.burst_drawn >= 2))
+        {
+            self.burst_drawn = 0;
+            false
+        } else {
+            p.fast_burst
+        };
         let crossed = p.crossing.is_some();
         self.measure(&core.eq, crossed || p.settles);
+        for u in 1..self.x1.len() {
+            if let Some(mark) = self.noisy_undeclared[u] {
+                let tol = core.opt.reltol * self.size[u] + core.eq.least[u];
+                if (self.x1[u] - mark.at).abs() > 2.0 * tol {
+                    self.noisy_undeclared[u] = None;
+                }
+            }
+        }
+        self.noisy_kept.copy_from_slice(&self.noisy_undeclared);
         let limit = core.eq.step_limit(&self.x1, self.history.newest(), dt, &self.values.memory);
         core.tell_division(&self.x1, Place::Time(p.time));
         // Compared with the last step, not with the last point kept: of a series of
@@ -1455,7 +1691,7 @@ impl Stepper {
         self.last = dt;
         self.across = crossed;
         self.settled = p.settles;
-        if self.row >= 4 && self.history.len() == 3 && !self.draws && self.rings(core) {
+        if self.row >= 4 && self.history.len() == 3 && !(self.draws || step_drawn) && self.rings(core) {
             self.calm_rates();
             self.row = 1;
         }
@@ -1466,14 +1702,15 @@ impl Stepper {
         self.set_by = if self.h < p.next_h { SetBy::Device } else { p.next_by };
         core.stats.accepted += 1;
         let passed = std::mem::take(&mut self.passed);
-        if corner || passed || crossed || p.jumps || self.at_corner() {
+        let source_corner = corner || passed || self.at_corner();
+        if source_corner || crossed || p.jumps {
             // One a little later in the same instant is still to be crossed.
             self.passed = self.at_corner() && self.corner > self.time;
-            self.restart(&core.drive);
+            self.restart_at(&core.drive, source_corner);
         } else if kink {
             core.stats.kinks += 1;
             let (h, set_by) = (self.h, self.set_by);
-            self.restart(&core.drive);
+            self.restart_at(&core.drive, false);
             self.h = h.min(self.corner - self.time);
             self.set_by = set_by;
         }
@@ -1527,6 +1764,112 @@ impl Stepper {
             let least = x.abs().min(y.abs()).min(z.abs());
             least > part * a[u].abs().max(b[u].abs()) + core.eq.least_current[u]
                 && least > part * core.eq.largest_current(u, &self.x1, &self.drive0, &self.values)
+        })
+    }
+    /// Whether a drawn multi-point step is still resolving a fast post-corner or post-switch
+    /// boundary-layer spike (`|taken_off| > 0.3 * |x1 - x0|` above tolerance on a source or counted
+    /// unknown).
+    fn fast_spike_active(&self, core: &Core) -> bool {
+        let d = self.drawing.as_ref().expect("in place between the steps");
+        let from = self.history.newest();
+        let spike = |u: usize| {
+            let taken_off = d.moved[u] - d.over[u];
+            let way = (self.x1[u] - from[u]).abs();
+            if taken_off.abs() > 0.3 * way { taken_off } else { 0.0 }
+        };
+        0.3 * self.amps(core, None, spike) >= 0.2 || self.worst(&core.eq, &core.opt, spike) >= 0.05
+    }
+    /// Whether the next step has to be drawn to damp what rings. A step of length `dt` has just been
+    /// taken, and its error sets the length of the next or is nothing at all, `quiet`. Whatever starts
+    /// a burst `afresh` ends this one.
+    fn damps(&mut self, core: &Core, dt: f64, drawn: bool, by_error: bool, quiet: bool, afresh: bool) -> bool {
+        let rings = self.ringing(core, drawn) && by_error;
+        let d = &mut self.damping;
+        if d.from == 0.0 {
+            if rings {
+                (d.from, d.steps) = (dt, 0);
+            }
+            return rings;
+        }
+        d.steps += 1;
+        if afresh || dt > DAMPED * d.from || quiet {
+            d.from = 0.0;
+        } else if d.steps >= d.trial && dt < PAYS * d.from {
+            (d.from, d.pause, d.trial) = (0.0, PAUSE * d.trial, LONGEST_TRIAL.min(2 * d.trial));
+        }
+        d.from > 0.0
+    }
+    /// Whether the voltage of some coil turns round again and again, each time after a few undrawn steps.
+    /// The trapezoidal rule damps nothing. So what a switch or a diode has set ringing between a leakage
+    /// and a capacitance goes on for as long as its losses let it, and the error control follows it, where
+    /// drawn steps soon pass over it: `llc` of tests/power took 12 times the steps.
+    ///
+    /// Drawn steps in between are not counted, but the turns before them are kept. Ringing refuses two
+    /// steps in a row now and then, and each time a few are drawn. Where those began the count anew, a
+    /// rectifier behind a choke never got to three turns and took 160 times the steps.
+    fn ringing(&mut self, core: &Core, drawn: bool) -> bool {
+        if drawn {
+            return false;
+        }
+        if self.damping.pause > 0 {
+            self.damping.pause -= 1;
+            return false;
+        }
+        let mut rings = false;
+        for (u, t) in &mut self.turns {
+            // The step has been committed.
+            let (from, to) = (self.rate_before[*u], self.rate0[*u]);
+            if t.steps == 0 && t.count == 0 {
+                (t.furthest, t.up) = (from, to > from);
+            }
+            t.steps += 1;
+            t.largest = greater(t.largest, to.abs());
+            if (to > t.furthest) == t.up {
+                t.furthest = to;
+            } else if (to - t.furthest).abs() > 2.0 * core.opt.reltol * t.largest {
+                t.count = if t.steps <= self.half_wave { t.count + 1 } else { 1 };
+                (t.furthest, t.up, t.steps) = (to, !t.up, 0);
+                rings |= t.count >= TURNS;
+            }
+        }
+        rings
+    }
+    /// Whether an undrawn trapezoidal attempt has just reflected the flux rate (terminal voltage)
+    /// of a coil (`rate1 * rate0 < 0` with `(q1 - q0) * rate1 <= 0` and a kink in `dr/dt`), as when
+    /// a coil runs out into an open diode or switch (`L / roff << h`). The step before may have
+    /// ended while the diode let go: then the kink is there.
+    fn rate_reflected(&self, core: &Core, h: f64) -> bool {
+        let n = self.x1.len();
+        let part = RINGS * core.opt.reltol;
+        let h1 = (self.row >= 2 && self.history.len() >= 2)
+            .then(|| self.from() - self.history.time(1))
+            .filter(|&d| d > 0.0);
+        let h2 = (self.row >= 3 && self.history.len() >= 3)
+            .then(|| self.history.time(1) - self.history.time(2))
+            .filter(|&d| d > 0.0);
+        let bends = |now: f64, before: f64| (now - before).abs() > 0.5 * now.abs().max(before.abs());
+        (1..n).any(|u| {
+            if self.counts[u] == 0.0
+                || self.volts[u] != 0.0
+                || self.rate1[u] * self.rate0[u] >= 0.0
+                || (self.q1[u] - self.q0[u]) * self.rate1[u] > 0.0
+                || self.rate1[u].abs() <= 0.2 * self.rate0[u].abs()
+            {
+                return false;
+            }
+            let jump = (self.rate1[u] - self.rate0[u]).abs();
+            if jump <= part * self.rate1[u].abs().max(self.rate0[u].abs()) + core.eq.least_current[u] {
+                return false;
+            }
+            match h1 {
+                Some(h1) => {
+                    let s_now = (self.rate1[u] - self.rate0[u]) / h;
+                    let s_prev = (self.rate0[u] - self.rate_before[u]) / h1;
+                    bends(s_now, s_prev)
+                        || h2.is_some_and(|h2| bends(s_prev, (self.rate_before[u] - self.rate_older[u]) / h2))
+                }
+                None => true,
+            }
         })
     }
     /// Take the rates from the charges instead: the slopes of the parabola through the
@@ -1589,12 +1932,27 @@ impl Stepper {
 
     /// Waveforms may have a corner at the present time: start afresh from here.
     pub fn restart(&mut self, drive: &Drive) {
+        self.restart_at(drive, true);
+    }
+
+    fn restart_at(&mut self, drive: &Drive, source_corner: bool) {
         self.discard();
         // Several calls at one time are one corner.
         let again = self.history.len() < 2;
         (self.row, self.since, self.settled) = (0, 0, false);
-        self.history.keep(1);
+        (self.fast_burst, self.burst_drawn) = (self.can_fast_draw, 0);
+        self.damping.from = 0.0;
         let instant = self.instant(self.time);
+        if source_corner {
+            let min_elapsed = 4.0 * instant;
+            for slot in &mut self.noisy_undeclared {
+                if slot.is_some_and(|m| self.time - m.last_rearm_time >= min_elapsed) {
+                    *slot = None;
+                }
+            }
+            self.noisy_kept.copy_from_slice(&self.noisy_undeclared);
+        }
+        self.history.keep(1);
         self.corner = drive.next_corner(self.time, instant);
         self.breaks.reach = self.h.min(self.corner - self.time);
         let part = if again { 0.3 } else { 1.0 };
@@ -1667,7 +2025,7 @@ impl Stepper {
                 *r = scale * ((now[u] - before[u]) / h - (before[u] - older[u]) / h1);
             }
             self.residual[0] = 0.0;
-            if self.draws {
+            if self.draws || self.drawing_now {
                 // Judged when it is drawn.
                 return Ok(if self.back(core, Of::Estimate) { Attempt::Done { error: miss, volts: miss } } else { Attempt::Diverged });
             }
@@ -1768,6 +2126,23 @@ impl Stepper {
         let floor = std::mem::take(&mut self.floor);
         let judged = judged?;
         if let (true, Attempt::Done { error, .. }) = (start, &judged) {
+            if !(self.draws || self.drawing_now)
+                && core.opt.preset == Preset::Fast
+                && core.opt.method == Integration::Trapezoidal
+                && self.history.len() >= 2
+            {
+                let reflected = (1..n).any(|u| {
+                    (self.inner.q[u] - self.q0[u]) * (self.q1[u] - self.inner.q[u]) > 0.0
+                        && self.rate1[u] * self.inner.rate[u] < 0.0
+                        && self.rate1[u].abs() > 0.25 * self.inner.rate[u].abs()
+                });
+                if reflected {
+                    let h2 = (1.0 - 0.5 * g) * h;
+                    for u in 1..n {
+                        self.rate1[u] = (self.q1[u] - self.inner.q[u]) / h2;
+                    }
+                }
+            }
             // Voltages that just follow the sources have no error, whatever the
             // step. But others look at what happens between its ends.
             // Unless they jumped at the start: that bend does not go away with a
@@ -1777,7 +2152,7 @@ impl Stepper {
             let bend = self.miss(&core.eq, &core.opt, MISSED) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g);
             // After a jump the current is its average over the jump. A line no longer
             // than that one tells no more wrong about the charge than it did.
-            let amps = if self.across && shorter && h > self.last && !self.draws {
+            let amps = if self.across && shorter && h > self.last && !(self.draws || self.drawing_now) {
                 AMPS_AFTER_JUMP * self.amps(core, None, |u| self.x1[u] - self.predicted[u]) * (1.0 - 0.5 * g) / (2.0 - 0.5 * g)
             } else {
                 0.0
@@ -1785,7 +2160,7 @@ impl Stepper {
             self.floor = 0.0;
             // Where the past was only set aside, after refusals, nothing jumps at the start, and
             // what has jumped and settled does not do it again.
-            let corner = self.history.len() < 2 && !self.settled || !self.draws;
+            let corner = self.history.len() < 2 && !self.settled;
             let jumped = corner && s.bend.is_some_and(|(longer, more)| bend > more * (h / longer).sqrt());
             self.bend = Some((h, bend));
             let volts = *error * CAUTION_FIRST;
@@ -1884,7 +2259,7 @@ impl Stepper {
     }
     /// The part of the distance between solution and prediction that counts as error.
     fn part_missed(&self) -> f64 {
-        if self.draws { drawn::MISS } else { MISSED }
+        if self.draws || self.drawing_now { drawn::MISS } else { MISSED }
     }
     /// Distance between solution and prediction, of which `part` is to count as error.
     fn miss(&self, eq: &Equations, opt: &Options, part: f64) -> f64 {

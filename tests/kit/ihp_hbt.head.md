@@ -4,8 +4,10 @@ Written by `kit.py --kit ihp_hbt`; `ihp_hbt.py` has the details of the circuits.
 `ihp_hbt.head.md` or the programs, not `ihp_hbt.md`.
 
 The VBIC cards of the three bipolar transistors of IHP's open SG13G2 kit are read and agree
-with ngspice 47 as the table says. The kit's MOSFETs need a model that Sumac does not have:
-the kit is not supported.
+with ngspice 47 as the table says. With the full kit, `ihp.md` adds the quasi-static PSP 103
+MOSFETs, MOS clamps and MOS capacitors (`rfmode=0`), `pnpMPA`, all ten diodes, the taps and the
+MIM capacitors across their corners; the kit's non-quasi-static `rfmode=1` MOSFETs, polysilicon
+resistors, varicap and MOM capacitors need models that Sumac does not have yet.
 
 The cards are those of `cornerHBT.lib`, section `hbt_typ`: `npn13G2`, `npn13G2l` and
 `npn13G2v`, and with the ending `_5t` the same with a fifth terminal, whose voltage is the rise

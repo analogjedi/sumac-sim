@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "sumac"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-bsim4",
  "sumac-circuit",
@@ -14,13 +14,14 @@ dependencies = [
  "sumac-netlist",
  "sumac-num",
  "sumac-post",
+ "sumac-psp103",
  "sumac-script",
  "sumac-sparse",
 ]
 
 [[package]]
 name = "sumac-bsim4"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-circuit",
  "sumac-device",
@@ -29,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-capi"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac",
  "sumac-num",
@@ -37,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-circuit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-expr",
  "sumac-num",
@@ -45,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac",
  "sumac-num",
@@ -53,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-cosim"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-circuit",
  "sumac-device",
@@ -65,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-device"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-circuit",
  "sumac-expr",
@@ -74,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-engine"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-bsim4",
  "sumac-circuit",
@@ -82,19 +83,20 @@ dependencies = [
  "sumac-expr",
  "sumac-models",
  "sumac-num",
+ "sumac-psp103",
  "sumac-sparse",
 ]
 
 [[package]]
 name = "sumac-expr"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-num",
 ]
 
 [[package]]
 name = "sumac-models"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-bsim4",
  "sumac-circuit",
@@ -105,7 +107,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-netlist"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-circuit",
  "sumac-expr",
@@ -115,18 +117,31 @@ dependencies = [
 
 [[package]]
 name = "sumac-num"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "sumac-post"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-num",
 ]
 
 [[package]]
+name = "sumac-psp103"
+version = "0.1.2"
+dependencies = [
+ "sumac-bsim4",
+ "sumac-circuit",
+ "sumac-device",
+ "sumac-engine",
+ "sumac-models",
+ "sumac-netlist",
+ "sumac-num",
+]
+
+[[package]]
 name = "sumac-script"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-num",
  "sumac-post",
@@ -134,7 +149,7 @@ dependencies = [
 
 [[package]]
 name = "sumac-sparse"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sumac-num",
 ]

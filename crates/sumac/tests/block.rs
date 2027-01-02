@@ -172,6 +172,26 @@ fn a_block_that_cannot_begin() {
     let alone = design("language\n.control\nprint nosuch\nlet x = 3\nprint x\n.endc\n").simulate(&Rules::default(), &mut Control::default());
     let step = alone.unwrap().steps.remove(0);
     assert_eq!((step.output.len(), step.error.unwrap().to_string()), (2, "1 command of the block failed (deck.cir:3)".into()));
+    // `pre_osdi` and `.osdi` warn and succeed when the instantiated devices use built-in models,
+    // and still fail with model and subcircuit diagnostics when an unsupported device is used.
+    let ok = with_cards(".osdi psp103.osdi", "pre_osdi r3_cmc.osdi\nop").unwrap();
+    assert!(ok.error.is_none(), "{:?}", ok.error);
+    let warnings = &ok.run.as_ref().unwrap().warnings;
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(warnings.iter().all(|w| w.contains("compiled Verilog-A models are not loaded")), "{warnings:?}");
+    let ok_psp = with_cards(
+        ".subckt sg13_lv_nmos d g s b\nn1 d g s b psp_mod\n.ends\n.model psp_mod psp103va\nxm1 out 0 0 0 sg13_lv_nmos",
+        "pre_osdi psp103.osdi\nop",
+    )
+    .unwrap();
+    assert!(ok_psp.error.is_none(), "{:?}", ok_psp.error);
+    let bad = with_cards(
+        ".subckt sg13_lv_nmos d g s b\nn1 d g s b nqs_mod\n.ends\n.model nqs_mod pspnqs103va\nxm1 out 0 0 0 sg13_lv_nmos",
+        "pre_osdi psp103_nqs.osdi\nop",
+    )
+    .unwrap();
+    let err = bad.error.unwrap();
+    assert!(err.to_string().contains("pspnqs103va") && err.to_string().contains("sg13_lv_nmos"), "{err}");
 }
 
 #[test]

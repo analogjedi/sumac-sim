@@ -423,6 +423,36 @@ pub(crate) struct Step<'a> {
     pub leftover: f64,
 }
 
+/// Sign-reversal tracker for an unknown whose undeclared remainder oscillates around
+/// an operating value `at` from expression rounding. Once `flips` reaches [`Self::FLIPS`],
+/// the unknown is skipped until it moves away from `at` or a new source corner arrives.
+#[derive(Clone, Copy)]
+pub(crate) struct NoisyUndeclared {
+    pub(crate) at: f64,
+    pub(crate) last_rearm_time: f64,
+    pub(crate) flips: u8,
+}
+
+impl NoisyUndeclared {
+    pub(crate) const FLIPS: u8 = 3;
+
+    pub(crate) fn is_noisy(self) -> bool {
+        self.flips >= Self::FLIPS
+    }
+}
+
+/// Outcome of evaluating undeclared device blocks at `x + scale * dx` to form their
+/// nonlinear Taylor remainder.
+pub(crate) enum UndeclaredRemainder {
+    /// No non-wiring input of any undeclared device moved (`x[col] + dx[col] == x[col]`).
+    Unmoved,
+    /// An undeclared device limited its inputs, switched state, or returned a non-finite value.
+    Limited,
+    /// Remainder accumulated into `rem[..n]`, and whether any undeclared device's
+    /// `new_memory` state changed between `x` and `x + scale * dx`.
+    Ready { any_nonzero: bool, memory_changed: bool },
+}
+
 impl Equations {
     /// How closely integrals over time are followed in a run that ends at `stop`: as if what is
     /// integrated were off by `vntol` volts, or amperes, all along. An integral over a nanosecond
@@ -1111,6 +1141,251 @@ impl Equations {
         })
     }
 
+    /// For an undrawn step on a circuit with undeclared devices (`!self.declared`),
+    /// evaluates undeclared blocks at `x + scale * dx` when any of their non-wiring inputs
+    /// move, accumulating the exact nonlinear Taylor remainder
+    /// `(f(x + s dx) - f(x) - s J_f dx) + alpha (q(x + s dx) - q(x) - s J_q dx)` into
+    /// `rem[0..n]` in fixed deterministic order so the caller can solve for the second
+    /// correction in unknown/voltage units.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn undeclared_remainder(
+        &self,
+        x: &[f64],
+        v: &Values,
+        dx: &[f64],
+        scale: f64,
+        alpha: f64,
+        mode: Mode<'_>,
+        noisy: &[Option<NoisyUndeclared>],
+        trial: &mut Values,
+        rem: &mut [f64],
+        opt: &Options,
+        pool: &mut Pool,
+    ) -> UndeclaredRemainder {
+        if self.declared || !self.undeclared_inputs_move(x, v, dx, scale, alpha, noisy, opt) {
+            return UndeclaredRemainder::Unmoved;
+        }
+        let n = self.len();
+        trial.current[0] = 0.0;
+        for u in 1..n {
+            let xt = x[u] + scale * dx[u];
+            if !xt.is_finite() {
+                return UndeclaredRemainder::Limited;
+            }
+            trial.current[u] = xt;
+        }
+        for &piece in &self.undeclared {
+            let (batch, ref blocks) = self.device_pieces[piece];
+            let t = self.sys.batches[batch].topology();
+            let at = self.places[batch];
+            let ml = t.memory_layout();
+            let range = at.memory + ml.len(blocks.start)..at.memory + ml.len(blocks.end);
+            trial.memory[range.clone()].copy_from_slice(&v.memory[range.clone()]);
+            trial.new_memory[range.clone()].copy_from_slice(&v.new_memory[range]);
+        }
+        let x_trial = trial.current[..n].to_vec();
+        let out = Outputs::new(trial);
+        let failed = AtomicBool::new(false);
+        let work = pool.counter(self.undeclared.len());
+        pool.run(&|| {
+            while let Some(k) = work.take() {
+                if failed.load(Relaxed) {
+                    continue;
+                }
+                let (batch, ref blocks) = self.device_pieces[self.undeclared[k]];
+                // SAFETY: `self.undeclared` pieces are disjoint slices of `device_pieces`.
+                let flags = unsafe { self.eval_blocks(batch, blocks.clone(), &x_trial, mode, &out) };
+                if flags.limited {
+                    failed.store(true, Relaxed);
+                }
+            }
+        });
+        if failed.into_inner() {
+            return UndeclaredRemainder::Limited;
+        }
+        rem[..n].fill(0.0);
+        let mut any_nonzero = false;
+        let mut memory_changed = false;
+        for &piece in &self.undeclared {
+            let (batch, ref blocks) = self.device_pieces[piece];
+            let (b, at) = (&self.sys.batches[batch], self.places[batch]);
+            let (t, wiring) = (b.topology(), b.wiring());
+            let ml = t.memory_layout();
+            let m_range = at.memory + ml.len(blocks.start)..at.memory + ml.len(blocks.end);
+            if trial.new_memory[m_range.clone()] != v.new_memory[m_range] {
+                memory_changed = true;
+            }
+            let (rl, jl) = (t.residual_layout(), t.jacobian_layout());
+            let instances = blocks.start * t.block..(blocks.end * t.block).min(t.n_inst());
+            for i in instances.filter(|&i| !(b.bend(i) > 0.0)) {
+                let local = &t.index[i * t.n_local..][..t.n_local];
+                if !self.instance_needs_undeclared_check(batch, i, x, v, dx, scale, alpha, noisy, opt) {
+                    continue;
+                }
+                for (r, &u) in local.iter().enumerate() {
+                    let node = self.sys.kind(u) == UnknownKind::Voltage;
+                    if u == 0 || !node && wiring == 0 {
+                        continue;
+                    }
+                    let k = at.residual + rl.at(i, r);
+                    let (f0, f1, q0, q1) = (v.f[k], trial.f[k], v.q[k], trial.q[k]);
+                    if !f1.is_finite() || (alpha > 0.0 && !q1.is_finite()) {
+                        return UndeclaredRemainder::Limited;
+                    }
+                    let (mut df_err, mut dq_err) = (f1 - f0, if alpha > 0.0 { q1 - q0 } else { 0.0 });
+                    for (e, &(_, col)) in t.jacobian.iter().enumerate().filter(|(_, entry)| entry.0 as usize == r) {
+                        let (jk, col) = (at.jacobian + jl.at(i, e), local[col as usize] as usize);
+                        let step = x_trial[col] - x[col];
+                        df_err -= v.slopes.j[jk] * step;
+                        if alpha > 0.0 {
+                            dq_err -= v.slopes.jc[jk] * step;
+                        }
+                    }
+                    let row_rem = df_err + alpha * dq_err;
+                    if row_rem != 0.0 {
+                        rem[u as usize] += row_rem;
+                        any_nonzero = true;
+                    }
+                }
+            }
+        }
+        UndeclaredRemainder::Ready { any_nonzero, memory_changed }
+    }
+
+    /// Collects moved counted inputs of undeclared pieces whose `new_memory` differs
+    /// between `v` (at `x`) and `trial` (at `x + dx`).
+    pub(crate) fn collect_memory_changed_inputs(
+        &self,
+        x: &[f64],
+        dx: &[f64],
+        counts: &[f64],
+        v: &Values,
+        trial: &Values,
+        noisy: &[Option<NoisyUndeclared>],
+        out: &mut Vec<(usize, f64, u32, u8)>,
+    ) {
+        for &piece in &self.undeclared {
+            let (batch, ref blocks) = self.device_pieces[piece];
+            let (b, at) = (&self.sys.batches[batch], self.places[batch]);
+            let t = b.topology();
+            let ml = t.memory_layout();
+            let m_range = at.memory + ml.len(blocks.start)..at.memory + ml.len(blocks.end);
+            if trial.new_memory[m_range.clone()] == v.new_memory[m_range] {
+                continue;
+            }
+            let instances = blocks.start * t.block..(blocks.end * t.block).min(t.n_inst());
+            for i in instances.filter(|&i| !(b.bend(i) > 0.0)) {
+                let local = &t.index[i * t.n_local..][..t.n_local];
+                for &u_raw in local {
+                    let u = u_raw as usize;
+                    if u == 0
+                        || !(counts[u] > 0.0)
+                        || noisy[u].is_some_and(NoisyUndeclared::is_noisy)
+                        || x[u] + dx[u] == x[u]
+                        || out.iter().any(|&(ou, _, _, _)| ou == u)
+                    {
+                        continue;
+                    }
+                    out.push((u, dx[u], 0, 0));
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn undeclared_inputs_move(
+        &self,
+        x: &[f64],
+        v: &Values,
+        dx: &[f64],
+        scale: f64,
+        alpha: f64,
+        noisy: &[Option<NoisyUndeclared>],
+        opt: &Options,
+    ) -> bool {
+        self.undeclared.iter().any(|&piece| {
+            let (batch, ref blocks) = self.device_pieces[piece];
+            let b = &self.sys.batches[batch];
+            let t = b.topology();
+            let instances = blocks.start * t.block..(blocks.end * t.block).min(t.n_inst());
+            instances
+                .filter(|&i| !(b.bend(i) > 0.0))
+                .any(|i| self.instance_needs_undeclared_check(batch, i, x, v, dx, scale, alpha, noisy, opt))
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn instance_needs_undeclared_check(
+        &self,
+        batch: usize,
+        i: usize,
+        x: &[f64],
+        v: &Values,
+        dx: &[f64],
+        scale: f64,
+        alpha: f64,
+        noisy: &[Option<NoisyUndeclared>],
+        opt: &Options,
+    ) -> bool {
+        let (b, at) = (&self.sys.batches[batch], self.places[batch]);
+        let (t, wiring) = (b.topology(), b.wiring());
+        let local = &t.index[i * t.n_local..][..t.n_local];
+        let all_noisy = local.iter().all(|&u| {
+            let u = u as usize;
+            u == 0
+                || self.sys.kind(u as Unknown) != UnknownKind::Voltage
+                || self.absorbs[u]
+                || noisy[u].is_some_and(NoisyUndeclared::is_noisy)
+        });
+        if all_noisy {
+            return false;
+        }
+        let mut any_bit = false;
+        for &(_, col) in &t.jacobian[wiring..] {
+            let u = local[col as usize] as usize;
+            let d = (scale * dx[u]).abs();
+            if u == 0 || d <= 64.0 * f64::EPSILON * x[u].abs() {
+                continue;
+            }
+            any_bit = true;
+            let tiny = if self.sys.kind(u as Unknown) == UnknownKind::Voltage {
+                (1e-2 * opt.vntol + 1e-10 * x[u].abs()).max(64.0 * f64::EPSILON * x[u].abs())
+            } else {
+                (1e-2 * opt.abstol + 1e-10 * x[u].abs()).max(64.0 * f64::EPSILON * x[u].abs())
+            };
+            if d > tiny {
+                return true;
+            }
+        }
+        if !any_bit {
+            return false;
+        }
+        let jl = t.jacobian_layout();
+        for (r, &u) in local.iter().enumerate() {
+            let node = self.sys.kind(u) == UnknownKind::Voltage;
+            if u == 0 || !node && wiring == 0 {
+                continue;
+            }
+            let (mut df_nl, mut dq_nl) = (0.0, 0.0);
+            for (e, &(_, col)) in t.jacobian.iter().enumerate().filter(|(_, entry)| entry.0 as usize == r) {
+                if e < wiring {
+                    continue;
+                }
+                let (jk, col) = (at.jacobian + jl.at(i, e), local[col as usize] as usize);
+                let step = (x[col] + scale * dx[col]) - x[col];
+                df_nl += v.slopes.j[jk] * step;
+                if alpha > 0.0 {
+                    dq_nl += v.slopes.jc[jk] * step;
+                }
+            }
+            let least = if node { self.least_current[u as usize] } else { opt.vntol };
+            if df_nl.abs() > least || (alpha > 0.0 && dq_nl.abs() > opt.chgtol) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// What rounding may do to the sum of the currents at a node. No iteration
     /// gets below: 1000 S of contact resistance at 16 V make 4e-12 A, more than
     /// `abstol`.
@@ -1305,6 +1580,96 @@ impl Equations {
         self.diagonal[u as usize].map(|k| k as usize)
     }
 
+    /// Diagonal stiffness at `u` from constant linear conductances, linear capacitances,
+    /// and `gmin` alone, ignoring nonlinear device conductances.
+    pub(crate) fn linear_diagonal_stiffness(&self, u: usize, alpha: f64, gmin: f64) -> f64 {
+        match self.diagonal[u] {
+            Some(k) => {
+                let k = k as usize;
+                self.g0[k].abs() + (if alpha > 0.0 { alpha * self.c0[k].abs() } else { 0.0 }) + gmin
+            }
+            None => gmin,
+        }
+    }
+
+    /// Fills `out[..n]` with `residual` after applying the pending linear branch-current
+    /// updates `dx[u]` for `free` voltage sources (matching [`Self::correct_currents`]
+    /// without mutating `x` or `dx`).
+    pub(crate) fn residual_after_free(
+        &self,
+        free: &[Unknown],
+        v: &Values,
+        dx: &[f64],
+        residual: &[f64],
+        out: &mut [f64],
+    ) {
+        let n = self.len();
+        out[..n].copy_from_slice(&residual[..n]);
+        for &u in free {
+            let moved = dx[u as usize];
+            if moved == 0.0 {
+                continue;
+            }
+            for k in self.pattern.col(u as usize - 1) {
+                out[self.pattern.row_idx()[k] as usize + 1] += self.entry(k, &self.g0, &v.slopes.j) * moved;
+            }
+        }
+    }
+
+    /// Whether any undeclared device instance has a non-wiring input with a nonzero
+    /// stored slope in `v.slopes` that moved between `slopes_at` and `x` or `x + dx`.
+    pub(crate) fn undeclared_moved_since(
+        &self,
+        x: &[f64],
+        dx: &[f64],
+        slopes_at: &[f64],
+        v: &Values,
+        alpha: f64,
+        noisy: &[Option<NoisyUndeclared>],
+    ) -> bool {
+        if self.declared {
+            return false;
+        }
+        self.undeclared.iter().any(|&piece| {
+            let (batch, ref blocks) = self.device_pieces[piece];
+            let (b, at) = (&self.sys.batches[batch], self.places[batch]);
+            let (t, wiring) = (b.topology(), b.wiring());
+            let jl = t.jacobian_layout();
+            let instances = blocks.start * t.block..(blocks.end * t.block).min(t.n_inst());
+            instances.filter(|&i| !(b.bend(i) > 0.0)).any(|i| {
+                let local = &t.index[i * t.n_local..][..t.n_local];
+                let all_noisy = local.iter().all(|&u| {
+                    let u = u as usize;
+                    u == 0
+                        || self.sys.kind(u as Unknown) != UnknownKind::Voltage
+                        || self.absorbs[u]
+                        || noisy[u].is_some_and(NoisyUndeclared::is_noisy)
+                });
+                if all_noisy {
+                    return false;
+                }
+                for (e, &(_, col)) in t.jacobian.iter().enumerate().skip(wiring) {
+                    let col_u = local[col as usize] as usize;
+                    if col_u == 0 {
+                        continue;
+                    }
+                    let jk = at.jacobian + jl.at(i, e);
+                    if v.slopes.j[jk] == 0.0 && (alpha <= 0.0 || v.slopes.jc[jk] == 0.0) {
+                        continue;
+                    }
+                    let scale_x = x[col_u].abs().max(slopes_at[col_u].abs());
+                    let floor = 64.0 * f64::EPSILON * scale_x;
+                    if (x[col_u] - slopes_at[col_u]).abs() > floor
+                        || ((x[col_u] + dx[col_u]) - slopes_at[col_u]).abs() > floor
+                    {
+                        return true;
+                    }
+                }
+                false
+            })
+        })
+    }
+
     /// The nodes of the circuit whose charge only conduction can change, each with the place
     /// in the matrix of what it stores itself. Coils count as conducting: they have a current,
     /// and it takes time to change that. The current of any other branch flows into none of
@@ -1330,7 +1695,7 @@ impl Equations {
 
     /// The currents of coils. Two that share all of their flux are an ideal transformer, which
     /// hands on any charge in no time, and are left out.
-    fn steady_currents(&self) -> Vec<bool> {
+    pub(crate) fn steady_currents(&self) -> Vec<bool> {
         let mut own = vec![0.0; self.len()];
         let current = |u: Unknown| self.sys.kind(u) == UnknownKind::Current;
         let stamps = || self.sys.stamps.iter().filter(|s| s.c != 0.0 && current(s.row) && current(s.col));
@@ -1536,6 +1901,10 @@ impl Equations {
     /// Whether some charge changes by itself as time goes on.
     pub fn moves_charge_by_itself(&self) -> bool {
         self.sys.batches.iter().any(|b| b.moves_charge_by_itself())
+    }
+    /// Whether anything can store charge or flux, in whatever state.
+    pub fn stores_anything(&self) -> bool {
+        self.sys.stamps.iter().any(|s| s.c != 0.0) || self.sys.batches.iter().any(|b| b.stores_anything())
     }
     /// Longest step from `time`, at most `dt`, in which no device does something
     /// that the ends of the step do not show. See [`DeviceBatch::look_ahead`].
@@ -2189,6 +2558,7 @@ mod tests {
     fn lists_store_what_blocks_store_for_every_device() {
         let mut builders = sumac_models::builders();
         builders.push(&sumac_bsim4::Bsim4);
+        builders.push(&sumac_psp103::Psp103);
         let mut by_lists = Vec::new();
         for m in 0..cards(&mut Circuit::new("")).len() {
             for n in 1..=5 {
@@ -2299,6 +2669,7 @@ mod tests {
         let bsim4 = [("level", 54.0), ("version", 4.5), ("toxe", 4e-9), ("rbodymod", 1.0), ("rgatemod", 3.0), ("rshg", 0.1), ("rsh", 10.0)];
         let sky = [("level", 54.0), ("version", 4.5), ("toxe", 4e-9), ("rbodymod", 1.0), ("rsh", 10.0)];
         let gf = [("level", 54.0), ("version", 4.5), ("toxe", 8e-9), ("rsh", 7.0)];
+        let psp = |sign: f64| [("type", sign), ("swgeo", 1.0), ("toxo", 2.2e-9), ("rshg", 8.0), ("rsh", 10.0), ("rbulko", 30.0), ("cinrw", 1.2e-16), ("cfrw", 1.0e-16)];
         vec![
             (Kind::Diode, 2, card("d", ModelKind::D, &diode)),
             (Kind::Bjt, 4, card("qn", ModelKind::Npn, &bipolar)),
@@ -2323,6 +2694,8 @@ mod tests {
             (Kind::Mosfet, 4, card("sky_p", ModelKind::Pmos, &sky)),
             (Kind::Mosfet, 4, card("gf_n", ModelKind::Nmos, &gf)),
             (Kind::Mosfet, 4, card("gf_p", ModelKind::Pmos, &gf)),
+            (Kind::Mosfet, 4, card("psp_n", ModelKind::Psp103va, &psp(1.0))),
+            (Kind::Mosfet, 4, card("psp_p", ModelKind::Psp103va, &psp(-1.0))),
             (Kind::Switch, 4, card("sw", ModelKind::Sw, &[("ron", 1.0), ("roff", 1e6), ("vt", 0.5)])),
             (Kind::Switch, 4, card("vsw", ModelKind::Vswitch, &[("ron", 1.0), ("roff", 1e6), ("von", 1.0), ("voff", 0.0)])),
         ]
@@ -2349,7 +2722,8 @@ mod tests {
                     ModelKind::Nmos => Some(ModelKind::Pmos),
                     ModelKind::Pmos => Some(ModelKind::VdmosN),
                     ModelKind::VdmosN => Some(ModelKind::VdmosP),
-                    ModelKind::VdmosP => None,
+                    ModelKind::VdmosP => Some(ModelKind::Psp103va),
+                    ModelKind::Psp103va => None,
                     // Controlled by a current they are the same switches.
                     ModelKind::Sw | ModelKind::Csw => Some(ModelKind::Vswitch),
                     ModelKind::Vswitch | ModelKind::Iswitch => None,
@@ -2406,6 +2780,7 @@ mod tests {
         }
         let mut builders = sumac_models::builders();
         builders.push(&sumac_bsim4::Bsim4);
+        builders.push(&sumac_psp103::Psp103);
         let mut sys = lower(&c, &builders).unwrap();
         let topology = Topology {
             devices: vec![0],

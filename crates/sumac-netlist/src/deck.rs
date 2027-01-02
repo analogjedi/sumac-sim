@@ -205,7 +205,7 @@ const LATER: &[&str] = &[
 /// them out does not change the circuit.
 const IGNORED: &[&str] = &[
     ".disto", ".sp", ".hb", ".pss", ".width", ".graph", ".backanno", ".biaschk", ".savebias", ".protect",
-    ".prot", ".unprotect", ".unprot", ".lprint", ".lplot", ".view", ".stim", ".end_model",
+    ".prot", ".unprotect", ".unprot", ".lprint", ".lplot", ".view", ".stim", ".end_model", ".osdi",
 ];
 /// Valid in some SPICE, and the circuit would be a different one without them.
 const REFUSED: &[&str] = &[".alter", ".connect", ".data", ".enddata", ".del", ".hdl", ".malias", ".loadbias", ".vec", ".aliases"];
@@ -553,6 +553,10 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
             ".endc" => Err(self.error(s, "'.endc' without '.control'")),
+            ".osdi" => {
+                self.warn(s, "'.osdi' has no effect: compiled Verilog-A models are not loaded");
+                Ok(())
+            }
             _ if LATER.contains(&keyword) && !(keyword == ".sens" && of_xyce(self.text(s))) => self.later(s, keyword),
             _ if IGNORED.contains(&keyword) || keyword == ".sens" => {
                 self.warn(s, format!("'{keyword}' is not supported: ignored"));

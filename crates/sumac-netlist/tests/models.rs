@@ -203,6 +203,79 @@ fn mistakes_about_models() {
         "r1 a 0 rm l=1 w=1\n.model rm r rsh=1\n.model rm r rsh=2",
         "test.cir:4: model 'rm' is already defined at test.cir:3: this one is ignored",
     )]);
+    // Inside a subcircuit, missing and unsupported models name both the model and the kit device.
+    check_errors(&[
+        (
+            ".subckt sg13_lv_nmos d g s b w=1u l=0.13u\nnsg13 d g s b sg13g2_lv_nmos_psp_rf w=w l=l\n.ends\n.model sg13g2_lv_nmos_psp_rf pspnqs103va type=1\nxm1 d g 0 0 sg13_lv_nmos",
+            "test.cir:5: models of type 'pspnqs103va' are not supported (needed for 'sg13g2_lv_nmos_psp_rf' in subcircuit 'sg13_lv_nmos') (in xm1)",
+        ),
+        (
+            ".subckt sg13_lv_nmos d g s b w=1u l=0.13u\nnsg13 d g s b sg13g2_lv_nmos_psp w=w l=l\n.ends\nxm1 d g 0 0 sg13_lv_nmos",
+            "test.cir:3: unknown model 'sg13g2_lv_nmos_psp' in subcircuit 'sg13_lv_nmos' (in xm1)",
+        ),
+        (
+            ".subckt rsil a b bn w=1u l=1u\nr1 a b rmod_missing w=w l=l\n.ends\nxr1 a 0 0 rsil",
+            "test.cir:3: 'rmod_missing' is neither a value, nor a parameter, nor a model in subcircuit 'rsil' (in xr1)",
+        ),
+        (
+            ".subckt dantenna a b\nd1 a b dmod_missing\n.ends\nxd1 a 0 dantenna",
+            "test.cir:3: unknown model 'dmod_missing' in subcircuit 'dantenna' (in xd1)",
+        ),
+        (
+            ".subckt odd_va a b\n.model dm d\nn1 a b dm\n.ends\nx1 a 0 odd_va",
+            "test.cir:4: 'n1': an N element takes a model of type psp103va, and 'dm' in subcircuit 'odd_va' describes a diode (in x1)",
+        ),
+        (
+            "n1 a 0",
+            "test.cir:2: 'n1' needs 4 nodes and a model of type psp103va",
+        ),
+        (
+            ".model np psp103va type=1\nn1 d g 0 np w=1u l=0.13u",
+            "test.cir:3: 'n1' needs 4 nodes, but has 3",
+        ),
+        (
+            ".model np psp103va type=1\nn1 d g 0 0 0 np w=1u l=0.13u",
+            "test.cir:3: 'n1' needs 4 nodes, but has 5",
+        ),
+        (
+            ".model np psp103va type=1\nn1 d g 0 0 x1 x2 x3 np w=1u l=0.13u",
+            "test.cir:3: 'n1' needs 4 nodes, but has 7",
+        ),
+        (
+            ".model np nmos level=1\nn1 d g 0 0 np w=1u l=0.13u",
+            "test.cir:3: 'n1': an N element takes a model of type psp103va, and 'np' describes a MOSFET",
+        ),
+        (
+            ".model np psp103va type=1\nn1 d g 0 0 np extra w=1u l=0.13u",
+            "test.cir:3: unexpected 'extra' in the description of 'n1'",
+        ),
+    ]);
+}
+
+#[test]
+fn psp103va_elements_and_bins() {
+    let deck = "
+.option scale=1u
+.model np.0 psp103va type=1 swgeo=2 lmin=0.1e-6 lmax=0.3e-6 wmin=0.15e-6 wmax=2e-6
+.model np.1 psp103va type=1 swgeo=2 lmin=0.3e-6 lmax=10e-6 wmin=0.15e-6 wmax=10e-6
+.subckt sg13_lv_nmos d g s b w=1u l=0.13u ng=2 m=3 trise=15
+nsg13 d g s b np w=w l=l nf='ng' mult='m' as=0.36p ad=0.19p ps=2.68u pd=1.76u dta=trise ngcon=2 delvto=1m factuo=1.05
+.ends
+xm1 d g 0 0 sg13_lv_nmos w=2u l=0.13u
+xm2 d g 0 0 sg13_lv_nmos w=4u l=0.5u
+";
+    let c = circuit(deck);
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    assert_eq!(card(&c, "xm1.nsg13").kind, ModelKind::Psp103va);
+    assert_eq!(card(&c, "xm1.nsg13").name, "np.0");
+    assert_eq!(card(&c, "xm2.nsg13").name, "np.1");
+    assert_eq!(param(&c, "xm1.nsg13", "w"), 2e-6);
+    assert_eq!(param(&c, "xm1.nsg13", "l"), 0.13e-6);
+    assert_eq!(param(&c, "xm1.nsg13", "nf"), 2.0);
+    assert_eq!(param(&c, "xm1.nsg13", "mult"), 3.0);
+    assert_eq!(param(&c, "xm1.nsg13", "dta"), 15.0);
+    assert_eq!(param(&c, "xm1.nsg13", "delvto"), 1e-3);
+    assert_eq!(param(&c, "xm1.nsg13", "factuo"), 1.05);
 }
 
 // ---- Random numbers

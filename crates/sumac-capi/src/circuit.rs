@@ -49,6 +49,13 @@ pub const SUMAC_SWEEP_LINEAR: c_int = 0;
 pub const SUMAC_SWEEP_DECADE: c_int = 1;
 pub const SUMAC_SWEEP_OCTAVE: c_int = 2;
 
+pub const SUMAC_NUMERIC_STRICT: c_int = 0;
+pub const SUMAC_NUMERIC_CERTIFIED: c_int = 1;
+
+pub const SUMAC_PRESET_GOLDEN: c_int = 0;
+pub const SUMAC_PRESET_ACCURATE: c_int = 1;
+pub const SUMAC_PRESET_FAST: c_int = 2;
+
 fn kind(k: c_int) -> Result<Kind, Error> {
     use Kind::*;
     let all =

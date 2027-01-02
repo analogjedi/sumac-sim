@@ -4,8 +4,8 @@ What Sumac reads, runs and writes, what it refuses, and what it still gets wrong
 it is and why it exists; [architecture.md](architecture.md) says how it works inside.
 
 If you read one section, read [Known limits and defects](#known-limits-and-defects). The rule of this engine is "Right,
-or an honest stop. Never a wrong waveform with exit code 0." The present record is: of 1,706 cases built to break it,
-53 come back wrong with exit code 0. Of these 38 belong to `method=gear` and `trbdf2`, which you have to ask for. That
+or an honest stop. Never a wrong waveform with exit code 0." The present record is: of 1,798 cases built to break it,
+54 come back wrong with exit code 0. Of these 38 belong to `method=gear` and `trbdf2`, which you have to ask for. That
 section says what they are and what the others are, how far off, and what you can do about it.
 
 Paste the command blocks in order into one shell, at the root of a clone. That is how we tested them, in zsh on macOS
@@ -15,7 +15,8 @@ and in bash on Debian. They need Rust, a C compiler and Python 3. Where one need
 - Use: [Command line](#command-line), [Netlist dialect](#netlist-dialect), [Measurements, tables and
   spectra](#measurements-tables-and-spectra), [Transfer functions, sensitivities, poles and
   zeros](#transfer-functions-sensitivities-poles-and-zeros), [Devices](#devices), [Many values in one
-  netlist](#many-values-in-one-netlist), [Commands in the netlist](#commands-in-the-netlist), [GF180MCU](#gf180mcu),
+  netlist](#many-values-in-one-netlist), [Commands in the netlist](#commands-in-the-netlist), [Three open
+  kits](#three-open-kits): [SkyWater 130](#skywater-130), [GF180MCU](#gf180mcu), [SG13G2](#sg13g2),
   [Time steps and tolerances](#time-steps-and-tolerances), [Known limits and defects](#known-limits-and-defects)
 - Program: [C interface](#c-interface), [Python](#python), [Swift and Apple packaging](#swift-and-apple-packaging),
   [Verilog and Python models](#verilog-and-python-models), [Coming from ngspice](#coming-from-ngspice)
@@ -44,8 +45,8 @@ mkdir -p "$W"
 
 **With one command:** `python3 tools/first-run` does what this section and the last one say, checks the numbers,
 downloads the models of the SkyWater 130 kit and times five of the circuits of our benchmark, in a few minutes. With
-`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it 10 to 30 minutes on a
-fast machine, and 51 to 94 on GitHub's with three or four threads. It installs nothing, names what is missing, keeps to
+`--all` it also builds ngspice 47 to race against and runs [the check](#the-check), which makes it 35 to 45 minutes on a
+fast machine. On GitHub's, with three or four threads, 0.1.0 took 51 to 94, and the tests have grown since. It installs nothing, names what is missing, keeps to
 `target` (but for ngspice, where the path has a blank in it), and ends with a report in `target/first-run`, whose first
 lines say what was not tested here. The rest of this section goes by hand.
 
@@ -86,8 +87,9 @@ done
 The buck converter warns that `v(sw)` jumps. So it does: its switches are ideal. Warnings go to standard error, do not
 change the exit code, and are worth reading.
 
-Three more are made of a foundry's transistors: a ring oscillator, an operational amplifier and a charge pump, in
-[`examples/gf180/`](../examples/gf180). They need the kit [GF180MCU](#gf180mcu).
+Seven more are made of a foundry's transistors, in [`examples/sky130/`](../examples/sky130),
+[`examples/gf180/`](../examples/gf180) and [`examples/ihp/`](../examples/ihp). Each needs its kit, which one command
+fetches: [three open kits](#three-open-kits).
 
 ## Command line
 
@@ -132,6 +134,8 @@ Numbers may carry SPICE suffixes (`10u`, `2meg`).
 | `--raw FILE` | writes the results as a binary raw file, which ngspice reads with `load` |
 | `--points-only` | leaves out the rows of a transient analysis at which the circuit was not solved; see [Rows of a transient analysis](#rows-of-a-transient-analysis) |
 | `--stats FILE` | writes sizes, times and work done, as JSON, and [what kept the steps short](#what-keeps-the-steps-short) |
+| `--numeric strict` or `certified` | selects cross-platform bit-identical arithmetic (`strict`, default) or `certified` (today the same as `strict`, with a warning); see [modes.md](modes.md) |
+| `--preset golden`, `accurate` or `fast` | selects third-order drawn steps and charge rows (`golden`, default; `accurate` today runs `golden`, with a warning) or plain second-order trapezoidal steps on smooth stretches with drawn bursts and charge rows after corners, jumps, switches and coil reflections (`fast`, a preview); see [modes.md](modes.md) |
 | `--reltol X` | overrides the netlist's relative tolerance (default 1e-3) |
 | `--temp C` | overrides the circuit temperature |
 | `--param NAME=VALUE` | overrides a top-level `.param`; may be repeated |
@@ -141,6 +145,7 @@ Numbers may carry SPICE suffixes (`10u`, `2meg`).
 | `--json` | prints the results as one JSON object, for a program to read |
 | `--quiet` | prints no results and no notes; warnings and errors still appear |
 | `--write-outside` | lets the netlist write files outside the current folder |
+| `--include DIR` or `-I DIR` | looks for `.include` and `.lib` files in `DIR` as well; may be repeated |
 | `--cycle-summary FILE` | streams per-cycle summaries of one `.tran` analysis to `FILE` as CSV without keeping the waveform; combine with `--cycle-period T`, `--cycle-source NAME` or `--cycle-trigger SIG --cycle-level X` (and optional `--cycle-edge rise\|fall\|cross`, `--cycle-origin T`, `--cycle-holdoff T`, `--cycle-periods N`, `--cycle-signal SIG`) |
 
 One example of each:
@@ -157,17 +162,28 @@ One example of each:
 "$F" run "$W/rc.cir" --threads 1
 "$F" run "$W/rc.cir" --json
 "$F" run "$W/rc.cir" --quiet
+"$F" run "$W/rc.cir" -I "$W" --quiet
 ```
 
 `--raw`, `--stats` and `--cycle-summary` refuse to overwrite the deck or a file it includes; so do the C and Python ways
 of writing a raw file. A run that is refused leaves no file and does not touch an older one. One that ran but computed
 nothing says so and leaves no raw or cycle file, not even an older one, whose results would look like its own.
 
+`--preset fast` is a preview: you have to ask for it, and its results may change from version to version.
+Do not use it to measure the frequency of an oscillator, class E stages, source currents at one instant, RMS
+currents or switching energies, nor the input current and efficiency of flybacks, resonant converters and bucks with an
+undamped input filter: of 15 such bucks 8 were more than 1 % off in efficiency at 1e-3, the worst by 23 %, with the output voltage
+right. Of 50 resonant converters 17 were, the worst by 7 %. Rectifiers behind line inductors and resonant converters
+gain nothing from it. As a rule they take the same work; of 877 rectifiers 26 took more than 1.5 times as much at 1e-3,
+the worst 35 times.
+[modes.md](modes.md#when-not-to-use---presetfast) gives the measured limits.
+
 **With the SkyWater 130 kit.** The kit is not in this repository. We use the open_pdks build `sky130A`, release
 [ff08c23d](https://github.com/fossi-foundation/ciel-releases/releases/tag/sky130-ff08c23db8359afce3f134c454e7930586d0641c)
 of [ciel](https://github.com/fossi-foundation/ciel). `SKY130` below is the folder in it that holds `sky130.lib.spice`.
-File names in a netlist may contain `$NAME` and `${NAME}` from the environment. This block needs the kit. If
-`tools/first-run` has downloaded it, say `export SUMAC_REFEREE_ROOT="$PWD/target/first-run/root"` first:
+File names in a netlist may contain `$NAME` and `${NAME}` from the environment. This block needs the kit.
+`python3 tools/first-run --kit sky130` fetches it. If that or a plain `tools/first-run` has downloaded it, say
+`export SUMAC_REFEREE_ROOT="$PWD/target/first-run/root"` first:
 
 ```sh
 export SKY130="${SUMAC_REFEREE_ROOT:-$PWD/..}/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice"
@@ -185,9 +201,9 @@ END
 "$F" run "$W/inv.cir" --raw "$W/inv.raw"
 ```
 
-The widths and lengths are in micrometers, because the kit sets `.option scale=1.0u`.
-
-**With GF180MCU**, the open 180 nm kit of GlobalFoundries: see [below](#gf180mcu).
+The widths and lengths are in micrometers, because the kit sets `.option scale=1.0u`. More about this kit is
+[below](#skywater-130), and so are [GF180MCU](#gf180mcu), the open 180 nm kit of GlobalFoundries, and the working
+devices of IHP's [SG13G2](#sg13g2).
 
 ## Netlist dialect
 
@@ -205,18 +221,18 @@ made by running a deck for each entry.
 | `.tran` | runs, with start, longest step and `uic`. Also LTspice's `.tran TSTOP` and `.tran 0 TSTOP`, which ngspice refuses. Its words `startup`, `steady`, `nodiscard` and `step` are refused |
 | `.step` | runs the netlist once for each value: [Many values in one netlist](#many-values-in-one-netlist). ngspice has no such card |
 | `.param`, `.func`, `.subckt`/`.ends`, `.model`, `.global`, `.if`/`.elseif`/`.else`/`.endif` | supported. An `.ends` with another name than its `.subckt` ends it all the same, with a warning. If it is the name of a subcircuit further out, an `.ends` is missing, and that is an error |
-| `.include`, `.lib file section` | supported, relative to the including file; `~` and `$NAME` are expanded, and a variable that is not set is an error |
+| `.include`, `.lib file section` | supported, relative to the including file and then in the folders of `-I`; `~` and `$NAME` are expanded, and a variable that is not set is an error |
 | `.ic`, `.nodeset`, `ic=` on C and L | supported. `.ic` holds nodes in the operating point that starts a `.tran`, or sets them with `uic`. `.op`, `.dc` and `.ac` do not look at `.ic`. `ic=` counts only with `uic`; without it, it is ignored in silence. All of this is as in ngspice |
 | `ic=` on M, D, Q | on M it is read: the voltages where the search for an operating point begins, and no more. On D and Q it is refused; use `.ic` |
 | `.temp` | one value is the temperature. Several are a run for each of them, as in LTspice; ngspice takes none of them and stays at 27 C. Of two cards the last counts, with a warning. Inside a subcircuit the card is refused: ngspice applies it to the whole circuit |
-| `.options` | `temp tnom reltol vntol abstol chgtol gmin trtol itl1 itl2 itl4 threads seed scale wnflag`, `method` (`trap`, `gear`, `trbdf2`), `maxord` (order 2 only), `rshunt`, `cshunt`, `stability` ([0, 1 or 2](#a-state-that-does-not-last)). Given twice, the value that ngspice counts is used and a warning names both places: the first card for `scale`, `seed`, `cshunt` and `wnflag`, the last for the others (details in [ngspice-numerics.md](spec/ngspice-numerics.md), section 1.5). `rseries` is refused. `defl`, `defw`, `defad`, `defas` and `defm` are for MOSFETs of levels 1 to 3 that do not say theirs, and `scale` does not count for them. Any other option: **ignored with a warning** |
+| `.options` | `temp tnom reltol vntol abstol chgtol gmin trtol itl1 itl2 itl4 threads seed scale wnflag`, `method` (`trap`, `gear`, `trbdf2`), `numeric` (`strict`, `certified`), `preset` (`golden`, `accurate`, `fast`, which is a preview; see [modes.md](modes.md)), `maxord` (order 2 only), `rshunt`, `cshunt`, `stability` ([0, 1 or 2](#a-state-that-does-not-last)). Given twice, the value that ngspice counts is used and a warning names both places: the first card for `scale`, `seed`, `cshunt` and `wnflag`, the last for the others (details in [ngspice-numerics.md](spec/ngspice-numerics.md), section 1.5). `rseries` is refused. `defl`, `defw`, `defad`, `defas` and `defm` are for MOSFETs of levels 1 to 3 that do not say theirs, and `scale` does not count for them. Any other option: **ignored with a warning** |
 | `.save`, `.probe` | choose what is recorded; without them it is every node voltage and the current of every V, L, E and H. A name that does not exist is skipped with a warning. `@dev[quantity]` records a value inside a device; a quantity the device does not have is refused |
 | `.meas`, `.measure`, `.print`, `.four`, `.fourier` | [measurements, tables and spectra](#measurements-tables-and-spectra) of signals and expressions, which are recorded for them as well |
 | `.plot` | records its signals. Nothing is drawn, and a warning says so |
 | `.control` ... `.endc` | carried out: [Commands in the netlist](#commands-in-the-netlist) |
 | `.csparam` | hands a number of the netlist to the `.control` block |
 | `.tf`, `.sens`, `.pz` | run: [Transfer functions, sensitivities, poles and zeros](#transfer-functions-sensitivities-poles-and-zeros). A `.sens` card with `objfunc=`, `acobjfunc=`, `objvars=` or `param=` is written for Xyce, where it means something else: **ignored with a warning** |
-| `.disto`, `.sp`, `.pss`, `.hb`, `.width` | **ignored with a warning** |
+| `.disto`, `.sp`, `.pss`, `.hb`, `.width`, `.osdi` | **ignored with a warning** |
 | `.alter`, `.data`, `.connect`, `.hdl`, unknown cards | refused |
 
 **Random numbers.** `agauss`, `gauss`, `aunif`, `unif` and `limit`, and the sources [`trnoise` and
@@ -409,15 +425,16 @@ of the devices are those of `.ac`. Its limits:
 
 | Element | Notes |
 |---|---|
-| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`; on R also `tc=a b` and `noise=0`, on the line or in the model, `t_abs=` in the model, the temperature of all resistors that have it in degrees Celsius (-273.15 makes one without noise; `temp=` on the line comes first), and `ac=`, another value for `.ac` and `.noise` (refused next to an expression with a voltage or a current in it). Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. A resistor makes noise however its value is given. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
+| R, C, L, K | values, `.model` for R and C, `tc1`, `tc2`, `ic`, and on C `scale=`; on R also `tc=a b` and `noise=0`, on the line or in the model, `t_abs=` in the model, the temperature of all resistors that have it in degrees Celsius (-273.15 makes one without noise; `temp=` on the line comes first), and `ac=`, another value for `.ac` and `.noise` (refused next to an expression with a voltage or a current in it). Expressions: `r={...}`, `c={...}` and, for a charge, `q={...}`. A resistor makes noise however its value is given. An inductance that depends on a voltage or a current is refused, and so is a coupling beyond 1 |
 | V, I | DC, AC, `pulse`, `sin`, `exp`, `pwl`, `sffm`, `am`, [`trnoise`, `trrandom`](#noise-over-time), `external` (driven by the program). `dc` without a value is 0, with a warning. Two values of a `pwl` at one time are an edge of a thousandth of the time to the next point, with a warning. The points may come [from a file](#points-from-a-file). Refused by name: `pat`, `lfsr`, `portnum`, `z0`, `pwr` |
 | E, F, G, H | linear, `poly` (several coefficients without the word are read as `poly(1)`, with a warning), `table` (also between two nodes), `value=`, and on E and G [`laplace`](#transfer-functions). On G these take `m=`; on E they do not, because any number of copies give the same voltage. Refused by name: `laplace` with lists of coefficients, the gates and any other form |
 | B | behavioral `v=` and `i=`; `time` works, and so do [`ddt`, `idt` and `sdt`](#integrals-and-derivatives) anywhere. Refused: `idtmod`, `delay`, `laplace` |
 | S, W | with a model of type `sw` or `csw`: a threshold and a hysteresis. With one of type `vswitch` or `iswitch`: the smooth switch of PSpice, whose resistance goes from `roff` at `voff` (`ioff`) to `ron` at `von` (`ion`) along a curve without a corner. It has no state, so `on` and `off` do nothing, with a warning. A `vswitch` with `vt` or `vh`, or an `iswitch` with `it` or `ih`, is read as `sw` or `csw`. Refused: `control=`, `.model ... switch`, and the parameters `vhon`, `vhoff`, `ihon`, `ihoff` and `td` |
-| D | levels 1 and 3 |
+| D | levels 1 and 3, including sidewall series resistance `rsw` |
 | Q | Gummel-Poon (level 1) and [VBIC 1.2](#vbic) (level 4 or 9, as ngspice numbers it), with three, four or five nodes; the fifth, for VBIC only, is the rise of the temperature. Refused are VBIC 1.3 (Xyce's levels 11 and 12), MEXTRAM and HICUM |
 | M | BSIM4 and BSIM3, see below, [SPICE's level 1](#mosfet-level-1), which is also what a card without a level means, [level 2](#mosfet-level-2), [level 3](#mosfet-level-3), and ngspice's power MOSFET, [`.model NAME vdmos`](#power-mosfets-vdmos), with three nodes. Every other level is refused by name, and so is the self-heating of a VDMOS |
-| J, Z, T, O, P, U, Y, A, N | refused: JFET, MESFET, transmission lines, XSPICE code models, compiled Verilog-A |
+| N | [PSP 103.8 (`psp103va`)](#psp-103-psp103va) with four nodes (`d g s b`), quasi-static (`swnqs=0`) without self-heating. Every other Verilog-A model (`pspnqs103va`, `psp103tva`, `r3_cmc`, `mosvar`, `cap_cmom*`) is refused by name |
+| J, Z, T, O, P, U, Y, A | refused: JFET, MESFET, transmission lines, XSPICE code models |
 
 **BSIM4** is level 14 or 54 with a `version` of 4.5 or 4.6 in the card (any 4.6.x stands for 4.6.5, as in ngspice). The
 switches of the model, each at its default unless a value is given here:
@@ -438,7 +455,7 @@ switches of the model, each at its default unless a value is given here:
 A switch with a value that is not there is refused by its name. Unknown parameters of devices and models are errors, and
 so is an unknown parameter on a subcircuit call (`x1 a b sub frob=2`), which ngspice ignores without a word when the
 subcircuit has parameters. What the symbols of a kit hand to every device only gives a warning, if the subcircuit has
-parameters at all: the sizes `w l nf ad as pd ps nrd nrs sa sb sd`, and `mf` or `mult` equal to 1 or to `m`. A net that
+parameters at all: the sizes `w l nf ad as pd ps nrd nrs sa sb sd`, `b=0`, and `mf` or `mult` equal to 1 or to `m`. A net that
 no device is on is left out, as in ngspice.
 
 **VBIC** has [a section of its own](#vbic).
@@ -451,7 +468,7 @@ no device is on is left out, as in ngspice.
 | S, W | `4kT` times the conductance that the switch has |
 | D, Q of level 1 | shot noise of each junction and, in Q, of the current through the base; flicker noise with `kf` and `af`; the series resistances |
 | Q of level 4 and 9 | thermal noise of the seven resistances; shot noise of each of the five junctions and of what crosses the base of the transistor and of its parasitic one; flicker noise of the three base-emitter currents (`ibe`, `ibex`, `ibep`) with `kfn`, `afn` and `bfn`. The avalanche current has no noise of its own |
-| M | thermal and flicker noise of the channel by the equations of its model; the resistances that the model puts at drain, source, gate and body; shot noise of the two junctions. In levels 1 to 3 the thermal noise of the channel is `4kT (2/3) (gm + gds (1+2a)/(1+a))` with `a = 1 - vds/vdsat`, 0 in saturation. At 0 V that is `4kT gds`. `nlev` chooses the flicker formula, and `gdsnoi` counts with `nlev=3`. A VDMOS has the same thermal noise, flicker noise by `kf` and `af`, that of all its resistances and the shot noise of its diode |
+| M, N | thermal and flicker noise of the channel by the equations of its model; the resistances that the model puts at drain, source, gate and body; shot noise of the two junctions (and in `psp103va` correlated induced gate noise when `swign=1`, shot noise of gate tunneling and impact ionization, and thermal and flicker noise of the edge transistor when `swedge=1`). In levels 1 to 3 the thermal noise of the channel is `4kT (2/3) (gm + gds (1+2a)/(1+a))` with `a = 1 - vds/vdsat`, 0 in saturation. At 0 V that is `4kT gds`. `nlev` chooses the flicker formula, and `gdsnoi` counts with `nlev=3`. A VDMOS has the same thermal noise, flicker noise by `kf` and `af`, that of all its resistances and the shot noise of its diode |
 
 Sources, controlled ones included, `gmin` and `rshunt` make none. But `rshunt` is a resistor for `.ac`, so with
 `rshunt=1e6` a node of 1 megohm has half of its noise power. BSIM4 transistors have more thermal noise than in ngspice,
@@ -610,6 +627,70 @@ does](#the-gate-of-level-1-moves-charge-that-no-transistor-moves) cannot happen 
 `.save @m1[...]` knows `id vgs vds von vth gm gds cgs cgd cds idio qdio rd rs`, `rd` with the part of the
 quasi-saturation. The currents of the terminals, the power and the charges of the gate are left out.
 
+### PSP 103 (`psp103va`)
+
+An `N` element `n1 d g s b name [w=] [l=] [nf=] [mult=] ...` whose `.model NAME psp103va` card describes a surface-potential
+MOSFET is PSP 103.8.2 with JUNCAP 200.6.2 source and drain junctions, as co-developed by NXP Semiconductors, Delft
+University of Technology, and CEA and used by IHP's open [SG13G2](#sg13g2) kit in ngspice (`rfmode=0`). `.option scale`
+does not scale `w`, `l`, `as`, `ad`, `ps` or `pd` on `N` lines, matching ngspice's OSDI interface.
+
+```spice
+n1 d g s b nch w=1u l=0.13u nf=2 mult=1 as=0.36p ad=0.19p ps=2.68u pd=1.76u ngcon=2 dta=0
+.model nch psp103va type=1 swgeo=1 swigate=1 swimpact=1 swgidl=1 swjuncap=3 swign=1 qmc=1 toxo=2.24n vfbo=-0.94
+```
+
+Supported switches and features:
+
+- `type` (`1` for n-channel, `-1` for p-channel), local, global and binning scaling (`swgeo` `0`, `1` and `2`, including
+  numbered `.model name.1` bins with `lmin`, `lmax`, `wmin`, `wmax`), STI mechanical stress (`sa`, `sb`, `sd`) and
+  well-proximity effect (`sca`, `scb`, `scc`, `sc`), instance overrides `delvto`, `factuo`, `delvtoedge`, `factuoedge`,
+  `dta` / `trise`, `mult` and `m`;
+- poly-depletion, quantum-mechanical correction (`qmc`), non-uniform doping (`swnud` `0`, `1`, `2`), separate CV
+  threshold shift (`swdelvtac` `0`, `1`), charge-model velocity saturation and partitioning (`swqsat`, `swqpart`),
+  gate tunneling (`swigate` `0`, `1`, `2`), impact ionization (`swimpact` `0`, `1`), GIDL/GISL (`swgidl` `0`, `1`),
+  edge transistor (`swedge` `0`, `1`), parasitic gate/source/drain/bulk/well/junction resistances (`rg`, `rse`, `rde`,
+  `rbulk`, `rwell`, `rjuns`, `rjund`), full and express JUNCAP 200.6.2 (`swjuncap` `0` to `3`, `swjunasym` `0`, `1`,
+  `swjunexp` `0`, `1`), and correlated induced gate and drain thermal noise (`swign` `0`, `1`).
+
+Refused by name: non-quasi-static `swnqs` other than `0` (and `.model ... pspnqs103va`), and self-heating
+(`.model ... psp103tva`, or self-heating parameters `rth*` / `cth*`). Safe-operating-area parameters (`swsoa`, `vgs_max` and its kin) are
+read without printing SOA warnings. An `N` line has exactly four nodes.
+
+A parameter outside the range that the Verilog-A gives it is an error, as in ngspice, on the card and on the device
+alike: `l` and `w` below 1 nm, `as` or `mult` below 0, `ngcon` outside 1 to 2, `toxo` below 0.1 nm, `pbot` outside 0.05
+to 0.95 and so on. The message names the device or the model, the parameter, its value and what is allowed. The kit's
+transistors pass their `l`, `w`, `ng` and `m` on, so the same holds for them.
+
+`.save @n1[...]` knows the operating-point quantities of the Verilog-A by their names there:
+
+| Names | What they are |
+|---|---|
+| `ide ige ise ibe` | the whole currents into drain, gate, source and body |
+| `ids idedge iavl igidl igisl` | the channel alone, the edge transistor, avalanche, and the leakage that the gate induces at drain and source |
+| `igs igd igb igcs igcd` | tunnelling from the gate to source, drain and body, and the parts of the first two that go through the channel |
+| `idb isb` | from drain and source to the body |
+| `ijs ijd`, with `bot`, `sti` or `gat` behind them | the junctions, and their bottom, STI edge and gate edge: `ijsbot` |
+| `vgs vds vsb vth vts vto vgt vdss vsat` | voltages; threshold at this bias, without the influence of the drain, and at 0 V; `vgs-vth`; saturation voltage; `vds-vdss` |
+| `gm gds gmb gjs gjd` | conductances; `gds` has the drain junction in it, `gmb` has not |
+| `cgg cgd cgs cgb cdd cdg cds cdb css csg csd csb cbb cbg cbd cbs` | capacitances of the channel, with the inner fringes and without overlaps and junctions |
+| `cgsol cgdol` | overlap and outer fringe at source and drain |
+| `cjs cjd`, with `bot`, `sti` or `gat` behind them | capacitances of the junctions |
+| `weff leff` | the effective size of one finger |
+| `u rout vearly beff fug rg` | `gm/gds`, `1/gds`, `ide/gds`, `2 ide/vgt^2`, unity-gain frequency, resistance of the gate |
+| `sid sfl fknee sqrtsfw sqrtsff` | thermal noise and 1/f noise at 1 Hz in A^2/Hz, the frequency where they meet, and both as a voltage at the gate (1/f at 1 kHz) |
+| `sig cigid sigs sigd siavl ssi sdi sfledge` | noise of the gate by induction and its correlation, of tunnelling, avalanche, junctions and edge transistor |
+| `ctype sdint tk` | type, -1 while drain and source have changed places, temperature in K |
+
+They mean what they mean there. All is in the polarity of an n-channel transistor, and for a negative `vds` drain and
+source change places: `vds` is never negative, and `vgs`, `ijs` or `cgsol` belong to the terminal that acts as the source.
+Currents, conductances, capacitances and noise densities are those of all fingers, `mult` and `m` together. `gjs` and
+`gjd` of a p-channel transistor are negative, as in the Verilog-A.
+
+Three names are our own: `id` is `ide`, `gmbs` is `gmb`, and `cgtot` is the whole capacitance of the gate, `cgg` and the
+overlaps together, which is what `.ac` shows. ngspice 47 does not divide `rout` and `rg` by `m`. We do, as the Verilog-A
+asks. Not there are `sidedge`, for which the Verilog-A gives the root of what it names, the constants of the junctions
+(`cjosbot`, `vbisbot`, `idsatsbot` and their kin) and the scaled parameters (`lp_...`).
+
 ### VBIC
 
 A bipolar transistor `q1 c b e [s [dt]] name [area] [m=] [temp=] [dtemp=] [off]` whose model has level 4 or 9 is VBIC 1.2,
@@ -701,8 +782,8 @@ held against their own symmetry. Six cards, each in all regions of operation at 
 DC and in AC ([vbic.md](../tests/kit/vbic.md)).
 
 The VBIC cards of the three bipolar transistors of IHP's open SG13G2 kit are read and agree with ngspice 47 as
-[the table](../tests/kit/ihp_hbt.md) says. The kit's MOSFETs need a model that Sumac does not have: the kit is not
-supported.
+[the table](../tests/kit/ihp_hbt.md) says, and so do its quasi-static PSP 103 MOSFETs, MOS clamps and MOS capacitors:
+[see SG13G2](#sg13g2).
 
 ### Points from a file
 
@@ -969,6 +1050,86 @@ On paper it is 1 kOhm / 4 = 250 Ohm.
 
 [control.md](control.md) has the whole language, Python and C, and every difference from ngspice.
 
+## Three open kits
+
+Three foundries have published the models of a process. None of them is in this repository, and one command fetches each:
+
+```sh
+python3 tools/first-run --kit all
+export SUMAC_REFEREE_ROOT="$T/first-run/root"
+```
+
+`--kit sky130`, `--kit gf180` and `--kit ihp` fetch one. The files come from the places in the table, each with a SHA-256
+that is written down in `tools/first-run`, and go below `target/first-run/root/deps`, where the tests find them when
+`SUMAC_REFEREE_ROOT` names that `root`. It builds nothing and needs no Rust. For SkyWater's archives it needs `zstd`,
+unless Python is 3.14 or later. Without it `--kit all` fetches the other two and ends with exit code 2. A SkyWater kit
+that is already where the tests look is used as it is, and not checked. A file that you have changed is not touched. At
+the end it prints the lines that run an example. (`tools/check --kit` is something else: it fetches nothing and holds
+the devices of the kits that are there against ngspice.)
+
+| | SkyWater SKY130 | GlobalFoundries GF180MCU | IHP SG13G2 |
+|---|---|---|---|
+| Fetch it | `--kit sky130`, 21 MB; `tools/first-run` alone does so too | `--kit gf180`, 0.8 MB | `--kit ihp`, 0.4 MB |
+| What you get | the open_pdks build 1.0.547 of `sky130A` | the four model files of the foundry's repository at commit 84d7b62 | the 38 model files for ngspice of IHP's repository at commit e73adb4 |
+| **What works** | **all of it**: 272 devices run, and 271 of them are compared with ngspice | **all of it**: 82 devices are compared with ngspice | **its bipolar transistors, MOSFETs (`rfmode=0`), diodes, taps, MOS and MIM capacitors** |
+| **What does not** | | | non-quasi-static RF MOSFETs (`rfmode=1`), resistors of polysilicon, varicap and MOM capacitors: they need models that Sumac does not have yet, and stop with an error |
+| In the netlist | `.lib "$SKY130/sky130.lib.spice" tt` | `.include "$GF180/design.spice"`, then `.lib "$GF180/sm141064.spice" typical` | `.lib "$IHP/cornerMOSlv.lib" mos_tt`, or `.lib "$IHP/cornerHBT.lib" hbt_typ` for the npn |
+| Sizes | micrometers without a unit: `w=1 l=0.15` | with a unit: `w=1u l=0.28u` | npn by the number of emitters, `Nx=4`; the rest with a unit, as in [the list](#sg13g2) |
+| Corners | `tt ff ss sf fs` | `typical ff ss sf fs`, and a section for [each class](#gf180mcu) of the other devices | `mos_tt mos_ff mos_ss mos_sf mos_fs`, `hbt_typ hbt_bcs hbt_wcs`, and a file for [each class](#sg13g2) of devices |
+| Monte Carlo: the process | section `mc` | section `statistical` with `.param sw_stat_global=1` | the sections that end in `_stat` |
+| Monte Carlo: mismatch | the sections that end in `_mm` | section `statistical` with `.param sw_stat_mismatch=1` | the sections that end in `_mismatch`, **and `mm_ok=1` on every MOSFET, npn and MIM capacitor** (`sg13_moscap_*` defaults to `mm_ok=1`) |
+| Examples | [ring, amplifier](../examples/sky130) | [ring, amplifier, charge pump](../examples/gf180) | [ring, amplifier](../examples/ihp) |
+
+`SKY130`, `GF180` and `IHP` are names of ours for the folder with the models. The blocks below set them. For Monte Carlo
+each `seed` is one sample: `.option seed={run}` with `.step param run 1 100 1`, see
+[many values in one netlist](#many-values-in-one-netlist).
+
+## SkyWater 130
+
+```sh
+export SKY130="${SUMAC_REFEREE_ROOT:-$PWD/..}/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice"
+for name in ring opamp; do
+    "$F" run "examples/sky130/$name.cir" --raw "$W/sky_$name.raw"
+done
+```
+
+| Netlist | Circuit | The number to look for |
+|---|---|---|
+| [ring.cir](../examples/sky130/ring.cir) | eleven inverters at 1.8 V | the period is 518.5 ps, 739.6 ps with `ss` and 388.1 ps with `ff` |
+| [opamp.cir](../examples/sky130/opamp.cir) | a two-stage operational amplifier: operating point, AC, noise | a gain of 4508, 14.5 MHz of bandwidth, 405 nV/sqrt(Hz) at 1 kHz |
+
+ngspice 47 gives the same numbers. Of the white noise it has less, 28.1 instead of 28.8 nV/sqrt(Hz) at 1 MHz, for
+[a reason](#before-comparing-with-ngspice).
+
+**Take the kit as open_pdks installs it**, which is what `tools/first-run` fetches and what ciel installs. Google's own
+repository `sky130_fd_pr` holds the models in an earlier form, in which a line lacks its dot: there every corner stops,
+here with `'include' needs 2 nodes, but has 1 (is this '.include' without its dot?)` and in ngspice 47 with `Not enough
+parameters for i source`. Of the two forms that open_pdks installs, `libs.tech/ngspice` is the one that all our
+comparisons use. `libs.tech/combined` is read too, with warnings: the inverter [above](#command-line) falls 48.4 ps
+after its input with it and 47.1 ps with the other.
+
+**Corners.** `tt`, `ff`, `ss`, `sf` and `fs` are the transistors. A second pair of letters is for resistors and
+capacitors, `ss_hh` for instance. The first letter of the pair is the resistors, the second the capacitors, `l` is low
+and `h` high. `ll`, `hh`, `hl` and `lh` alone have typical transistors. Each has a twin with mismatch, such as `tt_mm`.
+
+**Traps of the kit:**
+
+- **A size with a unit is a million times too small**: `w=1u` is a millionth of a micrometer. The run stops with
+  `model 'sky130_fd_pr__nfet_01v8__model' has no card for l = 0.15 um, w = 0.000001 um`.
+- **A transistor has no drain and source areas unless you write them** (`ad as pd ps`, in micrometers too). Without them
+  the ring above has a period of 445 ps instead of 518.5.
+- **`m=4` has the mismatch of one transistor, not of four**, unless the line says `mult=4` as well, as the symbols of the
+  kit write it. A pair of `nfet_01v8` 2/0.5 with 10 uA in each unit had an offset of 6.0 mV (one sigma, 200 samples of
+  `tt_mm`) alone and with `m=4`, and 3.0 mV with `m=4 mult=4`.
+- **The section `mc` has the spread of the process and no mismatch.** `.param mc_mm_switch=1` below the `.lib` line adds
+  that. It also has no cards for some sizes, `nfet_01v8` 2/0.5 for one, and stops there, in ngspice as well.
+- **Do not expect the noise that you had from ngspice**: [the table](#before-comparing-with-ngspice) says how much of the
+  white noise is missing there, for each kind of transistor.
+
+**What was compared.** Every device but one against ngspice 47, over sizes, corners and temperatures: 1,249 checks, none
+bad ([kit.md](../tests/kit/kit.md)). The one is `special_pfet_pass`: its 7 checks have no reference, because ngspice
+cannot read it. The dialect of the files is in [sky130-dialect.md](spec/sky130-dialect.md).
+
 ## GF180MCU
 
 The open 180 nm kit of GlobalFoundries has 82 devices: transistors for 3.3, 5, 6 and 10 V, resistors, bipolar
@@ -976,8 +1137,9 @@ transistors, diodes, MOS and MIM capacitors. Sumac reads it as it is published.
 
 **Where it is.** The models are the folder `models/ngspice` of the foundry's repository
 [globalfoundries-pdk-libs-gf180mcu_fd_pr](https://github.com/fossi-foundation/globalfoundries-pdk-libs-gf180mcu_fd_pr);
-we used it at commit 84d7b62. A kit that ciel or open_pdks installs has the same files in `gf180mcuD/libs.tech/ngspice`,
-in older releases with the ending `.ngspice`. The kit is not in this repository. This block needs it:
+we used it at commit 84d7b62. `python3 tools/first-run --kit gf180` fetches the four files that a simulation needs from
+there. A kit that ciel or open_pdks installs has the same files in `gf180mcuD/libs.tech/ngspice`, in older releases with
+the ending `.ngspice`. The kit is not in this repository. This block needs it:
 
 ```sh
 export GF180="${SUMAC_REFEREE_ROOT:-$PWD/..}/deps/gf180mcu/fd_pr/models/ngspice"
@@ -1081,6 +1243,171 @@ they say how the cards are meant and nothing about silicon ([foundry.md](../test
 
 To compare with ngspice, put `set ngbehavior=hsa` in its `.spiceinit`, and `set enable_noisy_r` for the noise of the
 resistors. It stops at `m=` on a MOS capacitor. More is [below](#before-comparing-with-ngspice).
+
+## SG13G2
+
+The open 130 nm BiCMOS kit of IHP, made for its fast bipolar transistors of silicon and germanium alongside 1.2 V and
+3.3 V CMOS. **Sumac runs its bipolar transistors, its MOSFETs, MOS clamps and MOS capacitors (with the default
+`rfmode=0`, using built-in [PSP 103.8](#psp-103-psp103va)), its diodes, its taps and its MIM capacitors.** Its
+non-quasi-static RF MOSFET option (`rfmode=1`, `pspnqs103va`), polysilicon resistors (`r3_cmc`), MOS varicap (`mosvar`)
+and MOM capacitors (`cap_cmom*`) do not run yet and stop with an error. IHP itself calls the open kit early access and
+not intended for production.
+
+```sh
+export IHP="${SUMAC_REFEREE_ROOT:-$PWD/..}/deps/ihp-sg13g2/ihp-sg13g2/libs.tech/ngspice/models"
+for name in ring amplifier; do
+    "$F" run "examples/ihp/$name.cir" --raw "$W/ihp_$name.raw"
+done
+```
+
+| Netlist | Circuit | The number to look for |
+|---|---|---|
+| [ring.cir](../examples/ihp/ring.cir) | eleven inverters of 1.2 V MOSFETs | the period is 584.7 ps, 717.0 ps with `mos_ss` and 475.1 ps with `mos_ff` |
+| [amplifier.cir](../examples/ihp/amplifier.cir) | a differential pair of npn with followers: operating point, AC | a gain of 4.94 at 1 GHz, 3 dB less at 79.0 GHz, and 5.87 at 1 kHz, because the transistors heat themselves |
+
+ngspice 47 gives the same numbers, but for the gain at 1 kHz: the traps below say why. For the ring it needs [a compiled
+model](#the-model-that-ngspice-needs-for-sg13g2).
+
+| File, sections | Devices that work | Devices that stop with an error |
+|---|---|---|
+| `cornerMOSlv.lib`: `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` | `sg13_lv_nmos`, `sg13_lv_pmos`, `nmoscl_2`, `nmoscl_4` (all with `rfmode=0`) | `rfmode=1` (`pspnqs103va`) |
+| `cornerMOShv.lib`: `mos_tt`, `mos_ss`, `mos_ff`, `mos_sf`, `mos_fs` | `sg13_hv_nmos`, `sg13_hv_pmos` (`rfmode=0`) | `rfmode=1` (`pspnqs103va`), `sg13_hv_svaricap` |
+| `cornerMOSCAP.lib`: `moscap_tt` | `sg13_moscap_n`, `sg13_moscap_p` | |
+| `cornerHBT.lib`: `hbt_typ`, `hbt_bcs`, `hbt_wcs` | `npn13G2`, `npn13G2l`, `npn13G2v`, each also with the ending `_5t`, and `pnpMPA` | |
+| `cornerDIO.lib`: `dio_tt`, `dio_ss`, `dio_ff` | `dantenna`, `dpantenna`, `ddnwpsub`, `dpwdnw`, `isolbox`, `schottky_nbl1`, `diodevdd_2kv`, `diodevdd_4kv`, `diodevss_2kv`, `diodevss_4kv` | |
+| `cornerCAP.lib`: `cap_typ`, `cap_bcs`, `cap_wcs` | `cap_cmim`, `cap_rfcmim` | `cap_cmomi`, `cap_cmomf` |
+| `cornerRES.lib`: `res_typ`, `res_bcs`, `res_wcs` | `ptap1`, `ntap1` | `rsil`, `rhigh`, `rppd` |
+
+A netlist may name the files of devices that do not work, as long as it uses none of these devices. This one has every
+device that works, with its nodes in their order and its sizes:
+
+```sh
+cat > "$W/ihp_devices.cir" <<'END'
+every device of SG13G2 that works
+.lib cornerMOSlv.lib mos_tt
+.lib cornerMOShv.lib mos_tt
+.lib cornerMOSCAP.lib moscap_tt
+.lib cornerHBT.lib hbt_typ
+.lib cornerDIO.lib dio_tt
+.lib cornerCAP.lib cap_typ
+.lib cornerRES.lib res_typ
+vc c 0 1.2
+vb b 0 0.85
+ve e 0 0.8
+va a 0 dc 0.5 ac 1
+vdd vdd 0 1.2
+vddh vddh 0 3.3
+* MOSFETs: drain, gate, source, bulk (1.2 V lv and 3.3 V hv, default rfmode=0)
+xm1 vdd  a 0    0    sg13_lv_nmos w=1u l=0.13u ng=1
+xm2 0    a vdd  vdd  sg13_lv_pmos w=2u l=0.13u ng=1
+xm3 vddh a 0    0    sg13_hv_nmos w=1u l=0.45u ng=1
+xm4 0    a vddh vddh sg13_hv_pmos w=2u l=0.4u  ng=1
+* MOS ESD clamps (VDD, VSS) and MOS capacitors (gate, substrate or n-well)
+xcl1 vdd 0 nmoscl_2
+xcl2 vdd 0 nmoscl_4
+xmc1 a   0 sg13_moscap_n w=2u l=2u
+xmc2 a vdd sg13_moscap_p w=2u l=2u
+* npn: collector, base, emitter, substrate. With _5t the rise of the temperature comes last.
+xq1 c b 0 0    npn13G2     Nx=4
+xq2 c b 0 0    npn13G2l    Nx=2 le=2.5u
+xq3 c b 0 0    npn13G2v    Nx=2 le=2.5u
+xq4 c b 0 0 t4 npn13G2_5t  Nx=4
+xq5 c b 0 0 t5 npn13G2l_5t Nx=2 le=2.5u
+xq6 c b 0 0 t6 npn13G2v_5t Nx=2 le=2.5u
+* pnp: collector, base, emitter, and no substrate
+xq7 0 0 e pnpMPA a=2p p=6u ac=13.33p pc=14.64u
+* antenna diodes: anode, cathode
+xd1 a 0 dantenna  w=1u l=1u
+xd2 a 0 dpantenna w=1u l=1u
+* deep n well, isolated p well, and the whole isolation box (isosub, NWell, substrate)
+xd3  vdd 0   ddnwpsub w=5u l=5u
+xd3b 0   vdd dpwdnw   w=5u l=5u
+xd3c 0   vdd 0 isolbox w=5u l=5u xd=1u
+* Schottky diode: anode, cathode, substrate. Nx times Ny of them are side by side.
+xd4 a 0 0 schottky_nbl1 w=0.3u l=1u Nx=1 Ny=1
+* protection of a pad: supply, pad, ground
+xd5 vdd a 0 diodevdd_2kv
+xd6 vdd a 0 diodevdd_4kv
+xd7 vdd a 0 diodevss_2kv
+xd8 vdd a 0 diodevss_4kv
+* MIM capacitors: top plate, bottom plate, and for the second one the substrate
+xc1 a 0   cap_cmim   w=10u l=10u
+xc2 a 0 0 cap_rfcmim w=10u l=10u wfeed=3u
+* taps: the metal, and the substrate or the well. Only R counts: w and l change nothing.
+xr1 a 0 ptap1 R=100
+xr2 a 0 ntap1 R=100
+.op
+.ac lin 1 1g 1g
+.end
+END
+"$F" run "$W/ihp_devices.cir" -I "$IHP" --raw "$W/ihp_devices.raw"
+```
+
+**Traps of the kit:**
+
+- **`m=` on an npn does nothing**, and nothing says so: `npn13G2 Nx=4 m=2` has the current of `npn13G2 Nx=4`, in ngspice
+  too. `Ny=` does nothing either, nor does `le=` on `npn13G2`. Take a larger `Nx`, or write the line twice. On the other
+  devices of the list `m=2` is two of them.
+- **Write `ng` as a whole number.** With `ng='wt/wf'` the quotient of 5u and 0.5u is 10.000000000000002. The kit takes that
+  for an odd number of fingers, and the capacitance of the drain junction is 8 % too large, without a message. Of 320
+  even pairs of width and finger 41 are hit here and 38 in ngspice, mostly others. `ng='nint(wt/wf)'` is right in both.
+- **Mismatch is zero unless the line of a MOSFET, an npn or a MIM capacitor says `mm_ok=1`**, also in the sections that
+  end in `_mismatch`, and nothing says so (only `sg13_moscap_n` and `sg13_moscap_p` default to `mm_ok=1`). Two
+  `npn13G2 Nx=1` with 100 uA had the same voltage in all of 200 samples of `hbt_typ_mismatch`, and one that differed by
+  1.4 mV (one sigma) with `mm_ok=1`; `sg13_lv_*`, `sg13_hv_*`, `cap_cmim` and `cap_rfcmim` in their `_mismatch` sections
+  need `mm_ok=1` in the same way. These sections have no spread of the process, and those that end in `_stat` have no
+  mismatch.
+- **`pnpMPA` has no mismatch at all**: two of them with 10 uA had the same voltage in all of 200 samples of
+  `hbt_typ_mismatch`. It does not heat itself either. `Nx`, `mm_ok` and `selft` on its line stop the run, and of its
+  sizes `p` and `pc` change nothing.
+- **Its own netlists name the libraries without a folder**, `.lib cornerHBT.lib hbt_typ`, because the start file of the kit
+  tells ngspice where they are. Sumac reads no start file: pass `-I "$IHP"` on the command line (or `include_dirs` in
+  code), or write `.lib "$IHP/cornerHBT.lib" hbt_typ`.
+- **A line `pre_osdi ...` or `osdi ...` in a `.control` block** (or `.osdi` in the netlist) loads compiled models in
+  ngspice. Here it gives a warning and goes on with exit code 0 when the circuit uses only built-in models (including
+  `psp103va`); instantiating a device that needs an unimplemented model still stops with exit code 1.
+- **The npn heat themselves**, unless their line says `selft=0`. `v(x1.t)` is the rise in kelvins. **ngspice 47 has
+  the heat with the wrong sign in its AC analysis**: 4.27 for the gain at 1 kHz of the amplifier above, where the slope of
+  its own DC sweep is 5.87. Compare with `selft=0`, or at frequencies that the heat cannot follow. More is
+  [below](#before-comparing-with-ngspice).
+- **Diodes with `rsw` (`dpwdnw`, `ddnwpsub` with `xd` above 0, `isolbox`) differ in ngspice 47** in transient and in
+  reverse breakdown: ngspice is off by 4 to 70 % of the peak current for every diode with `rsw` in `.tran` (against two
+  separate diodes in ngspice itself, which Sumac matches), and gives that sidewall no reverse breakdown (`dpwdnw`
+  10 um by 10 um at 11 V reverse carries 4.24 mA here and 0.95 mA there). With a card of your own, give `ns` beside `rsw` before you
+  compare: without `ns`, ngspice 47 leaves `rsw` out of the sidewall's current in DC as well (`is=1e-14 jsw=1e-15 rs=10
+  rsw=40`, `area=1 pj=4`, 1 V: 36.5 mA whatever `rsw` is; 50.0 mA here, and from two separate diodes there). The kit's
+  cards give it.
+- **`pnpMPA` and `schottky_nbl1` carry an `area`-squared slip in ngspice 47**: its Gummel-Poon model multiplies the
+  base-collector saturation current by `area` twice when a card gives `is` without `ibe` and `ibc`. On `schottky_nbl1`
+  with `w=1u l=2u Nx=2 Ny=2` (`area=8` on its inner PNP) the substrate current is eight times too large there (1.08 nA
+  instead of 0.136 nA).
+- The cards name 1.6 V as the most between collector and emitter of `npn13G2`. No message comes when it is more.
+- `cornerDIO.lib` gives a warning about `.ends diodevdd_4kv_mod`. It is a slip in the kit and changes nothing.
+
+**What was compared.** Every working device against ngspice 47 in all deterministic corners, at -40, 27 and 125 C, but
+for `sf` and `fs` of the MOSFETs and MOS clamps, which ran at 27 C only: 38 device entries, 306 checks of currents,
+slopes, noise, thermal noise, charge and self-heating, on a Mac, none bad ([ihp.md](../tests/kit/ihp.md), and
+[ihp_hbt.md](../tests/kit/ihp_hbt.md) for the three-file HBT subset). For 72 of them, those of the PSP 103 devices,
+ngspice needs a compiled model, [`psp103.osdi`](#the-model-that-ngspice-needs-for-sg13g2). On a PC with x86-64 Linux,
+which had no such file, 232 of the other 234 were made, none bad: for two of the npn that heat themselves, `npn13G2l` in
+`hbt_typ` and `npn13G2` in `hbt_bcs`, ngspice finds no solution there. **One limit was widened after a check had
+failed.** On that processor six checks of the charge in the 4 kV pad clamps were bad. There a substrate diode moves
+6e-23 C, less than a thousandth of an electron, and ngspice itself gives another fourth digit than on the Mac. For this
+kit a charge is now measured against at least 1e-8 of the largest one of the device, for the other kits against 1e-9.
+Not compared are the sections for mismatch and statistics (`..._mismatch`, `..._stat`, and `mm_ok=1`), and the
+comparison does not hold the reverse leakage of the source and drain junctions: currents may differ by 2e-13 A, and a
+card with twice the tunneling in these junctions passes as well. `pnpMPA` and `schottky_nbl1` are compared against a
+copy of their subcircuit with `areab=1 areac=1` on the inner PNP (putting `dev_a` back on `isc` and `cjc` of
+`pnpMPA_mod`) while Sumac runs the published card. The seven diodes without `rsw` (`dantenna`, `dpantenna`,
+`schottky_nbl1` and the four pad clamps) are swept into reverse breakdown and agree within 1.2e-6; breakdown is not
+compared for `dpwdnw`, `ddnwpsub` and `isolbox`, where ngspice gives the sidewall no breakdown.
+
+**If it stops:**
+
+| Message | What it means |
+|---|---|
+| `models of type 'pspnqs103va' are not supported (needed for 'sg13g2_lv_nmos_psp_rf' in subcircuit 'sg13_lv_nmos')`, `'r3_cmc'`, `'mosvar'`, `'cap_cmomf'` | `rfmode=1`, or a device of the last column |
+| `cannot find 'cornerHBT.lib' (looked in '.')` | the folder: pass `-I "$IHP"` or write `"$IHP/cornerHBT.lib"` |
 
 ## Time steps and tolerances
 
@@ -1257,11 +1584,11 @@ complex numbers; they are in none of the others.
 
 Seconds of the analysis alone, without reading the netlist and the kit, on an Intel Core i7-13700KF with Ubuntu 22.04.
 Both simulators had one thread, pinned to the same fast core, and ran in turn; the numbers are medians of 5 or 20 runs.
-All nine circuits have SkyWater transistors. **The seconds of Sumac are of a build before 0.1.0.** Version 0.1.0, whose
-engine this version has unchanged, takes 19 to 30 % fewer instructions for the same analyses at the default tolerance
-and has not raced on this processor; the errors are its own. On an Apple M3 Max it has raced: [see
-below](#on-apple-silicon). The error is the largest distance from a converged reference, as a part of the signal's
-scale. The last two columns are Sumac's time over ngspice's at two other tolerances:
+All nine circuits have SkyWater transistors. **The seconds of Sumac are of a build before 0.1.0.** Version 0.1.0 takes
+19 to 30 % fewer instructions for the same analyses at the default tolerance and has not raced on this processor; the
+errors are its own. The engine has changed a little since, and there are no times of 0.1.2 here. On an Apple M3 Max it
+has raced: [see below](#on-apple-silicon). The error is the largest distance from a converged reference, as a part of
+the signal's scale. The last two columns are Sumac's time over ngspice's at two other tolerances:
 
 | Circuit | ngspice 47 | Sumac | ratio at 1e-3 | error, ngspice | error, Sumac | ratio at 1e-2 | at 1e-4 |
 |---|---|---|---|---|---|---|---|
@@ -1434,35 +1761,47 @@ resonances that are watched) and the steps that were shorter for their sake (`li
 
 This is the section to read before you believe a waveform. It holds for the version that this manual belongs to.
 
-The record: [`tests/families/expected.txt`](../tests/families/expected.txt) lists 1,706 cases from 66 families of small
-circuits. 1,625 come out right, 28 stop with a message and 53 give a wrong result with exit code 0. As a rule, right
+The record: [`tests/families/expected.txt`](../tests/families/expected.txt) lists 1,798 cases from 72 families of small
+circuits. 1,716 come out right, 28 stop with a message and 54 give a wrong result with exit code 0. As a rule, right
 means within 20 times `reltol`, which is 2 % at the default tolerance, of a closed form, of the circuit's own equation
 or of ngspice at tight tolerances. The circuits were collected because one simulator or another failed on them, so the
 share says nothing about yours. The kinds do.
 
 38 of the wrong ones use `method=gear` or `method=trbdf2`, which you have to ask for, and are right with the default
-method. That leaves 15. Of the 53, 18 warn of something, as a rule that a node jumps, but no warning says that the
-result is wrong. Of the 15 only 2 do.
+method. That leaves 16. Of the 54, 18 warn of something, as a rule that a node jumps, but no warning says that the
+result is wrong. Of the 16 only 2 do.
 
-The count leaves out what was found after 0.1.0: [a clamp that has let go](#where-to-be-careful) can stay where it was
-with these two methods. The list has such clamps with the default method only.
+The count leaves out what was found by other means: [steep clamps](#where-to-be-careful) in a DC sweep or with up to
+some 40 femtofarads, and switches whose control barely passes the threshold.
+
+**Wrong in 0.1.1, mended since:** a steep clamp in a behavioral source with its bias in the same expression could stay
+at 400 V after the current into it had gone, where 1.6 mV is right, with exit code 0. It took `method=gear` or `trbdf2`,
+or a charge beside it whose expression contains `time`. Of 1,000 random clamps of that kind 133, 89 and 146 stayed up in
+0.1.1 at 1e-3, and none does now, at 1e-3 or at 1e-4. [One point of a DC sweep](#where-to-be-careful) can still be wrong
+so.
+
+**Wrong in 0.1.1, half mended since:** when the current into a steep clamp falls, its node could jump to as much as
+1e77 V and stay there, with exit code 0. We saw it with the default method and clamps written as behavioral sources,
+mostly 3 to 100 times as steep as a diode, as `exp((v(1)-400)/0.26m)` is, but in 1 of 150 random ones as steep as a diode.
+Of 21 variants of one such circuit 6 did so at 1e-2, 2 at 1e-3 and none at 1e-4. That jump is gone. What is left is
+[a start about 10 % too low](#where-to-be-careful) in the same circuits.
 
 ### Would you notice?
 
 Run the deck a second time, with a tenth of the tolerance (`--reltol 1e-4`) and a tenth of the longest step (TMAX, the
-fourth number of `.tran`), and lay the two plots on top of one another. That is a good habit and no proof. On the 53
-wrong cases of our own list the second plot moves away from the first by more than 20 times `reltol` in 45. In the other
+fourth number of `.tran`), and lay the two plots on top of one another. That is a good habit and no proof. On the 54
+wrong cases of our own list the second plot moves away from the first by more than 20 times `reltol` in 46. In the other
 8 the two agree, and both are wrong. A second run at a hundredth and a fiftieth shows one more of them. (1e-4 is the
 step to take. At 1e-6 [some circuits do not end](#stops-although-there-is-an-answer).)
 
 Nor are settings a cure. This many of these cases come out right with
 
-| Setting | of the 15 with the default method | of the 38 with `gear` and `trbdf2` |
+| Setting | of the 16 with the default method | of the 38 with `gear` and `trbdf2` |
 |---|---|---|
-| a tenth, a hundredth, a thousandth of `reltol` | 3, 5, 7 | 11, 21, 20 |
-| a tenth, a fiftieth of the longest step | 14, 15 | 7, 13 |
-| a tenth of both | 15 | 17 |
-| a hundredth of `reltol` and a fiftieth of the longest step | 15 | 25 |
+| a tenth, a hundredth, a thousandth of `reltol` | 4, 6, 8 | 11, 21, 20 |
+| a tenth, a fiftieth of the longest step | 14, 16 | 7, 13 |
+| a tenth of both | 16 | 17 |
+| a hundredth of `reltol` and a fiftieth of the longest step | 16 | 25 |
 | the default method | | 38 |
 
 So the longest step is the better cure of the two, and it pays to know which kind of trouble you are in.
@@ -1473,16 +1812,20 @@ So the longest step is the better cure of the two, and it pays to know which kin
 |---|---|---|---|
 | **Charge, energy, efficiency** from the rows of a file made with `method=gear`, `method=trbdf2` or `--points-only`. (With the default method and all rows they are right, [but for two kinds of averages](#rows-of-a-transient-analysis).) | sources that drive capacitors through fast edges: charge pumps, gate drivers, switched capacitors, logic supplies | with `gear` and `trbdf2` 15 to 42 % for one period of a diode doubler with 10 ns edges, up to three times the charge if its clock jumps, 18 to 24 % in a loop of nothing but a source and capacitors; with `--points-only` up to 5 % | the default method and all rows, or [a meter in the netlist](#measure-charge-in-the-netlist) |
 | **The current of a gate driver's supply in a synchronous boost of SkyWater 5 V transistors. A wrong waveform with exit code 0, which Sumac does not refuse yet** | a wide `pfet_g5v0d10v5` turns on while its body diode carries the current of a coil, as at the end of the dead time. Its areas are on the card, and that does not help | spikes of thousands of amperes: `i(vdrv)` of one boost went from -3,775 to 1,093 A, where ngspice 47 has 0.57 A at most, and its output jumped by 0.12 V between two rows. Of 40 random variants 21 had such spikes, up to 29,000 A. All of the 21, and none of the other 19, had two warnings: `v(e) jumps`, and `its charge is not held there`. Means over whole periods are right: output and input within 0.15 % of ngspice 47. [Such a run is slow, or has no end](#stops-although-there-is-an-answer) | 50 to 100 pF from the switched node to ground, and from the output as well: with 50 pF and with 100 pF none of the 40 had a spike. No tolerance helps: at 1e-4 the spikes are as high |
-| **A clamp that has let go. Its node can stay where the clamp held it, with exit code 0 and no warning.** Found after 0.1.0, and not mended yet | a steep clamp in a behavioral source whose expression also holds a large bias, or a term in proportion to the voltage at the clamp: `I = 10 + 1e-9*(exp(min((v(1)-400)/0.0259,700))-1)`. It takes `method=gear` or `trbdf2`, or with the default method a circuit with a charge whose expression contains `time`, such as `q='1p*v(9)*(1+0.1*sin(6283*time))'` | 400 V to the end of the run, where 1.6 mV is right from the moment at which the current into the clamp stops. Of 132 random clamps of that kind 20 stayed up with `gear`, 16 with `trbdf2` and 23 beside such a charge, all at 1e-3; with the default method and no such charge none did. ngspice 47 is right on the one above. One point of a `.dc` sweep can be wrong in the same way with any method: 400.28 V at 0 A, where ngspice 47 has 400.33 V | the bias, and what is in proportion to the voltage, in sources of their own, and the default method: of the 132 none stayed up then, and the sweep was right. Where the clamp is a voltage source with gain behind it, separate sources do not help. The default method does, but not beside such a charge. `--reltol 1e-4` cured all but one, so do not count on it |
+| **A clamp that has let go, in a DC sweep. One point can stay where the clamp held it, with exit code 0 and no warning.** | a steep clamp in a behavioral source whose expression also holds a large bias: `I = 10 + 1e-9*(exp(min((v(1)-400)/0.0259,700))-1)`, with `.dc I1 5m -1m -1m` for the current into it. A transient analysis of it is right | 400.28 V at the point with 0 A, where 1.6 mV is right, at 1e-2 and 1e-3. ngspice 47 has 400.33 V and is wrong as well | `--reltol 1e-4`, or the bias in a source of its own: the sweep was right with either |
+| **A clamp much steeper than a diode at a node with up to some 40 femtofarads. It can let go late, with exit code 0 and no warning.** | a behavioral clamp at 12 V with a factor of e for every 0.12 mV, and a current that is taken away from it within nanoseconds; a clamp 10 to 200 times as steep as a diode with up to 40 fF | it lets go about half a nanosecond late, and the error is large at that moment: 12 V with 1 fF at the end of a ramp of 2.3 ns where -505 V is right. A microsecond later the node was within 7 V. Of 400 random clamps of that kind 98 were more than 10 V off at some instant around the release at 1e-3, 19 at 1e-4. ngspice 47 was so in 280 at 1e-3. Some such circuits stop instead, with `too many points at t = ...` | `--reltol 1e-4`, which was right on the circuit above and on the one that stops, but not on all |
+| **A node behind a very steep clamp, with a capacitor. It can start about 10 % too low, with exit code 0 and no warning.** | a behavioral clamp 10 to 100 times as steep as a diode lets go at a corner of a current source, with about 1 pF at its node: `I = 0.1 + 1e-9*(exp(min((v(1)-400)/0.26m,700))-1)`. In the default and with `--preset fast` | the first row behind the corner has 362 V where 400 V are right, and the node runs down from there, so the error lasts until the clamp conducts again. Of 21 variants of one circuit 15 did so at 1e-2, 9 at 1e-3 and none at 1e-4; with `fast` 14, 6 and none. Clamps as steep as a diode are rarely hit: 3 of 200 at 1e-2, and 4 with `fast`. ngspice 47 was more than 8 V off in 10 of the 21 at 1e-3, by up to 294 V. One of some 4,800 random clamps near this one went to -790 V at 1e-2 | `--reltol 1e-4`: all 21 were right. A tenth of the longest step did not help, a fiftieth did |
 | **What flows for less than a step**: the tip of a rectifier's current, shoot-through, the peak of a tunnel diode | no charge is stored where it flows, and the voltage passes through its band between two rows | 41 to 73 % of the tunnel diode's peak, and up to 23 % of its charge. A diode that conducts for 3 % of each period was missed altogether at 1e-3, and 28 % off at 1e-4 | a longest step that is shorter than the pulse. A tolerance alone is no cure |
 | **The small current that a diode still carries** between two edges of a clock | charge pumps and doublers of diodes, at the default tolerance | at 1e-3 in 20 of 600 random pumps, and in 200 of 5,998, it is off by more than our own limit, which is a quarter of itself and 2 % of the mean current of the source; at the worst of the 600 by 7 times that. At 1e-4 in none of the 600, by the same limit. (Version 0.0.5 has 18 of the 600 and 193 of the 5,998. ngspice 47 is outside the limit at 1e-3 in 413 of the 600) | `--reltol 1e-4`. A longest step of a tenth of the print step still left 5 of the 600 |
 | **An oscillator whose bias comes up late** | a bias that rises over a few steps of many periods each. Sumac asks at once what grows where an independent source of the netlist gets to where it stays, and then 60 of 60 random LC oscillators with two bipolar transistors swing. It does not notice that moment with a B source that has `time` in it, nor when five other sources have come to rest before | the oscillator can stay a flat line, with exit code 0: of the same 60 at 1e-3, 11 swing with the B source, and 12 behind five other sources. Version 0.0.5 has the same 11 and 12 | a longest step of a twentieth of a period: all 60 swing in both cases |
 | **An oscillator that is switched on in bursts** | a bias that comes and goes over steps of many periods | of the same 60 with a bias that is on for a third of the run 55 were flat lines in both bursts. In bursts of a fifteenth of the run 8 were flat | a longest step of a twentieth of a period: all 60 swing |
 | **What a device does and takes back** within one step | a comparator or an expression with a comparison that passes its threshold twice before the step ends | of 32 changes in one circuit 28 happened at 1e-3 and 20 at 1e-5, and what they drive ended 30 % and 14 % too low | a longest step that is shorter than the pulse. No tolerance helps |
+| **A switch whose control barely passes its threshold.** An S or W switch can miss it, without a message | the control rises above the threshold by less than about half a percent of it and falls again, all within one step, as the top of a sine does | with a threshold of 1 V at 1e-3, of 20 sines of 50 Hz the switch missed 14 that rose 0.1 % above it, 5 at 0.3 %, 3 at 0.5 % and none at 1 %. ngspice 47 missed 16, 5, 2 and none | `--reltol 1e-5`, with which none was missed, or a longest step of a hundredth of the period. At 1e-4 9 were missed at 0.1 % and 2 at 0.3 % |
 | **The line behind the first row after a corner** | a diode or a clamp takes over within microseconds after a corner of a source, and nothing stores charge | the rows are right, but the line from one to the next is off by 73 to 79 % of the swing at 1e-2 and 1e-3 and by 41 % at 1e-4 | a tenth of the longest step, or `--reltol 1e-5` |
 | **An oscillation that has to grow** | nothing disturbs the circuit; or its gain comes up slowly and it has no sharp resonance; or a [warning](#a-state-that-does-not-last) says that it was not decided whether something grows | it stays at rest. In the first case a note says so, in the second one does if the circuit is still like that at the end | a kick when it is awake, or a longest step of a thirtieth of the period |
 | **The time at which an oscillator starts** | it grows from a residue below `vntol`, 1 uV | up to 9 % early in a Colpitts oscillator with the kit's npn, or 55 ns: its swing passed 0.1 V at 541, 547 and 560 ns at 1e-3, 1e-4 and 1e-6, where 587 to 598 ns are right. (ngspice 47 had 810 ns at 1e-3 and 772 ns at 1e-6) | a longest step of 5 ps, a hundredth of the print step: 587, 598 and 595 ns. A tighter tolerance hardly helps |
 | **The ringing of a tank that nothing drives**, after hundreds of periods | an LC tank, a crystal after a kick | the period is right to 0.002 %, but at 1e-3 the amplitude is 1 % low after 100 periods, 22 % after 2,000, and nothing is left after 3,900 | `--reltol 1e-4`, or a longest step of a fiftieth of the period |
+| **The ringing of a coil with a transistor or a diode**, which nothing drives. It dies much too early, without a message | the capacitance of the tank is a drain or a junction, which bends with the voltage | 1 uH at the drain of a 3.3 V MOSFET of SG13G2, period 1.9 ns: at 1e-3 0.56 V peak to peak are left after 100 periods and nothing after 140, where 4.15 and 3.25 V are right. ngspice 47 has 4.66 and 3.84 V. With a diode 2.03 and 0.76 V instead of 2.44 and 1.39 V | `--reltol 1e-4` (4.03 and 3.06 V), or a longest step of a fortieth of the period |
 | **Which of two comparators acts first** | both watch one node without any capacitance, which jumps past both thresholds in no time, and the first one would take their input away from the second | the second one acts as well: always with thresholds 10 % apart or less, in 8 of 12 cases with 30 % | [10 pF at that node](#give-a-bare-node-its-capacitance). No tolerance helps |
 | **Charge balance with MOSFETs of levels 1 to 3** | switched capacitors, sample and hold | the gate [pumps charge](#the-gate-of-level-1-moves-charge-that-no-transistor-moves). A node that such a gate alone holds by its charge has a level that is a convention, and a warning says so | BSIM3 or BSIM4. No tolerance helps, because the model is like that |
 | **The droop of a held voltage beside milliohms** | milliohms join the very capacitors that hold it, and the leak is less than five times one last digit of the voltage, 2.2e-16 of it, across that resistance. No warning | of 38 random chains with 0.17 to 9.5 milliohm the 12 with more leak are right within 0.4 %; of the 26 others 5 are 4 to 15 % off and 6 do not droop at all, all eleven with more than a milliohm. 260 pF at 30 V with 1.5 milliohm lost 1.7e-11 A and drooped by 4.10 V in place of 3.74 V, and at 1500 V with 2.4 milliohm 3.6e-12 A moved nothing. ngspice 47 has the first 6 % and the second 80 % too large | leave the resistance out: then all eleven are right within 1e-4. With 1 ohm in its place two were still 6 and 16 % off. No tolerance and no shorter step helps |
@@ -1683,6 +2026,12 @@ An honest stop is not always a necessary one. These we know:
 - **`devices keep switching back and forth`**, for two ideal comparators that turn each other off at one instant. The
   race has a winner in any real circuit. Here a small capacitor has to pick it. A latch made of two sources that read
   each other stops at 0 s in the same way: put 1 kohm and 10 pF between one source and what the other one reads.
+- **`operating point did not converge`, for two behavioral sources that drive each other without a resistance**, which
+  make an ideal latch. No start helps, not even `.nodeset`, with which ngspice 47 finds the state. 100 ohm behind the
+  output of each source cures it.
+- **The same for a 3.3 V MOSFET of SG13G2 at 125 C with more than about 11 V** between drain and source, three times
+  what it is made for: 2 of 2,400 random bias points stopped, and ngspice 47 finds both. One of them, at 11.1 V, stops
+  at 1e-6 only.
 - **`time step too small at t = 0e0 s`** after a start with `uic`, in a circuit with a controlled voltage source. 5 of 210
   random linear networks stop so at `reltol` 1e-3, all with a source of gain 2. The one that we looked at has a loop whose
   gain is above 1 for fast changes, as a capacitor ties the node that controls the source to its output. With a gain of
@@ -1840,7 +2189,8 @@ nothing is computed`. The size alone decides that. A circuit that is meant to ha
   says so where `^` stands between two conditions.
 - A division by 0 inside an expression divides by 1e-12: `v(o)/ddt(v(o))` is 2e12 in `.op` where `v(o)` is 2 V. So
   does a remainder, `%`. A warning names the first source that does so at a solution, once in each analysis. A branch of
-  a condition that is not taken does not count. Written with numbers alone, a division by 0 is an error.
+  a condition that is not taken does not count. Written with numbers alone, a division by 0 is an error, but for the
+  spread in `agauss` and `gauss` where their third argument is 0: then nothing is drawn, and nobody asks for it.
 - What else has no value gets the nearest one that has, and nothing says so: the root of a negative number is 0, and
   `ln(0)` is about -708. 0 to a negative power is 0, as in HSPICE. A resistor whose expression gives 0 ohms has 1e-12 ohms,
   and one of `1/(1-v(en))`, an open switch where `v(en)` is 1 V, has 1e12.
@@ -1891,7 +2241,8 @@ here, or models that are not here, such as those for silicon on insulator.
 - The 1/f noise of a source is made before the run, up to 2,097,152 samples (stop time divided by step), and as many
   random steps. What needs more is refused. At that limit it took 200 MB and less than two seconds here. A program that
   starts an analysis with a later stop time than any `.tran` card has is told so.
-- `@device[quantity]` exists for MOSFETs, diodes, bipolar transistors, behavioral sources and voltage sources only.
+- `.save @device[quantity]` knows the quantities of MOSFETs, diodes, bipolar transistors and behavioral sources. Of R, C,
+  L, V, I, E, F, G and H elements it knows the current, `@r1[i]`.
 - The matrix is factored on one core. Device models run on several.
 - Verilog co-simulation is driven from Rust, not from a netlist, the command line, C or Python. Its own limits are in
   [`cosim/README.md`](../cosim/README.md).
@@ -1914,12 +2265,14 @@ The header is [`crates/sumac-capi/include/sumac.h`](../crates/sumac-capi/include
 The libraries are `libsumac_capi.a` and the shared library beside it in `$T/release`. You create a circuit handle, load
 a netlist or build elements, run, and read the result. All calls return a status (`SUMAC_OK` is 0), and the handle's
 `_error` function gives the message. Units are SI, temperatures Celsius. `sumac_api_version()` tells which interface
-the library has, 0.6 here. It will change before 1.0.
+the library has, 0.7 here. It will change before 1.0.
 
 **Threads.** Different handles may be used from different threads at once; one handle by one thread at a time. A call on
 a handle that is in use (from another thread, a signal handler or a callback of its run) gives `SUMAC_ERR_STATE`. The
 arrays of a finished result may be read by any number of threads. The library may start worker threads of its own
-(`sumac_circuit_set_option(c, "threads", n)`), and reads netlists on a helper thread with a 32 MiB stack.
+(`sumac_circuit_set_option(c, "threads", n)`), and reads netlists on a helper thread with a 32 MiB stack. Numeric modes
+and transient presets (`"numeric"` with `SUMAC_NUMERIC_*`, `"preset"` with `SUMAC_PRESET_*`) are described in
+[modes.md](modes.md).
 
 **Errors arrive in two stages.** `sumac_circuit_load_file` / `_string` read the text and report what cannot be read.
 What the circuit cannot contain (an unsupported device or model, for instance) is reported by the first call that uses
@@ -2324,7 +2677,7 @@ work as they are. What differs:
 | `.control` scripts | [carried out](#commands-in-the-netlist), but for pictures and other programs; a command that fails makes the exit code 1: [the differences](control.md#what-is-different) |
 | `.meas`, `.print`, `.four` | work. Windows are cut where they say, and a measurement that finds nothing says so instead of 0: [the differences](measure.md#what-is-different-elsewhere) |
 | Vectors `out`, `v1#branch`, `ac1.out` | work in a `.control` block. In the raw file, in C and in Python: `v(out)`, `i(v1)`; choose the plot by its name |
-| `.save @m.x1...[gm]` | supported for M, D, Q and B, and `[i]` of a V source; a quantity that the device does not have, such as `@r1[i]`, is refused. A `.control` block may ask for the current of a resistor all the same. What the values mean is said below |
+| `.save @m.x1...[gm]` | supported for M, N, D, Q and B, and `[i]` of V, L, E, H, R, C, I, F and G elements (for the last five a source of 0 V is added in series, which a warning names); a quantity that the device does not have, such as `@r1[p]`, is refused. What the values mean is said below |
 | ngspice left in its default mode | the SkyWater kit expects `set ngbehavior=hsa`, and so does Sumac; see below |
 
 And if you replace the ngspice shared library in a program:
@@ -2602,12 +2955,13 @@ Without `--quick` it goes on: the tests of the Python package and of the judges 
 adapters, circuits with known answers, what libraries of other simulators use, waveforms from files, the statistics of
 the noise sources, transfer functions, sensitivities, poles and zeros (`tests/cards`: against formulas and stored
 results of ngspice and Xyce), 50 power converters, rectifiers and charge pumps (`tests/power`: against ngspice with
-short steps, textbooks and the law of flux), the VBIC transistor against ngspice and eleven circuits of it against
+short steps, textbooks and the law of flux), once with the default and once with `--preset fast`, the
+[circuit families](#circuit-families) with `--preset fast`, the VBIC transistor against ngspice and eleven circuits of it against
 stored results of ngspice (`tests/vbic`), random circuits that
 [leave something open](#what-direct-current-leaves-open) (`tests/open`: against exact fractions, against what their
 sources feed, and against slow rises), a transient benchmark against stored converged references, and two target
 circuits. `--kit` adds every device of the SkyWater 130 kit and of GF180MCU against ngspice, SPICE's MOSFET levels 1 to 3
-and the VDMOS and six VBIC transistors on cards of our own and the bipolar transistors of IHP's SG13G2 kit too, and those
+and the VDMOS and six VBIC transistors on cards of our own and the working devices of IHP's SG13G2 kit too, and those
 of GF180MCU against the results that its foundry has published. `--jobs N` limits build jobs and test threads. When a part
 fails, the names of what failed in it are printed, and the exit status is 1.
 
@@ -2621,7 +2975,7 @@ proves, and how to hold another engine against the thousand seeds whose outcome 
 
 **One line says whether two machines compute the same.** The same commit gives the same results on every supported
 platform, bit for bit ("Determinism" in [architecture.md](architecture.md)), and the part `same bits` prints a digest
-over all of them: 47 small circuits in `tests/bits/decks` cover every source, element, model, integration method and
+over all of them: 48 small circuits in `tests/bits/decks` cover every source, element, model, integration method and
 analysis, every function of expressions and of results, measurements, tables and a block of commands. Each runs in the
 command with one thread and in the shared library with four. A second digest covers four circuits that need the SkyWater
 kit, so that a machine without it can compare the first. If the line of another machine differs, its log
@@ -2634,10 +2988,11 @@ python3 -B tests/bits/bits.py --compare THEIR.log MY.log   # the same for two lo
 
 Then look at `cargo test --release -p sumac-num --test same_bits`. Its hashes never change: where one of them fails,
 the processor, the emulator or the compiler computes something else than all others do. If they pass, there is a new way
-to other bits in the source, and the first circuit that differs says where. The digests themselves are pinned nowhere:
-every change of the engine that moves a step changes them. The same part reads what the command and the library import
-from the system. It fails if that includes a function of mathematics whose last bit is left to whoever writes the
-library, such as `sin`; `fmod`, which macOS lends, is exact by its definition.
+to other bits in the source, and the first circuit that differs says where. The two digests stand in
+`tests/bits/expected.txt`, and the part fails if others come out. A change of the engine that is meant to move a step
+changes them, and writes the new ones there. The same part reads what the command and the library import from the
+system. It fails if that includes a function of mathematics whose last bit is left to whoever writes the library, such
+as `sin`; `fmod`, which macOS lends, is exact by its definition.
 
 What it uses beyond Rust and Python 3, and what it skips without them:
 
@@ -2646,67 +3001,75 @@ What it uses beyond Rust and Python 3, and what it skips without them:
 | a C or a C++ compiler | all 30 adapter tests |
 | Verilator 5.046 or later, Icarus Verilog 13.0 or later ([how to get them](#getting-verilator-and-icarus)) | 22 of them |
 | a Python in which [a model can run](#which-python-a-model-runs-in) | 9 of them |
-| the SkyWater 130 kit | the benchmark, the target circuits, its devices |
+| the SkyWater 130 kit | the benchmark, the target circuits, its devices, its two examples |
 | the GF180MCU kit | its devices, the foundry's results, and inside the workspace tests one comparison, the three examples and what this manual says of them |
-| three files of the SG13G2 kit | its bipolar transistors |
+| the SG13G2 kit | its working devices, its two examples and what this manual says of it |
+| `psp103.osdi`, [a model that ngspice needs](#the-model-that-ngspice-needs-for-sg13g2) | 72 of the 306 checks of the SG13G2 kit, those of its MOSFETs, MOS clamps and MOS capacitors, and three of the workspace tests |
 | ngspice 47 | the VBIC transistor and its cards against it, SPICE's MOSFET levels 1 to 3 and the VDMOS, the devices of the kits, and some comparisons inside the workspace tests |
 
 It looks for the kits and for ngspice in the folder that `SUMAC_REFEREE_ROOT` names, by default the one that holds the
 clone: SkyWater 130 at `deps/open_pdks-sky130A/sky130A/`, GF180MCU at `deps/gf180mcu/fd_pr/` as a clone of the foundry's
-repository or at `deps/gf180mcu/gf180mcuD/` as an installed kit, the files `cornerHBT.lib`, `sg13g2_hbt_mod.lib` and
-`sg13g2_hbt_stat.lib` of SG13G2 in `deps/ihp-sg13g2-models/`, ngspice at `install/ngspice/bin/ngspice`. Links will
+repository or at `deps/gf180mcu/gf180mcuD/` as an installed kit, a clone of SG13G2 at `deps/ihp-sg13g2/` (or its three
+HBT files `cornerHBT.lib`, `sg13g2_hbt_mod.lib` and `sg13g2_hbt_stat.lib` in `deps/ihp-sg13g2-models/`), ngspice at `install/ngspice/bin/ngspice`. Links will
 do. For the tests and for `--kit`, `SUMAC_SKY130` (the file `sky130.lib.spice`), `SUMAC_GF180` (the clone, the
-installed kit, or the folder with the model files in it), `SUMAC_IHP_HBT` (the folder with the three files, or a clone of
-the kit) and `SUMAC_NGSPICE` (the program) override these places. Only
-the foundry's repository has its results.
-`tools/first-run --ngspice` makes such a folder with all of this but GF180MCU and SG13G2. Clone them into it, or name
-them with `SUMAC_GF180` and `SUMAC_IHP_HBT`, and this is the whole check:
+installed kit, or the folder with the model files in it), `SUMAC_IHP_HBT` (the folder with the three files, or a clone
+of the kit; with the three files alone the part "IHP devices" is skipped), `SUMAC_PSP103_OSDI` ([a
+file](#the-model-that-ngspice-needs-for-sg13g2)) and `SUMAC_NGSPICE` (the program) override these places. Only the
+foundry's repository has its results.
+`tools/first-run --ngspice` makes such a folder with ngspice and the SkyWater kit, and `tools/first-run --kit all` puts
+the [other kits](#three-open-kits) into it. Then this is the whole check, but for the results of GF180MCU's foundry:
 
 ```text
 SUMAC_REFEREE_ROOT="$PWD/target/first-run/root" tools/check --kit
 ```
 
-On an Apple M3 Max, with everything installed but the spreadsheets of GF180MCU's foundry, this ends in
+On an Apple M3 Max, with everything installed but the spreadsheets of GF180MCU's foundry, the last state before version
+0.1.2 ended in
 
 ```text
 summary
-  release build         pass       89 s  
-  workspace tests       pass      709 s  1657 ran and passed, 6 ignored
-  same bits             pass        2 s  digest da4dd59881ada416 of 47 decks; kit digest 9cada73f240396ce of 4 decks
-  Python tests          pass        6 s  53 ran and passed
-  fuzzer's own tests    pass       82 s  78 ran and passed
-  fuzzer's fixed seeds  pass       39 s  240 ran and passed
-  judge's own tests     pass       18 s  117 ran and passed
-  corpus tools' tests   pass        0 s  38 ran and passed
-  tools' own tests      pass       75 s  180 ran and passed, 1 did not run
-                                         - this Python has no filter for archives
-  targets' own tests    pass        0 s  51 ran and passed
-  digests' own tests    pass        1 s  32 ran and passed
-  kit tools' tests      pass        3 s  43 ran and passed
-  foundry tool's tests  pass        1 s  10 ran and passed
-  power judge's tests   pass        1 s  10 ran and passed
-  adapter tests         pass       86 s  30 ran and passed
-  known answers         pass        2 s  11 of 11 checks pass
-  analyses and sources  pass       16 s  65 of 65 checks pass
-  open circuits         pass       18 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
-  power circuits        pass        4 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
-  VBIC model            pass       21 s  317 of 317 comparisons with ngspice pass
-  VBIC circuits         pass        1 s  11 circuits: 43 of 43 comparisons pass
-  benchmark check       pass       96 s  32 of 32 checks pass
-  target circuits       pass      165 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
-  SKY130 devices        pass      648 s  1249 of 1256 checks pass, 7 without a reference
-  GF180 devices         pass       51 s  840 of 840 checks pass
-  classic devices       pass       18 s  407 of 407 checks pass
-  VBIC cards            pass        1 s  33 of 33 checks pass
-  IHP bipolars          pass        6 s  33 of 33 checks pass
-  GF180 foundry         pass       12 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
-OK: 0 failed, 0 skipped, 29 parts; 1 tests did not run, see the table
+  release build            pass      123 s  
+  workspace tests          pass     1633 s  1712 ran and passed, 6 ignored
+  same bits                pass        3 s  digest 5b9344d6d1a80bae of 48 decks; kit digest 9cada73f240396ce of 4 decks
+  Python tests             pass        5 s  54 ran and passed
+  fuzzer's own tests       pass       90 s  78 ran and passed
+  fuzzer's fixed seeds     pass       39 s  240 ran and passed
+  judge's own tests        pass       18 s  123 ran and passed
+  corpus tools' tests      pass        0 s  38 ran and passed
+  tools' own tests         pass       89 s  203 ran and passed, 1 did not run
+                                            - this Python has no filter for archives
+  targets' own tests       pass        0 s  51 ran and passed
+  digests' own tests       pass        1 s  38 ran and passed
+  kit tools' tests         FAIL        3 s  50 ran and passed, 1 failed
+  foundry tool's tests     pass        1 s  10 ran and passed
+  power judge's tests      pass        1 s  10 ran and passed
+  adapter tests            pass       98 s  30 ran and passed
+  known answers            pass        2 s  11 of 11 checks pass
+  analyses and sources     pass       16 s  65 of 65 checks pass
+  open circuits            pass       14 s  2000 circuits, 3920 decks, 0 wrong; 1000 circuits, 0 wrong; 100 circuits, 0 wrong
+  power circuits           pass        7 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
+  power circuits (fast)    pass        7 s  50 runs: 48 right, 1 WRONG, 1 stop; 0 worse than expected
+  circuit families (fast)  pass      274 s  of 1798 settings 0 are worse than expected, 5 better and 0 not in expected-fast.txt
+  VBIC model               pass       21 s  317 of 317 comparisons with ngspice pass
+  VBIC circuits            pass        1 s  11 circuits: 43 of 43 comparisons pass
+  benchmark check          pass       98 s  32 of 32 checks pass
+  target circuits          pass      174 s  62 of 62 checks pass: 23 of 23 known answers, 39 of 39 marks
+  SKY130 devices           pass     1077 s  1249 of 1256 checks pass, 7 without a reference
+  GF180 devices            pass       78 s  840 of 840 checks pass
+  classic devices          pass       25 s  407 of 407 checks pass
+  VBIC cards               pass        2 s  33 of 33 checks pass
+  IHP bipolars             pass        7 s  33 of 33 checks pass
+  IHP devices              pass       34 s  306 of 306 checks pass
+  GF180 foundry            pass       17 s  1060868 comparisons with the foundry, 184 quantities, 58831 without a limit, without noise and the 10 V transistors, 0 bad
+FAILED: 1 failed, 0 skipped, 32 parts; 1 tests did not run, see the table
 ```
 
-The machine was busy with other work, so take the times for their proportions. The second line contains the building of
-the tests, 535 of its 709 seconds. The part for the devices of the SkyWater kit ran ngspice more than a thousand times,
-which is most of its 648. Seven checks of that kit have no reference, because ngspice cannot read one device of it. The
-test that did not run wants a newer Python than the one that comes with macOS.
+The one failure is not one of Sumac. A test of the kit tools looked for `psp103.osdi` beside the kit and found the
+one that `SUMAC_PSP103_OSDI` named. It passes in 0.1.2, with that variable and without it. The machine was busy with other
+work, so take the times for their proportions. The second line contains the building of the tests. The part for the
+devices of the SkyWater kit ran ngspice more than a thousand times, which is most of its 1077 seconds. Seven checks of
+that kit have no reference, because ngspice cannot read one device of it. The test that did not run wants a newer Python
+than the one that comes with macOS.
 
 The counts grow as tests are added. The ignored tests measure time or want something that is not in the repository, such
 as a folder of matrices or a patched ngspice.
@@ -2745,6 +3108,24 @@ How sharp these marks are was measured, and it is less than one would wish: a to
 of the 39 marks, one that is twice as loose a single one. `tests/targets/marks.py` has the numbers, and
 `targets.py --help` says how faults are planted to test the checker.
 
+### The model that ngspice needs for SG13G2
+
+ngspice 47 has no PSP 103 of its own. It loads a compiled one, `psp103.osdi`, and IHP's kit has the Verilog-A for it and
+not the file. Without it the part "IHP devices" says `72 not compared: no psp103.osdi` behind the checks that pass, and
+the last line of `tools/check` repeats the number. Sumac still has to run these devices.
+
+The source is the folder `ihp-sg13g2/libs.tech/verilog-a/psp103` of IHP's repository. `--kit ihp` fetches the models
+only, so take a clone. We compiled it with OpenVAF-Reloaded 24.0.3, which is a program of its own, in the folder
+`verilog-a`:
+
+```text
+openvaf-r -D__NGSPICE__ -o psp103.osdi psp103/psp103.va
+```
+
+The kit's own `openvaf-compile-va.sh` does this for all its models and puts the files into `libs.tech/ngspice/osdi`,
+beside the folder with the models. The checks take the file that `SUMAC_PSP103_OSDI` names, else the one in that place,
+else `install/ngspice/lib/ngspice/psp103.osdi` in the folder of `SUMAC_REFEREE_ROOT`.
+
 ## Circuit families
 
 The wrong answers have a check of their own, because their job is to be wrong until somebody mends them:
@@ -2753,13 +3134,13 @@ The wrong answers have a check of their own, because their job is to be wrong un
 python3 -B tests/families/families.py --check "$F"
 ```
 
-It runs all 66 families, compares every verdict with `expected.txt`, names what is worse and what is better, and exits
+It runs all 72 families, compares every verdict with `expected.txt`, names what is worse and what is better, and exits
 with 1 if anything is worse. Where Sumac is wrong, the list says why. The references that ngspice computes are kept in
 the folder that `SUMAC_FAMILIES_WORK` names, so the first run takes about five minutes and later ones about one.
 Families that need ngspice or the kit are skipped by name where there is none; `SUMAC_REFEREE_ROOT` says where both
 are, as for [the check](#the-check). `expected.txt` was made with our own build of ngspice 47 on macOS. On a PC with
-Ubuntu 22.04 every verdict was the same. (Up to version 0.0.4 one case was worse on every Linux, `sky: coil n=0.01 0.01`:
-the current of a diode on a steep edge.)
+Ubuntu 22.04 every verdict on the 1,706 cases that version 0.1.0 had was the same. (Up to version 0.0.4 one case was
+worse on every Linux, `sky: coil n=0.01 0.01`: the current of a diode on a steep edge.)
 
 One family, here the charge pumps, with every setting printed:
 
@@ -2898,15 +3279,20 @@ On an arm64 machine that command gives only the compilers to what Docker uses th
 because Rosetta computes wrong numbers (see [Processors](#processors)). One target circuit takes 39 minutes that way, so
 `tools/check` allows more time when it tests through an emulator.
 
-**On a real x86-64 processor** the whole check of version 0.1.0 passed with `--kit`, all 29 parts, in the usual build
-and in the one for [older processors](#older-processors): on a PC with an Intel Core i7-13700KF, with Ubuntu 22.04, GCC
-11.4, Rust 1.101, Verilator 5.054 and Icarus 13.0. The digests were those of the Mac in both builds. None of the 1,256
-comparisons of the SkyWater kit's devices with ngspice was bad, none of the 840 of the GF180MCU kit's, and none of those
-with its foundry's results. Two tests did not run there: one looks for the GF180MCU kit where `tools/first-run` puts it,
-and clippy is not installed on that machine. The families are no part of that check. Their verdicts there are the ones
-in the list, in both builds. (Seven of the comparisons have no reference, there as everywhere, because ngspice cannot
-read one device of the kit.) Version 0.1.1 has not been run on that PC. Its engine is that of 0.1.0; what is new is
-around it.
+**On a real x86-64 processor** 0.1.2 passed the whole check with `--kit`, all 32 parts: on a PC with an Intel Core
+i7-13700KF and Ubuntu 22.04, in the usual build. The digests were those of the Mac. For the SG13G2 kit 232 of the 306
+comparisons were made, and none was bad: 72 wanted `psp103.osdi`, which was not there, and [for two](#sg13g2) ngspice
+finds no solution on that processor. Seven tests did not run: four of the workspace, which wanted that file or GF180MCU
+where `tools/first-run` puts it, and three of the tools, which wanted clippy, a Mac, or the kits as clones.
+
+**Version 0.1.0** passed it there as well, all the 29 parts that it had, in the usual build and in the one for [older
+processors](#older-processors): on a PC with an Intel Core i7-13700KF, with Ubuntu 22.04, GCC 11.4, Rust 1.101,
+Verilator 5.054 and Icarus 13.0. The digests were those of the Mac in both builds. None of the 1,256 comparisons of the
+SkyWater kit's devices with ngspice was bad, none of the 840 of the GF180MCU kit's, and none of those with its foundry's
+results. Two tests did not run there: one looks for the GF180MCU kit where `tools/first-run` puts it, and clippy is not
+installed on that machine. The families are no part of that check. Their verdicts there are the ones in the list, in
+both builds. (Seven of the comparisons have no reference, there as everywhere, because ngspice cannot read one device of
+the kit.) Version 0.1.1 has not been run on that PC, and 0.1.2 not in the build for older processors.
 
 **Without a container and an emulator** `tools/first-run --all`, and so the check with the SkyWater kit but without
 every kit device against ngspice, has passed on these machines:
@@ -2941,13 +3327,13 @@ that had nothing but the prompt in the README. Killed in the middle of a downloa
 it goes on when it is started again, and without a network it still builds Sumac and runs the examples.
 
 **The same bits?** Yes: the same commit gives the same results on macOS, on Linux on arm64 and on Linux on x86-64, bit
-for bit, with any number of threads. What that covers says "Determinism" in [architecture.md](architecture.md). Version
-0.1.0 has shown it with the digests of `same bits`, on an Apple M3 Max with macOS and on the PC above: they agree in all
-47 circuits and in the four that need the kit. (The logs that we kept of GitHub's machines do not have the digests.)
-What a netlist measures and prints has been compared between numbers of threads, not yet between machines. The engine
-before the present step control, with the same mathematics, was compared at more length, with macOS on the M3 Max as the
-reference. "Same" means every bit of all names, axes and values, and the same steps, evaluations, messages and exit
-status:
+for bit, with any number of threads. What that covers says "Determinism" in [architecture.md](architecture.md). The
+digests of `same bits` have shown it on an Apple M3 Max with macOS and on the PC above, for version 0.1.0 and for the
+state just before 0.1.2: they agree in all 48 circuits, which were 47 in 0.1.0, and in the four that need the kit. (The
+logs that we kept of GitHub's machines do not have the digests.) What a netlist measures and prints has been compared
+between numbers of threads, not yet between machines. The engine before the present step control, with the same
+mathematics, was compared at more length, with macOS on the M3 Max as the reference. "Same" means every bit of all
+names, axes and values, and the same steps, evaluations, messages and exit status:
 
 | | Linux on arm64 | Linux on x86-64 |
 |---|---|---|
@@ -3037,6 +3423,26 @@ under four restrictions, of which three need something done:
 
 The fourth is "to obey all U.S. Government restrictions governing redistribution or export of the software".
 
+**What the Si2 Compact Model Coalition terms for PSP 103 and JUNCAP 200 add.** The PSP 103.8.2 MOSFET and JUNCAP 200.6.2
+junction model (`crates/sumac-psp103`) is a translation of the Verilog-A reference files co-developed by NXP
+Semiconductors, Delft University of Technology, and CEA (with earlier work by NXP Semiconductors and Arizona State
+University). Their copyright notice and the Silicon Integration Initiative (Si2) Compact Model Coalition In-Code
+Statement stand verbatim in `crates/sumac-psp103/LICENSE-PSP103`. The statement grants "a perpetual, irrevocable,
+worldwide, non-exclusive, royalty-free license" and the right "to modify, copy, and redistribute the software and
+documentation, both within the user's organization and externally", under four restrictions:
+
+* "The users agree not to charge for the NXP Semiconductors, Delft University of Technology, and CEA-developed code
+  itself but may charge for additions, extensions, or support." What this means for an application that is sold and
+  contains the kernel is a question for a lawyer, as with the Berkeley terms, and it has not been answered.
+* "In any product based on the software, the users agree to acknowledge NXP Semiconductors, Delft University of
+  Technology, and CEA that developed the software. This acknowledgement shall appear in the product documentation." So
+  the documentation of the application names the three.
+* "Redistributions to others of source code and documentation must retain the copyright notice, disclaimer, and list of
+  conditions." So the file stays with the source.
+* "Redistributions to others in binary form must reproduce the copyright notice, disclaimer, and list of conditions in
+  the documentation and/or other materials provided with the distribution." In our reading the text of the file therefore
+  goes with the application.
+
 **Other notices that go with a built kernel**, in our reading: the license of ngspice, parts of which the kernel
 restates or follows, asks that "Redistributions in binary form must reproduce the above copyright notice, this list of
 conditions and the following disclaimer in the documentation and/or other materials provided with the distribution"
@@ -3045,6 +3451,6 @@ conditions and the following disclaimer in the documentation and/or other materi
 files `LICENSE-SKY130` concern test data only, which no build of the kernel contains.
 
 In short, and in our reading, an application that contains the kernel shows, where its users find such things: that it
-contains Sumac under the MPL and where the source of Sumac as it was built is to be had; the acknowledgment of the UC
-Berkeley BSIM Research Group; and the text of `LICENSE`, of `COPYRIGHT` and of the notice files that `COPYRIGHT` names,
-except the three for test data.
+contains Sumac under the MPL and where the source of Sumac as it was built is to be had; the acknowledgments of the UC
+Berkeley BSIM Research Group and of NXP Semiconductors, Delft University of Technology, and CEA; and the text of
+`LICENSE`, of `COPYRIGHT` and of the notice files that `COPYRIGHT` names, except the three for test data.

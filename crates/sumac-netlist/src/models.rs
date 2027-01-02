@@ -79,7 +79,7 @@ fn um(v: f64) -> String {
 }
 
 /// What an element calls the kinds of model it accepts.
-fn describe(kind: ModelKind) -> &'static str {
+pub(crate) fn describe(kind: ModelKind) -> &'static str {
     match kind {
         ModelKind::R => "a resistor",
         ModelKind::C => "a capacitor",
@@ -87,6 +87,7 @@ fn describe(kind: ModelKind) -> &'static str {
         ModelKind::Npn | ModelKind::Pnp => "a bipolar transistor",
         ModelKind::Nmos | ModelKind::Pmos => "a MOSFET",
         ModelKind::VdmosN | ModelKind::VdmosP => "a power MOSFET",
+        ModelKind::Psp103va => "a PSP 103 MOSFET",
         ModelKind::Sw | ModelKind::Vswitch => "a voltage-controlled switch",
         ModelKind::Csw | ModelKind::Iswitch => "a current-controlled switch",
     }
@@ -108,6 +109,7 @@ pub(crate) fn kind_of(word: &str) -> Option<ModelKind> {
         // A `vdmos` with the word `pchan` is the other one: see `Scope::find_model`.
         "vdmos" | "vdmosn" => ModelKind::VdmosN,
         "vdmosp" => ModelKind::VdmosP,
+        "psp103va" => ModelKind::Psp103va,
         _ => return None,
     })
 }
@@ -158,11 +160,20 @@ impl<'d> Scope<'d> {
         None
     }
 
+    /// Names the enclosing subcircuit in a model diagnostic, if there is one.
+    pub(crate) fn in_subckt(&self, ctx: &Context<'d>) -> String {
+        match ctx.subckt {
+            Some(s) => format!(" in subcircuit '{}'", self.index.text(s.name)),
+            None => String::new(),
+        }
+    }
+
     /// Looks up a model for an element that accepts the given kinds.
     pub fn find_model(&self, ctx: &Context<'d>, name: &'d str, wanted: &[ModelKind]) -> Res<'d, ModelRef<'d>> {
+        let where_ = self.in_subckt(ctx);
         let Some((level, mut ids, exact)) = self.cards_named(ctx, name) else {
             let all = ctx.visible().flat_map(|(_, b)| b.models.keys().map(|k| &**k));
-            return fault(name, format!("unknown model '{name}'{}", did_you_mean(name, all)));
+            return fault(name, format!("unknown model '{name}'{where_}{}", did_you_mean(name, all)));
         };
         let card = |id: u32| &self.index.models[id as usize];
 
@@ -189,12 +200,12 @@ impl<'d> Scope<'d> {
 
         let word = self.index.text(card(ids[0]).kind);
         let Some(mut kind) = kind_of(word) else {
-            return fault(word, format!("models of type '{word}' are not supported (needed for '{name}')"));
+            return fault(word, format!("models of type '{word}' are not supported (needed for '{name}'{where_})"));
         };
         if kind == ModelKind::VdmosN && Card::new(self.index.text(card(ids[0]).body))?.words.contains(&"pchan") {
             kind = ModelKind::VdmosP;
         }
-        if !wanted.contains(&kind) {
+        if !wanted.is_empty() && !wanted.contains(&kind) {
             return fault(name, format!("model '{name}' describes {}, not {}", describe(kind), describe(wanted[0])));
         }
         if exact {

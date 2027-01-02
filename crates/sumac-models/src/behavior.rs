@@ -513,6 +513,10 @@ impl DeviceBatch for Expressions {
         self.gives == Gives::Charge && self.acts_by_itself()
     }
 
+    fn stores_anything(&self) -> bool {
+        self.gives == Gives::Charge
+    }
+
     /// Everything else stays as it is while time goes on.
     fn look_ahead(&self, x: &[f64], time: f64, dt: f64, part: f64, seen: &mut [[f64; 2]]) -> f64 {
         let mut limit = dt;

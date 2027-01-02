@@ -21,6 +21,13 @@ _R, _C, _L, _K, _V, _I, _E, _G, _F, _H, _D, _Q, _M, _S = range(14)
 _MODELS = {"r": 0, "c": 1, "d": 2, "npn": 3, "pnp": 4, "nmos": 5, "pmos": 6, "sw": 7, "csw": 8}
 _SCALES = {"lin": 0, "dec": 1, "oct": 2}
 _BINS = {"per-finger": 0, "total": 1}
+NUMERIC_STRICT = 0
+NUMERIC_CERTIFIED = 1
+PRESET_GOLDEN = 0
+PRESET_ACCURATE = 1
+PRESET_FAST = 2
+_NUMERICS = {"strict": NUMERIC_STRICT, "certified": NUMERIC_CERTIFIED}
+_PRESETS = {"golden": PRESET_GOLDEN, "accurate": PRESET_ACCURATE, "fast": PRESET_FAST}
 
 
 def _count(value, what):
@@ -101,7 +108,23 @@ class Circuit:
         self._call(lib.sumac_circuit_set_param, encode(name), value)
 
     def option(self, name, value):
-        """A solver setting such as reltol, method or threads."""
+        """A solver setting such as reltol, method, numeric ('strict' or
+        'certified'; in this version 'certified' runs 'strict' with a warning),
+        preset ('golden', 'accurate' or 'fast'; 'fast' is a preview and less accurate,
+        see docs/modes.md; in this version 'accurate' runs 'golden' with a warning) or threads."""
+        key = str(name).lower()
+        if value is None or (isinstance(value, bool) and key in ("numeric", "preset")):
+            raise TypeError(f"option '{name}' needs a number or mode name, not {value!r}")
+        if isinstance(value, str):
+            low = value.lower()
+            if key == "numeric":
+                if low not in _NUMERICS:
+                    raise ArgumentError(f"option 'numeric' is 'strict' or 'certified', not {value!r}")
+                value = _NUMERICS[low]
+            elif key == "preset":
+                if low not in _PRESETS:
+                    raise ArgumentError(f"option 'preset' is 'golden', 'accurate' or 'fast', not {value!r}")
+                value = _PRESETS[low]
         self._call(lib.sumac_circuit_set_option, encode(name), value)
 
     def alter(self, target, value):
@@ -576,7 +599,10 @@ def _reader(bin_width, include_dirs):
 
 
 def load(path, temp=None, params=None, seed=None, bin_width="per-finger", include_dirs=(), **options):
-    """Read a netlist file. Extra keywords are solver settings (reltol=1e-4)."""
+    """Read a netlist file. Extra keywords are solver settings (reltol=1e-4,
+    method='gear'; for numeric and preset see docs/modes.md: preset='fast' is a
+    preview, and in this version numeric='certified' and preset='accurate' run
+    'strict' and 'golden')."""
     circuit = _reader(bin_width, include_dirs)
     circuit._read(lib.sumac_circuit_load_file, encode(os.fspath(path)))
     _configure(circuit, temp, params, seed, options)
@@ -584,7 +610,7 @@ def load(path, temp=None, params=None, seed=None, bin_width="per-finger", includ
 
 
 def loads(netlist, name="netlist", temp=None, params=None, seed=None, bin_width="per-finger", include_dirs=(), **options):
-    """Read a netlist from a string."""
+    """Read a netlist from a string. Extra keywords are solver settings, as in :func:`load`."""
     circuit = _reader(bin_width, include_dirs)
     circuit._read(lib.sumac_circuit_load_string, encode(netlist), encode(name))
     _configure(circuit, temp, params, seed, options)

@@ -126,12 +126,16 @@ fn resistances_with_voltages_and_temperature_coefficients() {
 
 #[test]
 fn capacitors() {
-    let c = circuit(".option scale=1u\nc1 a 0 1p\nc2 a 0 c='2p' ic=0.5\nc3 a 0 cm w=1 l=2\nc4 a 0 1p cm\nc5 a 0 3p tc1=1m tc2=2u m=3\nc6 a 0 cap=1f\n.model cm c cox=1m capsw=1n");
+    let c = circuit(".option scale=1u\n.param mm_ok=1\nc1 a 0 1p\nc2 a 0 c='2p' ic=0.5\nc3 a 0 cm w=1 l=2 scale='1+0.25*mm_ok'\nc4 a 0 1p cm\nc5 a 0 3p tc1=1m tc2=2u m=3 scale=1.5\nc6 a 0 cap=1f\n.model cm c cox=1m capsw=1n");
     assert_eq!((param(&c, "c1", "c"), param(&c, "c2", "c"), param(&c, "c2", "ic")), (1e-12, 2e-12, 0.5));
     close!(param(&c, "c3", "w"), 1e-6);
     close!(param(&c, "c3", "l"), 2e-6);
+    close!(param(&c, "c3", "scale"), 1.25);
     assert_eq!((device(&c, "c4").model, param(&c, "c4", "c")), (Some(0), 1e-12));
-    assert_eq!((param(&c, "c5", "tc1"), param(&c, "c5", "tc2"), param(&c, "c5", "m")), (1e-3, 2e-6, 3.0));
+    assert_eq!(
+        (param(&c, "c5", "tc1"), param(&c, "c5", "tc2"), param(&c, "c5", "m"), param(&c, "c5", "scale")),
+        (1e-3, 2e-6, 3.0, 1.5),
+    );
     assert_eq!(param(&c, "c6", "c"), 1e-15);
 }
 
@@ -161,6 +165,11 @@ fn a_capacitance_that_depends_on_voltages() {
     // With 1 V/ns, the 1 pF reference draws 1 mA.
     let inputs: Vec<f64> = law.inputs.iter().map(|q| if matches!(q, Quantity::Voltage(_)) { 0.5 } else { 1e-3 }).collect();
     close!(law.program.value(&inputs), 2.0 * 1.5e-12 * 1e9);
+
+    let scaled = circuit("c1 a 0 c='1p*(1+v(a))' scale=1.25 m=2\nv1 a 0 0.5");
+    let law = device(&scaled, "c1").behavior.as_ref().unwrap();
+    let inputs: Vec<f64> = law.inputs.iter().map(|q| if matches!(q, Quantity::Voltage(_)) { 0.5 } else { 1e-3 }).collect();
+    close!(law.program.value(&inputs), 2.0 * 1.25 * 1.5e-12 * 1e9);
 }
 
 #[test]

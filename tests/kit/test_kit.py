@@ -19,6 +19,7 @@ import tempfile
 import unittest
 from array import array
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -544,6 +545,95 @@ class Bipolars(unittest.TestCase):
             lines = next(d.lines for d in devices if d.name == card)
             self.assertTrue(any("size=4 m=3" in l for l in lines) and any("dtemp=25" in l for l in lines))
 
+    def test_all_native_devices_of_ihp(self):
+        full = importlib.import_module("ihp")
+        kit = full.Description(Path("nowhere"), osdi=None)
+        devices = kit.devices()
+        self.assertEqual(len(devices), 38)
+        self.assertEqual(set(kit.no_reference), set(full.Description.warm_no_reference) | set(full.PSP_DEVICES))
+        self.assertNotIn("osdi", kit.start)
+        for d in devices:
+            self.assertIn(d.setup, kit.setups, d.name)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subset = root / "subset"
+            subset.mkdir()
+            (subset / "cornerHBT.lib").write_text("* three-file HBT subset\n")
+            self.assertIsNone(full.Description.find(subset))
+            models = root / "ihp-sg13g2/libs.tech/ngspice/models"
+            models.mkdir(parents=True)
+            for name in ("cornerHBT.lib", "cornerDIO.lib"):
+                (models / name).write_text("* model library\n")
+            self.assertEqual(full.Description.find(root), models)
+            osdi = root / "ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi"
+            osdi.parent.mkdir(parents=True)
+            osdi.write_bytes(b"osdi")
+            with mock.patch.dict(os.environ):
+                os.environ.pop("SUMAC_PSP103_OSDI", None)  # whoever follows the manual has set it
+                with_osdi = full.Description(models)
+            self.assertEqual(with_osdi.no_reference, full.Description.warm_no_reference)
+            self.assertIn(f"osdi {osdi.resolve()}", with_osdi.start)
+            self.assertEqual((with_osdi.missing, set(kit.missing)), ({}, set(full.PSP_DEVICES)))
+            with mock.patch.dict(os.environ, {"SUMAC_PSP103_OSDI": str(root / "other.osdi")}):
+                with self.assertRaisesRegex(LookupError, "SUMAC_PSP103_OSDI names '.*other.osdi', which is not a file"):
+                    full.Description(models)
+                (root / "other.osdi").write_bytes(b"osdi")
+                self.assertIn(f"osdi {(root / 'other.osdi').resolve()}", full.Description(models).start)
+            pnp = models / "sg13g2_hbt_mod.lib"
+            pnp.write_text(
+                ".subckt pnpMPA c b e\n"
+                ".param a=2p dev_a=a*1e12 sub_a=13.33\n"
+                "QpnpMPA c b e pnpMPA_mod area=dev_a\n"
+                ".model pnpMPA_mod pnp\n"
+                "+ is = '1.66e-19'\n"
+                "+ isc = '(isc0*(sub_a))/(dev_a)'\n"
+                "+ ikr = '(ikr0*(sub_a))/(dev_a)'\n"
+                "+ rc = '(rc0/(sub_a))*(dev_a)'\n"
+                "+ cjc = '((ccb0*(sub_a))/(dev_a))*1'\n"
+                ".ends pnpMPA\n"
+            )
+            rewritten = "\n".join(full.subckt_without_ngspice_area_bug(pnp, "pnpMPA"))
+            self.assertIn(".subckt pnpMPA_ref c b e", rewritten)
+            self.assertIn("QpnpMPA c b e pnpMPA_mod area=dev_a areab=1 areac=1", rewritten)
+            self.assertIn("+ isc = '(isc0*(sub_a))'", rewritten)
+            self.assertIn("+ cjc = '((ccb0*(sub_a)))*1'", rewritten)
+            self.assertIn("+ ikr = '(ikr0*(sub_a))/(dev_a)'", rewritten)
+            self.assertIn("+ rc = '(rc0/(sub_a))*(dev_a)'", rewritten)
+
+    def test_ihp_without_the_compiled_model(self):
+        """Its transistors are not compared and the report says so.  Two warm ones without a reference, as on x86-64, are
+        another matter, and neither makes the check fail."""
+        kit = importlib.import_module("ihp").Description(Path("nowhere"), osdi=None)
+        by_name = {d.name: d for d in kit.devices()}
+        row = lambda name, **said: K.Row(by_name[name], "typ", 27.0, **said)
+        good, warm = row("dantenna", dc=K.Worst(1e-9, "1")), row("npn13G2l, warm", ngspice="no solution")
+        nmos = row("sg13_lv_nmos", ngspice="unknown model")
+        for rows, status, last in (
+                ([good, warm], 0, "1 of 2 checks pass, 1 without a reference"),
+                ([good, warm, nmos], 0, "1 of 3 checks pass, 1 without a reference, 1 not compared: no psp103.osdi"),
+                ([nmos], K.SKIPPED, "0 of 1 checks pass, 1 not compared: no psp103.osdi"),
+                ([good, row("sg13_lv_nmos", ngspice="unknown model", sumac="not supported")], 1, "1 of 2 checks pass, 1 bad")):
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(K.report(kit, rows, [], argparse.Namespace(verbose=False, table=None)), status)
+            self.assertEqual(out.getvalue().splitlines()[-1], last)
+            self.assertEqual("SUMAC_PSP103_OSDI" in out.getvalue(), "psp103.osdi" in last)
+
+    def test_only_the_psp_devices_of_ihp_have_wider_tolerances(self):
+        full = importlib.import_module("ihp")
+        kit = full.Description(Path("nowhere"), osdi=None)
+        for d in kit.devices():
+            psp, kind = d.name in full.PSP_DEVICES, kit.setups[d.setup].kind
+            for part in ("currents", "slopes", "noise", "thermal"):
+                wanted = "reltol=1e-7 abstol=1e-13" if psp else "reltol=1e-9 abstol=1e-15"
+                self.assertTrue(K.options_of(kit, d, part).startswith(wanted), (d.name, part))
+            self.assertTrue(K.options_of(kit, d, "charge").startswith("reltol=1e-5 abstol=1e-13"), d.name)
+            self.assertEqual(kit.settles(d), 2e-13 if psp else 3e-14, d.name)
+            if kind == "capacitor":
+                self.assertEqual(kit.ac_limits(d), 1e-5 if psp else 1e-6, d.name)
+        # One run holds devices of one setup, and has the options of the first of them.
+        for group in K.chunks(kit, list(enumerate(kit.devices())), 90):
+            self.assertEqual(len({d.name in full.PSP_DEVICES for _, d in group}), 1)
+
     def test_the_rounding_of_a_small_resistance(self):
         """ngspice on an x86-64 processor was 1.2e-13 A off next to 0.1 ohm at 5 V.  That excuses nothing where every
         resistance is larger, nor a part in 100,000 of a large current."""
@@ -651,6 +741,37 @@ class LastLine(MadeUp):
         with mock.patch.object(type(self.kit), "no_reference", {listed.device.name}):
             self.assertEqual(self.last([self.row(), listed, listed]), (0, "1 of 3 checks pass, 2 without a reference"))
 
+    def test_without_a_reference_sumac_still_has_to_run_it(self):
+        refused, loud = self.row(ngspice="unknown subckt", sumac="unknown model"), self.row(ngspice="unknown subckt")
+        loud.thermal = K.Worst(0.1, "1 Hz", 1e-6)           # which is held against the admittance and not against ngspice
+        with mock.patch.object(type(self.kit), "no_reference", {refused.device.name}):
+            self.assertEqual(self.last([self.row(), refused, loud]), (1, "1 of 3 checks pass, 2 bad"))
+            self.assertEqual(self.last([refused]), (1, "0 of 1 checks pass, 1 bad"))
+
+    def test_nothing_had_a_reference(self):
+        listed = self.row(ngspice="unknown subckt")
+        with mock.patch.object(type(self.kit), "no_reference", {listed.device.name}):
+            self.assertEqual(self.last([listed, listed]), (K.SKIPPED, "0 of 2 checks pass, 2 without a reference"))
+
+    def test_a_file_that_ngspice_lacks(self):
+        """Such rows are counted apart from those that ngspice cannot run at all, and the report says what to do."""
+        listed, lacking = self.row(ngspice="unknown subckt"), self.row(ngspice="unknown model")
+        listed.device, lacking.device = self.kit.devices()[1], self.kit.devices()[0]
+        with mock.patch.multiple(type(self.kit), no_reference={listed.device.name, lacking.device.name},
+                                 missing={lacking.device.name: "a.osdi"}, no_file={"a.osdi": "compile it"}, create=True):
+            for rows, status, said in (
+                    ([self.row(), listed, lacking, lacking], 0,
+                     "1 of 4 checks pass, 1 without a reference, 2 not compared: no a.osdi"),
+                    ([self.row(1e-2), lacking], 1, "0 of 2 checks pass, 1 bad, 1 not compared: no a.osdi"),
+                    ([lacking], K.SKIPPED, "0 of 1 checks pass, 1 not compared: no a.osdi")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(K.report(self.kit, rows, [], argparse.Namespace(verbose=False, table=None)), status)
+                lines = out.getvalue().splitlines()
+                self.assertEqual(lines[-1], said)
+                self.assertIn(f"not compared: {lacking.device.name}: compile it", lines)
+                self.assertEqual("skipped: ngspice has a result for none of them: no a.osdi" in lines, status == K.SKIPPED)
+
     def test_what_is_bad(self):
         wrong = [self.row(1e-2), self.row(sumac="unknown model"), self.row(ngspice="unknown subckt")]
         self.assertEqual(self.last([self.row(), *wrong]), (1, "1 of 4 checks pass, 3 bad"))
@@ -705,11 +826,39 @@ class Main(MadeUp):
 
     def test_a_kit_that_is_not_there(self):
         with mock.patch.dict(os.environ, {"SUMAC_REFEREE_ROOT": str(self.folder / "nowhere")}):
-            for name, variable in (("gf180", "SUMAC_GF180"), ("sky130", "SUMAC_SKY130")):
+            for name, variable in (("gf180", "SUMAC_GF180"), ("ihp", "SUMAC_IHP_HBT"), ("sky130", "SUMAC_SKY130")):
                 os.environ.pop(variable, None)
                 status, text = self.main("--kit", name)
                 self.assertEqual(status, 77)
-                self.assertRegex(text, rf"^skipped: the .* is not at .*nowhere/deps/.*{variable}\n$")
+                self.assertRegex(text, rf"^skipped: .* is not at .*nowhere/deps/.*{variable}\n$")
+
+    def test_a_folder_with_the_three_bipolar_files_only(self):
+        place = self.folder / "three"
+        place.mkdir()
+        with mock.patch.dict(os.environ, {"SUMAC_IHP_HBT": str(place)}):
+            with self.assertRaisesRegex(SystemExit, "is not at"):       # a folder with nothing in it is a mistake
+                self.main("--kit", "ihp")
+            (place / "cornerHBT.lib").write_text("")
+            status, text = self.main("--kit", "ihp")
+        self.assertEqual(status, 77)
+        self.assertRegex(text, r"^skipped: the working devices of IHP's kit SG13G2 is not at .*three; .*SUMAC_IHP_HBT\n$")
+
+
+class Charges(unittest.TestCase):
+    """What a charge that is next to nothing is measured against."""
+
+    def worst(self, share, charge, other):
+        device = SimpleNamespace(setup="s", terminals=["pad", "sub"], lines=["x{n} dev"], probes=lambda: [0])
+        plots = [[SimpleNamespace(axis=[0.0, 1e-9], data={f"i({K.meter(0, 0, t)})": [q / 1e-9] * 2
+                                                          for t, q in enumerate((2e-13, sub))})] for sub in (charge, other)]
+        kit = SimpleNamespace(setups={"s": SimpleNamespace(period=1e-9)}, charge_share=share)
+        return K.charges(kit, 0, device, *plots).value
+
+    def test_the_share(self):
+        self.assertAlmostEqual(self.worst(1e-9, 6.4807e-23, 6.4779e-23), 1.4e-4, 9)
+        self.assertAlmostEqual(self.worst(1e-8, 6.4807e-23, 6.4779e-23), 1.4e-5, 9)
+        self.assertAlmostEqual(self.worst(1e-8, 6.4807e-23, 0.0), 0.0324, 4)        # a diode that is missing
+        self.assertAlmostEqual(self.worst(1e-8, 1e-18, 1.001e-18), 1e-3, 9)         # one that carries more than that
 
 
 if __name__ == "__main__":

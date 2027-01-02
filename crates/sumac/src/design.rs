@@ -6,7 +6,7 @@
 
 use crate::changes::Changes;
 use crate::{Error, ErrorKind, Inputs};
-use sumac_circuit::{Analysis, Circuit, Device, DeviceId, Integration, Kind, Source, SweepTarget, Wave};
+use sumac_circuit::{Analysis, Circuit, Device, DeviceId, Integration, Kind, Numeric, Preset, Source, SweepTarget, Wave};
 use sumac_netlist::{BinWidth, Deck, Dialect, Steps, Variant};
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -149,8 +149,9 @@ impl Design {
     }
 
     /// Override one solver setting: `reltol vntol abstol chgtol gmin trtol tnom
-    /// itl1 itl2 itl4 threads method` (0 trapezoidal, 1 Gear) and `stability` (0, 1 or 2), or
-    /// `temp` and `seed`.
+    /// itl1 itl2 itl4 threads method` (0 trapezoidal, 1 Gear, 2 TR-BDF2), `numeric`
+    /// (0 strict, 1 certified), `preset` (0 golden, 1 accurate, 2 fast) and `stability`
+    /// (0, 1 or 2), or `temp` and `seed`.
     pub fn set_option(&mut self, name: &str, value: f64) -> Result<(), Error> {
         let name = name.to_ascii_lowercase();
         match name.as_str() {
@@ -256,6 +257,18 @@ impl Design {
                 c.options.threads
             )));
         }
+        if c.options.numeric == Numeric::Certified {
+            let msg = "numeric=certified runs the strict path in this version".to_string();
+            if !c.warnings.contains(&msg) {
+                c.warnings.push(msg);
+            }
+        }
+        if c.options.preset == Preset::Accurate {
+            let msg = "preset=accurate runs the golden path in this version".to_string();
+            if !c.warnings.contains(&msg) {
+                c.warnings.push(msg);
+            }
+        }
         Ok(())
     }
     /// The first source that the netlist leaves to the program (`external`) and
@@ -342,6 +355,13 @@ fn apply(o: &mut sumac_circuit::Options, name: &str, v: f64) -> Result<(), Error
         "method" if v == 1.0 => o.method = Integration::Gear2,
         "method" if v == 2.0 => o.method = Integration::TrBdf2,
         "method" => return Err(Error::argument("option 'method' is 0 (trapezoidal), 1 (Gear) or 2 (TR-BDF2)")),
+        "numeric" if v == 0.0 => o.numeric = Numeric::Strict,
+        "numeric" if v == 1.0 => o.numeric = Numeric::Certified,
+        "numeric" => return Err(Error::argument("option 'numeric' is 0 (strict) or 1 (certified)")),
+        "preset" if v == 0.0 => o.preset = Preset::Golden,
+        "preset" if v == 1.0 => o.preset = Preset::Accurate,
+        "preset" if v == 2.0 => o.preset = Preset::Fast,
+        "preset" => return Err(Error::argument("option 'preset' is 0 (golden), 1 (accurate) or 2 (fast)")),
         _ => return Err(Error::argument(format!("unknown option '{name}'"))),
     }
     Ok(())

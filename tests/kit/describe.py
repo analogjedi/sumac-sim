@@ -209,9 +209,12 @@ class Kit:
     gmin = "1e-12"              # what both programs put in parallel with junctions
     # The other options of both programs, by part, where they are not those of kit.py. They name a gmin of their own.
     options = {}
+    own_options = {}            # the same for devices with options of their own, by name; all of one setup have the same
+    smaller = ""                # a file that a folder has which `variable` may name though it lacks most of this kit
     own_charge_limit = {}       # devices with a limit of their own for the part `charge`, and why
     # Largest relative difference of an AC current that passes, relative to the largest current of the device.
     ac_limit = {}
+    own_ac_limit = {}           # devices with a limit of their own there, and why
     # Largest relative difference of a noise density, in A/sqrt(Hz), that passes.  The classes that are not here are
     # not compared.
     noise_limit = {}
@@ -220,11 +223,14 @@ class Kit:
     # classes that are not here are not compared.  1e-6 is for the constants, see BOLTZMANN in kit.py.
     thermal_limit = {"resistor": (1e-6, 1e-6)}
     dc_limit = None             # of a current at DC, if it is not that of kit.py
+    charge_share = 1e-9         # of the largest charge of a device: what a terminal with less is measured against
     charge_limit = None         # of a charge that has gone through a terminal, if it is not that of kit.py
     # ngspice stops when the currents move by less than `abstol` in an iteration, so its last digits below a part of
     # that mean nothing.
     settled = 2e-13
     no_reference = {}           # what ngspice itself cannot run, and why
+    missing = {}                # of these, what it could run if this machine had a certain file: the name of the file
+    no_file = {}                # the name of such a file: how to get it, and where it is looked for
     no_noise = {}               # devices whose noise ngspice does not have right, and why
     no_thermal = {}             # devices whose model has its own idea of the noise without current, and why
     with_model_check = set()    # devices for which `set ng_nomodcheck` is left out of the start file
@@ -248,6 +254,14 @@ class Kit:
     def models(self, corner, devices):
         """The lines of a deck that load the cards of these devices."""
         raise NotImplementedError
+
+    def options_of(self, device, part):
+        """The options of both programs for this device in this part, or None for those of kit.py."""
+        return self.own_options.get(device.name, self.options).get(part)
+
+    def ac_limits(self, device):
+        """What an AC current of this device may differ by."""
+        return self.own_ac_limit.get(device.name) or self.ac_limit.get(self.setups[device.setup].kind)
 
     def settles(self, device):
         """The current that counts as zero in one parallel device."""

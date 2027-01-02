@@ -146,6 +146,21 @@ impl<'d> Elaborator<'d> {
         for &(card, _, rest) in cards.iter().filter(|c| c.1 != ".temp") {
             let computed = rest.contains(['{', '\'']);
             let read = Card::new(rest)?;
+            for p in &read.pairs {
+                if let Some(&extra) = p.more.first() {
+                    let is_method_dup = p.name == "method"
+                        && matches!(
+                            extra.trim_matches(['\'', '"']).to_ascii_lowercase().as_str(),
+                            "trap" | "trapezoidal" | "gear" | "gear2" | "trbdf2"
+                        );
+                    if matches!(p.name, "numeric" | "preset") || is_method_dup {
+                        return fault(
+                            extra,
+                            format!("option '{}' takes one value, not '{},{}'", p.name, p.value, p.more.join(",")),
+                        );
+                    }
+                }
+            }
             let words = read.words.iter().map(|w| (*w, None));
             let pairs = read.pairs.iter().map(|p| (p.name, Some(p.value)));
             all.extend(words.chain(pairs).map(|(name, value)| Setting { name, value, card, computed }));
@@ -191,9 +206,10 @@ impl<'d> Elaborator<'d> {
     fn shown(&self, s: &Setting<'d>) -> Res<'d, Option<String>> {
         Ok(match (s.option(), s.value) {
             ("method", value) => {
-                let method = value.unwrap_or(s.name).trim_matches(['\'', '"']);
-                Some(if method == "trapezoidal" { "trap" } else { method }.to_string())
+                let method = value.unwrap_or(s.name).trim_matches(['\'', '"']).to_ascii_lowercase();
+                Some(if method == "trapezoidal" { "trap".into() } else { method })
             }
+            ("numeric" | "preset", Some(value)) => Some(value.trim_matches(['\'', '"']).to_ascii_lowercase()),
             (name, Some(value)) if NUMBERS.contains(&name) => Some(show(self.number(value)?)),
             _ => None,
         })

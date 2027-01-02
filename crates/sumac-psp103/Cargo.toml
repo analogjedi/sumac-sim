@@ -1,0 +1,25 @@
+[package]
+name = "sumac-psp103"
+description = "The PSP 103.8 MOSFET model with JUNCAP 200 junctions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+# The Mozilla Public License 2.0 like the rest of Sumac, and for the PSP 103
+# and JUNCAP 200 equations the Compact Model Coalition terms of NXP
+# Semiconductors, Delft University of Technology, and CEA as well. No identifier
+# names the two together, so the licence is given as a file, which says both.
+license-file = "LICENSE-PSP103"
+
+[dependencies]
+sumac-num = { path = "../sumac-num" }
+sumac-circuit = { path = "../sumac-circuit" }
+sumac-device = { path = "../sumac-device" }
+sumac-bsim4 = { path = "../sumac-bsim4" }
+
+[dev-dependencies]
+sumac-models = { path = "../sumac-models" }
+sumac-netlist = { path = "../sumac-netlist" }
+sumac-engine = { path = "../sumac-engine" }

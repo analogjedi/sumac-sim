@@ -10,7 +10,7 @@ use common::{ac, assert_close, circuit, driven_system, noise_of_ngspice, operati
 use common::{unknown, voltages};
 use sumac_circuit::Circuit;
 use sumac_device::testing::{check_batch, check_bend, check_limiting, eval_all, Checks};
-use sumac_device::{lower, EvalCx, Limiting, System};
+use sumac_device::{check_paths, lower, EvalCx, Limiting, System};
 
 const DECK: &str = include_str!("ngspice/diode.cir");
 const GMIN: f64 = 1e-15;
@@ -198,10 +198,7 @@ fn problems_are_named() {
     let card = |name: &str, value: f64| build_error(|c| c.models[0].params.set(name, value));
     let device = |name: &str, value: f64| build_error(|c| c.devices[0].params.set(name, value));
     assert_eq!(card("bogus", 1.0), "d1: model 'x' has an unknown parameter 'bogus'");
-    assert_eq!(
-        card("rsw", 1.0),
-        "d1: parameter 'rsw' of model 'x': a separate resistance of the sidewall is not supported"
-    );
+    assert!(card("rsw", -1.0).contains("rsw = -1"));
     assert!(card("level", 2.0).contains("level 2"));
     assert!(card("tlev", 3.0).contains("tlev=3"));
     assert!(card("tlevc", 2.0).contains("tlevc=2"));
@@ -304,5 +301,154 @@ fn multiplier_means_parallel_devices() {
         let b = sums(&three, &[0.0, v, 0.0, v - 0.01, v - 0.01, v - 0.01], 0.0);
         assert_close(a.f[2], b.f[2], 1e-13, 0.0, "current");
         assert_close(a.q[2], b.q[2], 1e-13, 0.0, "charge");
+    }
+}
+
+/// Separate sidewall series resistance `rsw`: DC, small-signal AC, charges,
+/// thermal/shot/flicker noise, batch invariants, bend lengths and cold-start
+/// convergence across temperatures, verified against ngspice 47.
+#[test]
+fn sidewall_series_resistance_rsw_matches_ngspice_and_passes_all_checks() {
+    let split_deck = "\n\
+        .model df d level=3 tlev=2 tlevc=0 eg=1.11 is=2e-15 jsw=5e-15 n=1.05 ns=1.18 \
+          ikf=2e-3 ikr=3e-3 ikp=4e-3 isr=3e-14 nr=2.0 jtun=2e-13 jtunsw=4e-13 ntun=25 \
+          cjo=1.5e-12 vj=0.8 m=0.4 cjp=2.5e-12 php=0.7 mjsw=0.33 fc=0.5 fcs=0.5 tt=2e-9 ttt1=1e-3 \
+          rs=120 rsw=250 trs=2e-3 trs2=1e-5 kf=1e-12 af=1.4\n\
+        .model db d level=3 tlev=2 tlevc=0 eg=1.11 is=2e-15 jsw=0 n=1.05 \
+          ikf=2e-3 ikr=3e-3 isr=3e-14 nr=2.0 jtun=2e-13 ntun=25 \
+          cjo=1.5e-12 vj=0.8 m=0.4 fc=0.5 tt=2e-9 ttt1=1e-3 \
+          rs=120 trs=2e-3 trs2=1e-5 kf=1e-12 af=1.4\n\
+        .model ds d level=3 tlev=2 tlevc=0 eg=1.11 is=5e-15 jsw=0 n=1.18 \
+          ikf=4e-3 jtun=4e-13 ntun=25 \
+          cjo=2.5e-12 vj=0.7 mjsw=0.33 m=0.33 fc=0.5 \
+          rs=250 trs=2e-3 trs2=1e-5 kf=1e-12 af=1.4\n\
+        .model dsw_only d level=3 is=1e-15 jsw=4e-15 n=1.02 ns=1.15 cjo=1e-12 cjp=2e-12 bv=9 ibv=1e-4 nbv=1.1 rs=0 rsw=180\n\
+        vf a 0 dc 0.75 ac 1\n\
+        df a k1 df area=2 pj=4 m=3\n\
+        vk1 k1 0 dc 0\n\
+        db a k2 db area=2 pj=0 m=3\n\
+        ds a k2 ds area=4 pj=0 m=3\n\
+        vk2 k2 0 dc 0\n\
+        donly a k3 dsw_only area=2 pj=4\n\
+        vk3 k3 0 dc 0\n\
+        dp0 a k4 df area=2 pj=0\n\
+        vk4 k4 0 dc 0\n\
+        .control\n";
+
+    let mut seed = 17;
+    for temp in TEMPERATURES {
+        let driven = driven_system(split_deck, temp);
+        let (x, iterations) = operating_point(&driven, 1e-12);
+        assert!(iterations <= 25, "{iterations} iterations at {temp} C");
+        let s = sums(&driven, &x, 1e-12);
+        let (i1, i2) = (x[unknown(&driven, "vk1#branch") as usize], x[unknown(&driven, "vk2#branch") as usize]);
+        assert_close(i1, i2, 1e-12, 0.0, &format!("DC current at {temp} C"));
+        let (k1, k2) = (unknown(&driven, "k1") as usize, unknown(&driven, "k2") as usize);
+        assert_close(s.q[k1], s.q[k2], 1e-12, 0.0, &format!("charge at {temp} C"));
+        let y = ac(&driven, &s, 1e6);
+        let (ac1, ac2) = (y[unknown(&driven, "vk1#branch") as usize], y[unknown(&driven, "vk2#branch") as usize]);
+        assert_close(ac1.re, ac2.re, 1e-11, 0.0, &format!("AC real at {temp} C"));
+        assert_close(ac1.im, ac2.im, 1e-11, 0.0, &format!("AC imag at {temp} C"));
+
+        // Batch, paths, limiting and bend checks over random operating points.
+        let sys = system(split_deck, temp);
+        for j in 0..80 {
+            let volts = [scatter(&mut seed, -12.0, -0.5), scatter(&mut seed, 0.0, 1.1)][j % 2];
+            let mut xr = vec![0.0; sys.len()];
+            xr[unknown(&sys, "a") as usize] = volts;
+            for u in 1..sys.len() {
+                let name = sys.name(u as u32);
+                if name.ends_with("#internal") || name.ends_with("#sidewall") {
+                    xr[u] = volts + scatter(&mut seed, -0.02, 0.02);
+                }
+            }
+            for b in &sys.batches {
+                check_paths(b.as_ref(), &xr).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+                check_batch(b.as_ref(), &xr, GMIN, &Checks::default()).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+                check_bend(b.as_ref(), &xr, GMIN).unwrap_or_else(|e| panic!("{volts} V, {temp} C: {e}"));
+                let t = b.topology();
+                let state: Vec<f64> =
+                    (0..t.limit_layout().len(t.n_blocks())).map(|_| scatter(&mut seed, -12.0, 1.0)).collect();
+                let mut xr2 = xr.clone();
+                xr2[unknown(&sys, "a") as usize] += 0.25;
+                check_limiting(b.as_ref(), &state, &xr, &xr2, GMIN).unwrap_or_else(|e| panic!("{temp} C: {e}"));
+            }
+        }
+    }
+
+    // Exact thermal, shot and flicker noise match against ngspice 47 (1 Hz and 1 GHz at 27 C).
+    let noise_deck = "\n\
+        .model df d level=3 is=2e-15 jsw=5e-15 n=1.05 ns=1.18 rs=120 rsw=250 kf=1e-12 af=1.4\n\
+        vn in 0 dc 0.75 ac 1\n\
+        rn in out 1e3\n\
+        df out 0 df area=2 pj=4 m=3\n\
+        .control\n";
+    let sys = driven_system(noise_deck, 27.0);
+    let (x, _) = operating_point(&sys, 1e-12);
+    let s = sums(&sys, &x, 1e-12);
+    let out = unknown(&sys, "out");
+    let current = |_: &str, _: &dyn Fn(&str) -> f64| None;
+    for (f, ngspice_v) in [(1.0, 2.390780e-7), (1e9, 1.411510e-9)] {
+        let v = noise_of_ngspice(&sys, &s, &x, 1e-12, f, out, current);
+        assert_close(v, ngspice_v, 2e-6, 0.0, &format!("rsw noise at {f} Hz"));
+    }
+}
+
+/// With `area=0` and `rs > 0`, the bottom junction lies behind an open circuit,
+/// while a sidewall with `pj > 0` and `rsw > 0` still conducts and matches `area=1e-9`.
+#[test]
+fn perimeter_only_diode_with_rs_and_rsw_matches_tiny_area_and_ngspice() {
+    let card = ".model d d level=3 is=1e-16 jsw=3e-16 n=1.02 ns=1.3 cj0=1e-12 cjp=2e-12 \
+                vj=0.7 php=0.6 m=0.4 mjsw=0.3 lm=2e-6 wm=2e-6 rs=10 rsw=40 kf=1e-13 af=1.2";
+    let deck = format!(
+        "\n{card}\n\
+         .model d_norsw d is=1e-16 jsw=3e-16 ns=1.3 rs=10\n\
+         v1 a 0 dc 1 ac 1\n\
+         d0 a k0 d area=0 pj=4\n\
+         vk0 k0 0 dc 0\n\
+         dt a kt d area=1e-9 pj=4\n\
+         vkt kt 0 dc 0\n\
+         dn a kn d_norsw area=0 pj=4\n\
+         vkn kn 0 dc 0\n\
+         .control\n"
+    );
+    let sys = driven_system(&deck, 27.0);
+    assert_eq!(sys.warnings.len(), 1, "expected warning only for d_norsw: {:?}", sys.warnings);
+    assert!(sys.warnings[0].contains("dn:"), "unexpected warning: {}", sys.warnings[0]);
+
+    let (x, _) = operating_point(&sys, 1e-12);
+    let i0 = x[unknown(&sys, "vk0#branch") as usize];
+    let it = x[unknown(&sys, "vkt#branch") as usize];
+    let in_open = x[unknown(&sys, "vkn#branch") as usize];
+    assert_eq!(in_open, 0.0);
+    assert_close(i0, 3.4964699788e-3, 1e-7, 0.0, "ngspice 1 V forward current");
+    assert_close(i0, it, 1e-8, 0.0, "area=0 vs area=1e-9 forward current");
+
+    let s = sums(&sys, &x, 1e-12);
+    let y = ac(&sys, &s, 1e7);
+    let (y0, yt) = (y[unknown(&sys, "vk0#branch") as usize], y[unknown(&sys, "vkt#branch") as usize]);
+    assert_close(y0.re, yt.re, 1e-8, 0.0, "area=0 vs area=1e-9 AC conductance");
+    assert_close(y0.im, yt.im, 1e-8, 0.0, "area=0 vs area=1e-9 AC susceptance");
+
+    // Reverse bias: bottom gmin behind rs/0 is disconnected, matching area=1e-9.
+    let rev_deck = format!(
+        "\n{card}\n\
+         v1 a 0 dc -5 ac 1\n\
+         d0 a k0 d area=0 pj=4\n\
+         vk0 k0 0 dc 0\n\
+         dt a kt d area=1e-9 pj=4\n\
+         vkt kt 0 dc 0\n\
+         .control\n"
+    );
+    let rsys = driven_system(&rev_deck, 27.0);
+    let (rx, _) = operating_point(&rsys, 1e-18);
+    let ri0 = rx[unknown(&rsys, "vk0#branch") as usize];
+    let rit = rx[unknown(&rsys, "vkt#branch") as usize];
+    assert_close(ri0, rit, 1e-2, 1e-17, "area=0 vs area=1e-9 reverse current");
+
+    let plain = system(&rev_deck, 27.0);
+    for b in &plain.batches {
+        check_paths(b.as_ref(), &rx[..plain.len()]).unwrap();
+        check_batch(b.as_ref(), &rx[..plain.len()], 1e-18, &Checks::default()).unwrap();
     }
 }

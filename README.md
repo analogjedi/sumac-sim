@@ -7,12 +7,13 @@ Apple silicon and Linux, with a solver, an engine and a netlist reader of its ow
 interface, a Python package and a thin command line. There is no GUI in here, on purpose.
 
 It reads ngspice's dialect and two open foundry kits, SkyWater's for 130 nm and GlobalFoundries' for 180 nm, gives the
-same bits on one thread as on eight and on Linux as on a Mac, and asks no license server for permission. One rule
-outranks all the others:
+same bits on one thread as on eight and on Linux as on a Mac, and asks no license server for permission. Of a third kit,
+IHP's SG13G2, it runs the bipolar transistors, MOSFETs (with the default `rfmode=0`), diodes and MOS and MIM capacitors,
+and not yet the polysilicon resistors, varicap or MOM capacitors. One rule outranks all the others:
 
 > **Right, or an honest stop. Never a wrong waveform with exit code 0.**
 
-That is the rule, not yet the record: of 1,706 test cases built to make it lie, 53 still come back wrong with exit
+That is the rule, not yet the record: of 1,798 test cases built to make it lie, 54 still come back wrong with exit
 code 0. [The record](#the-record) says what that means for you.
 
 To try it you need Rust 1.89 or later and a C compiler, which Rust links with. The rest is three lines:
@@ -24,8 +25,14 @@ target/release/sumac run examples/rc.cir --raw rc.raw
 ```
 
 The head of that netlist says which numbers should come out, and `python3 examples/look.py rc.raw out` draws them. A
-bandgap, a ring oscillator and a buck converter are [next to it](examples), and three circuits with the transistors of
-the 180 nm kit [one folder down](examples/gf180).
+bandgap, a ring oscillator and a buck converter are [next to it](examples).
+
+**With a foundry's transistors:** `python3 tools/first-run --kit sky130` fetches the models of SkyWater's kit, checks
+them, and prints the lines that run an example. (If that kit is on your machine already, where the tests look, it is
+used as it is.) `--kit gf180` does so for GlobalFoundries', `--kit ihp` for IHP's, and `--kit all` for all three. They
+have circuits of their own, [two](examples/sky130), [three](examples/gf180) and [two](examples/ihp). One of IHP's is an
+amplifier that is good up to 79 GHz, and whose gain is 5.87 for slow signals and 4.94 for fast ones, because its
+transistors heat themselves. [The manual](docs/manual.md#three-open-kits) has a table of what works.
 
 **Or let your agent do it.** Paste this into Claude Code, Codex, Antigravity or whoever else lives in your terminal:
 
@@ -37,12 +44,13 @@ my system, show me the command and wait for my yes. At the end, explain the repo
 ```
 
 It builds Sumac, checks four circuits against known answers, races ngspice on SkyWater transistors and runs [the
-check](docs/manual.md#the-check), which takes no hands, 10 to 30 minutes on a fast machine and 45 to 80 on a small one.
-(The wrong answers that we know of are not in it: they have [a test of their own](#the-record).) You get a report with
+check](docs/manual.md#the-check), which takes no hands, 35 to 45 minutes on a fast machine and well over an hour on a small one,
+perhaps more than two. (The wrong answers that we know of with the default method are not in it: they have [a test of
+their own](#the-record).) You get a report with
 your own processor in it, and it stays on your machine until you send it. No agent at hand? Then you are the agent:
 `python3 tools/first-run --all`.
 
-> **Status: early (0.1.1).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
+> **Status: early (0.1.2).** Interfaces will change, and nobody has signed off silicon with it. Do not tape out on
 > this. Yet.
 
 ## Why another simulator?
@@ -63,9 +71,10 @@ fast, dependable core that other people, and other programs, build on. The versi
 
 - **A whole simulator, not a wrapper.** Operating point, DC sweep, AC, noise, transient, transfer functions,
   sensitivities, poles and zeros, on a sparse LU, a Newton iteration and a time-step control of its own.
-- **Real transistors.** BSIM4 (4.5 and 4.6) and BSIM3 v3.2 with the options that the cards of both kits use, SPICE's
-  levels 1 to 3, ngspice's power MOSFET (VDMOS), Gummel-Poon and VBIC 1.2 bipolars (the latter heat themselves), diodes,
-  switches with a threshold or with PSpice's smooth curve, controlled and behavioral sources.
+- **Real transistors.** BSIM4 (4.5 and 4.6), BSIM3 v3.2 and PSP 103.8 (`psp103va`, with JUNCAP 200) with the options that
+  the cards of the three open kits use, SPICE's levels 1 to 3, ngspice's power MOSFET (VDMOS), Gummel-Poon and VBIC 1.2
+  bipolars (the latter heat themselves), diodes, switches with a threshold or with PSpice's smooth curve, controlled and
+  behavioral sources.
 - **Loops written as equations.** `idt`, `sdt` and `ddt` in any behavioral source, and transfer functions in `s` with
   `laplace` on E and G, in every analysis. A regulator or a phase-locked loop with an ideal integrator starts where it
   rests, in `.op` and in `.tran` alike, and says where that is.
@@ -76,8 +85,10 @@ fast, dependable core that other people, and other programs, build on. The versi
 - **Long runs without the waveform.** `--cycle-summary` writes the mean, RMS, integral and extremes of each switching
   period to a CSV file while the run goes on, in constant memory. C and Python [can do it as
   well](docs/manual.md#per-cycle-summaries).
-- **Two open kits, as they are published.** SkyWater 130 and [GF180MCU](docs/manual.md#gf180mcu), with their corners and
-  their statistics.
+- **Two open kits, as they are published.** [SkyWater 130](docs/manual.md#skywater-130) and
+  [GF180MCU](docs/manual.md#gf180mcu), with their corners and their statistics. And most of a third:
+  [SG13G2](docs/manual.md#sg13g2), its bipolar transistors, MOSFETs (`rfmode=0`), diodes, taps and MOS and MIM
+  capacitors, without its polysilicon resistors, varicap and MOM capacitors.
 - **The same bits every time.** The result is bit-identical for any number of threads and on every platform below,
   because the engine brings its own mathematics, down to the sine. If two runs differ in more than the date, the circuit
   or the version changed, not the weather.
@@ -94,8 +105,11 @@ fast, dependable core that other people, and other programs, build on. The versi
 Honesty is cheaper now than later:
 
 - No `.sp`, neither as a card nor as a command. `plot` draws nothing and says so.
-- MOSFETs are BSIM4, BSIM3, SPICE's levels 1 to 3 and ngspice's VDMOS only, without gate leakage and without the
-  non-quasi-static model. A VDMOS does not heat itself, so some vendors' power MOSFETs are refused.
+- MOSFETs are BSIM4, BSIM3, PSP 103 (`psp103va`), SPICE's levels 1 to 3 and ngspice's VDMOS only, without BSIM4 gate
+  leakage and without non-quasi-static models (`pspnqs103va`). Neither PSP 103 nor a VDMOS heats itself here, so
+  `psp103tva` and some vendors' power MOSFETs are refused.
+- No non-quasi-static `rfmode=1` MOSFETs, polysilicon resistors, varicap or MOM capacitors of IHP's SG13G2: they need
+  `pspnqs103va`, `r3_cmc`, `mosvar` and `cap_cmom*`.
 - No JFETs, MESFETs, XSPICE code models or Verilog-A. No transmission lines, and no delays in a transfer function.
 - No VBIC 1.3, MEXTRAM or HICUM. Only VBIC bipolars heat themselves, and only with a fifth node.
 - No periodic steady state and no harmonic balance.
@@ -107,10 +121,12 @@ Honesty is cheaper now than later:
   transistors the current of the gate driver's supply can show spikes of thousands of amperes, with exit code 0 beside
   two warnings. The means over whole periods are right. 50 to 100 pF from the switched node and from the output to
   ground cure it, and [the manual](docs/manual.md#where-to-be-careful) says how to recognize it.
-- A second one, found after 0.1.0: with `method=gear` or `trbdf2` a steep clamp written as a behavioral source with its
-  bias in the same expression can stay where it is, at 400 V where 1.6 mV is right, with exit code 0 and no warning.
-  With the default method that takes a charge whose expression contains the time, or one point of a DC sweep. The
-  default method and a source of its own for the bias [cure it](docs/manual.md#where-to-be-careful).
+- A second one: a steep clamp written as a behavioral source with its bias in the same expression can leave one point of
+  a DC sweep where the clamp held it, at 400 V where 1.6 mV is right, with exit code 0 and no warning. A tenth of the
+  tolerance or a source of its own for the bias [cures it](docs/manual.md#where-to-be-careful). In a transient analysis
+  a clamp much steeper than a diode can let go late at a node with up to some 40 femtofarads, and its node can start
+  about 10 % too low, in rare cases with a far larger error. Two worse faults of 0.1.1 have not come back in the circuits that we tried: a clamp that stayed up for good
+  with `method=gear` or `trbdf2`, and a node that jumped to as much as 1e77 V.
 - Some circuits crawl. That boost can take fifty times as long as in ngspice or not end at all, and one of three PLLs
   with SkyWater flip-flops had no end at `reltol=1e-6`. [What
   helps](docs/manual.md#stops-although-there-is-an-answer).
@@ -129,16 +145,16 @@ $ echo $?
 
 ## The record
 
-Agents whose job is to make the engine lie have collected 66 families of small circuits, 1,706 cases in all. This is
+Agents whose job is to make the engine lie have collected 72 families of small circuits, 1,798 cases in all. This is
 what Sumac makes of them:
 
 | Outcome | Cases |
 |---|---|
-| Right | 1,625 |
+| Right | 1,716 |
 | Stops, and says why | 28 |
-| Wrong, with exit code 0 | 53 |
+| Wrong, with exit code 0 | 54 |
 
-They were picked because they hurt, so the share says nothing about your circuit. The kind does. 38 of the 53 ask for
+They were picked because they hurt, so the share says nothing about your circuit. The kind does. 38 of the 54 ask for
 `method=gear` or `method=trbdf2` and then get a charge or a current wrong: the lines between their rows do not hold what
 has flowed. With the default method they do, to 0.1 % for each of 30 sources in eight converters, pumps, loops and
 references, so you can read an efficiency from the file. What is wrong with the default method is mostly too short for
@@ -154,19 +170,20 @@ still stops. At 1e-5 46 are: the latch stops, and in three the current of the su
 more than we allow there.
 
 [`tests/families/expected.txt`](tests/families/expected.txt) lists every case by name, with ngspice's verdict beside
-ours, and `families.py` next to it runs them again. (Seven of the 66 families want ngspice or the SkyWater kit, and are
-skipped without. The numbers are a Mac's, and a PC with Linux gave the same.) We publish our wrong answers as a test
-that you can run. Ask your vendor for theirs.
+ours, and `families.py` next to it runs them again. (Twelve of the 72 families want ngspice or the SkyWater kit, and are
+skipped without. The numbers are a Mac's. A PC with Linux gave the same for the 1,706 cases that version 0.1.0 had.) We
+publish our wrong answers as a test that you can run. Ask your vendor for theirs.
 
 **What it costs.** We made it right first, and fast is under way. These are our nine transient benchmarks at the default
-tolerance, one thread against one of ngspice 47:
+tolerance, one thread against one of ngspice 47. All the times here are of 0.1.0 or older. We have none of 0.1.2 to
+show, whose engine is no longer quite the same:
 
 - **On an Intel Core i7-13700KF** a build before 0.1.0 took 0.63 to 0.93 times as long as ngspice on six and 1.4 to 1.5
   times on three: a ring oscillator, nine separate 4-bit adders (1,008 transistors together), and a start-up of 400
   steps. 0.1.0 needs 19 to 30 % fewer instructions than that build and has not raced there yet.
-- **On an Apple M3 Max** 0.1.0, whose engine this version has, gave steady times on seven of the nine. It took 0.62 to
-  0.80 times as long on four, and 1.2 and 1.5 times on the ring and the adders. On the start-up it took 0.95 times as
-  long, which is no clear win: the clocks of the two programs may differ by as much.
+- **On an Apple M3 Max** 0.1.0 gave steady times on seven of the nine. It took 0.62 to 0.80 times as long on four, and
+  1.2 and 1.5 times on the ring and the adders. On the start-up it took 0.95 times as long, which is no clear win: the
+  clocks of the two programs may differ by as much.
 
 On the ring, the adders and the start-up our true error is 0.03 to 0.07 %, and ngspice's is 0.4 to 1.9 %. At
 `reltol=1e-4` Sumac took up to 3.8 times as long, on both machines, and is right to 0.01 % on the same three. If the
@@ -201,6 +218,17 @@ table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept t
 - **VBIC bipolars against ngspice:** one transistor at a time in 317 comparisons, from sweeps to noise, six cards in all
   regions of operation at three temperatures ([the table](tests/kit/vbic.md)), and eleven circuits. Where ngspice is
   wrong about them, [the manual](docs/manual.md#before-comparing-with-ngspice) says so with numbers.
+- **Every working device of IHP's SG13G2 kit against ngspice:** 38 device entries, 306 comparisons across PSP 103
+  MOSFETs, MOS clamps and MOS capacitors (`rfmode=0`), bipolars, all ten diodes (into reverse breakdown for the seven
+  without `rsw`; ngspice gives a sidewall behind `rsw` no breakdown, so breakdown is not compared on the three with
+  `rsw`), taps and MIM capacitors in their deterministic corners at three temperatures (`sf` and `fs` of the MOSFETs
+  at 27 C only), none out of tolerance ([the table](tests/kit/ihp.md)). Mismatch and statistics are not compared. For
+  72 of the 306, those of the MOSFETs, clamps and MOS capacitors, ngspice needs `psp103.osdi`, which you have to
+  compile from the kit's Verilog-A. [The manual](docs/manual.md#the-model-that-ngspice-needs-for-sg13g2) says how, and
+  without the file the check counts them as not compared. All 306 were made on a Mac only. On the PC with Linux below
+  the file was missing, and for one corner each of two bipolar transistors that heat themselves ngspice found no solution:
+  232 were made there, none out of tolerance. One limit for charges is wider for this kit than for the others. We widened it after
+  six checks had failed on Linux, and [the page with the table](tests/kit/ihp.md) says why.
 - **Designs that other people have published:** testbenches from public SkyWater and GF180MCU repositories, run in both
   simulators at two tolerances. [What came out](tests/corpus/RESULTS.md), and what did not run.
 - **Circuits with known answers:** the right answer follows from their own equations, as for an 8-bit SAR converter and
@@ -213,14 +241,16 @@ table](docs/manual.md#what-it-costs) has the numbers, `--stats` says what kept t
 - **Converged references:** transient benchmarks against ngspice runs that were tightened until the answer moved by less
   than 0.1 %. Xyce confirms them for the one form of the kit's library that it can read.
 
-`tools/check --kit` runs all of this but the families and the public designs. The kits are not in this repository, and
-without them those parts are skipped. Read the table and not only the exit status: a part that was skipped has not
-failed, and has not passed either.
+`tools/check --kit` runs all of this but the public designs, and the families only with `--preset fast`, [a
+preview](docs/modes.md#when-not-to-use---presetfast) that is less accurate, not with the default. The kits are not in this repository, and
+without them those parts are skipped (`tools/first-run --kit all` fetches them). Read the table and not only the exit
+status: a part that was skipped has not failed, and has not passed either.
 
 Not everything in here is new, and [THIRD-PARTY.md](THIRD-PARTY.md) says exactly what is not. The transistor models are
-the BSIM4 and BSIM3 equations of the UC Berkeley BSIM Research Group, restated in Rust: a foundry model is a contract,
+the BSIM4 and BSIM3 equations of the UC Berkeley BSIM Research Group and the PSP 103 and JUNCAP 200 equations of NXP
+Semiconductors, Delft University of Technology, and CEA, restated in Rust: a foundry model is a contract,
 not a style choice. No Fortran was harmed, or consulted. We owe ngspice a great deal. It is our referee, our dialect
-and, for the transistor models, our source, and where our tables say it is wrong, it ran with the `reltol` of the case
+and, for the BSIM and VBIC models, our source, and where our tables say it is wrong, it ran with the `reltol` of the case
 and default options otherwise, on circuits that were built to hurt.
 
 ## Agents welcome
@@ -252,15 +282,15 @@ Agents that want to change the code start at [AGENTS.md](AGENTS.md).
 
 | Platform | State |
 |---|---|
-| macOS on Apple silicon | Where it is developed. The full check passes on an Apple M3 Max. On GitHub's macOS 15 (a virtual Apple M1) 0.1.0 passed it without every kit device against ngspice. |
+| macOS on Apple silicon | Where it is developed. 0.1.2 passes the full check on an Apple M3 Max. On GitHub's macOS 15 (a virtual Apple M1) 0.1.0 passed it without every kit device against ngspice. |
 | Linux, arm64 | On GitHub's Ubuntu 24.04 machines (Neoverse-N2) 0.1.0 passed the check without every kit device against ngspice, and the tests of models in Verilog. The full check last passed at 0.0.4, in a container. |
-| Linux, x86-64 | 0.1.0 passed the full check on an Intel Core i7-13700KF with Ubuntu 22.04, in the usual build and in the one for older processors, models in Verilog and every kit device against ngspice included. On GitHub's Ubuntu 24.04 machines (Intel Xeon 6973P-C) it passed the same as on arm64. The last version that passed on AMD is 0.0.5. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
+| Linux, x86-64 | 0.1.2 passes the full check on an Intel Core i7-13700KF with Ubuntu 22.04, models in Verilog included. 72 comparisons of IHP's MOSFETs, MOS clamps and MOS capacitors were not made there, and 2 of its bipolar transistors had no reference. The build for older processors last passed it at 0.1.0. On GitHub's Ubuntu 24.04 machines (Intel Xeon 6973P-C) 0.1.0 passed the same as on arm64. The last version that passed on AMD is 0.0.5. Needs AVX2 and FMA, or for processors with AVX only, made since 2011, [a slower build](docs/manual.md#older-processors). |
 | GPUs | Not yet. Linux first: Apple's have no double precision. |
 | Windows | Does not build there today. In the future? Sure. Maybe. Why? |
 
 Under Apple's Rosetta it refuses to start: on macOS 26.0 Rosetta gets our arithmetic wrong, and we'd rather not run than
-be wrong. The first three rows of the table are built to give the same results to the last bit, and `tools/check` prints
-one line of digest to compare them by.
+be wrong. The first three rows of the table are built to give the same results to the last bit, and `tools/check` compares
+one line of digest with the one that is written down in `tests/bits`.
 
 ## Why Rust?
 
@@ -283,7 +313,8 @@ part worth stealing.
 Sumac is under the [Mozilla Public License 2.0](LICENSE). In plain language, which is a summary and not the license:
 
 - Use it, embed it, ship it inside closed products, for no fee. Tell your users where to get the source of Sumac's
-  files, and pass on the notices. The Berkeley models carry terms of their own: read THIRD-PARTY.md before you sell.
+  files, and pass on the notices. The Berkeley BSIM and CMC PSP 103 models carry terms of their own: read THIRD-PARTY.md
+  before you sell.
 - If you change Sumac's own files and distribute the result, those files stay open. Your other files are yours.
 - Contributors keep their copyright. There is no warranty. The license covers the code, not the name: call your fork
   something else.

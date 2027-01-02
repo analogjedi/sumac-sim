@@ -284,4 +284,12 @@ fn no_program_is_started() {
             assert!(!text.contains(word), "{}: {word}", path.display());
         }
     }
+    // `osdi` and `pre_osdi` warn once and let built-in models run; other code loaders remain refused.
+    let osdi = block("pre_osdi psp103.osdi\nosdi r3_cmc.osdi\necho ok");
+    assert_eq!((osdi.ended.failed, osdi.out.as_str()), (0, "ok\n"), "{}", osdi.err);
+    assert_eq!(osdi.ended.told, ["d:1: 'osdi' has no effect: compiled Verilog-A models are not loaded"]);
+    let plain_osdi = block("osdi r3_cmc.osdi\necho ok");
+    assert_eq!(plain_osdi.ended.told, ["d:1: 'osdi' has no effect: compiled Verilog-A models are not loaded"]);
+    let refused = block("codemodel x.cm\nuse y");
+    assert_eq!(refused.ended.failed, 2, "{}", refused.err);
 }

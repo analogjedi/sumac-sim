@@ -104,6 +104,40 @@ is the sum of current times voltage over the network, and the temperature enters
 find why its small signals differ, and nothing was taken from it. The files of the folder about the safe operating area
 (`vbicsoachk.c`) and about KLU (`vbicbindCSC.c`) were not used.
 
+## PSP 103 and JUNCAP 200 equations
+
+- Kind: translation
+- Source: PSP 103.8.2 and JUNCAP 200.6.2 Verilog-A reference files (`psp103.va`, `Common103_macrodefs.include`,
+  `PSP103_parlist.include`, `PSP103_scaling.include`, `PSP103_macrodefs.include`, `PSP103_module.include`,
+  `JUNCAP200_parlist.include`, `JUNCAP200_varlist.include`, `JUNCAP200_InitModel.include`, `JUNCAP200_macrodefs.include`
+  and `releasenotesPSP103.8.2.txt`), co-developed by NXP Semiconductors, Delft University of Technology, and CEA
+  (with earlier work by NXP Semiconductors and Arizona State University), as distributed in IHP's open SG13G2 kit
+  (`https://github.com/IHP-GmbH/IHP-Open-PDK`, `ihp-sg13g2/libs.tech/verilog-a/psp103`).
+- Terms: the copyright notice of `psp103.va` and the Silicon Integration Initiative (Si2) Compact Model Coalition
+  In-Code Statement in `releasenotesPSP103.8.2.txt`, which grants its license "subject to the following restrictions".
+  There are four: not to charge for the "NXP Semiconductors, Delft University of Technology, and CEA-developed code
+  itself", though one "may charge for additions, extensions, or support"; to acknowledge the three in the product
+  documentation of "any product based on the software"; that source code and documentation passed on "must retain the
+  copyright notice, disclaimer, and list of conditions"; and that binaries passed on "must reproduce" the same three "in
+  the documentation and/or other materials provided with the distribution".
+- Notice: `crates/sumac-psp103/LICENSE-PSP103`, with the copyright notice and
+  the Si2 Compact Model Coalition In-Code Statement as they are.
+- Paths:
+  - `crates/sumac-psp103/src/batch.rs`
+  - `crates/sumac-psp103/src/card.rs`
+  - `crates/sumac-psp103/src/equations.rs`
+  - `crates/sumac-psp103/src/juncap.rs`
+  - `crates/sumac-psp103/src/lib.rs`
+  - `crates/sumac-psp103/src/macros.rs`
+  - `crates/sumac-psp103/src/report.rs`
+  - `crates/sumac-psp103/src/scaling.rs`
+
+The parameter lists with their defaults and ranges, the local, global and binning scaling rules, the mechanical stress
+and well-proximity adaptations, the temperature scaling, the surface-potential, current, charge and noise equations of
+quasi-static PSP 103.8.2 (`psp103va`), and the full and express junction models of JUNCAP 200.6.2 are translated into
+branchless SIMD Rust using dual numbers for derivatives. The batch layout, node collapsing and step limiting are
+Sumac's own.
+
 ## ngspice: limiting of Newton steps
 
 - Kind: translation
@@ -295,6 +329,8 @@ head of a subcircuit, in the page about its dialect and in the inputs of the tes
 results that the foundry publishes with the kit one drain current, in `side_walls.rs`, and in `foundry.md` how far
 Sumac and ngspice are from all of them. A comparison of every run of six words in the files that name the kit with
 the text of its netlists and documents found nothing else. The circuits in `examples/gf180` were written for Sumac.
+`tools/first-run --kit gf180` fetches four files of the kit and its license from the address above. It holds their names
+and their SHA-256.
 
 ## Results computed with ngspice and Xyce
 
@@ -324,19 +360,25 @@ the text of its netlists and documents found nothing else. The circuits in `exam
   - `tests/kit/classic.md`
   - `tests/kit/classic.points`
   - `tests/kit/vbic.md`
+  - `tests/kit/ihp.md`
   - `tests/kit/ihp_hbt.md`
   - `tests/vbic/references/*.json`
   - `tests/foundry/foundry.md`
   - `tests/corpus/RESULTS.md`
   - `tests/families/expected.txt`
+  - `tests/families/expected-fast.txt`
+  - `tests/power/references.txt`
   - `tests/targets/references.txt`
 
 Where the circuits use the SKY130 or the GF180MCU kit, the results also depend on its models; see the entries
 above.
 
-`tests/kit/ihp_hbt.md` holds differences between two programs that read three files of IHP's open SG13G2 kit
-(Apache-2.0). None of its cards or files is in this repository. The six cards in `tests/kit/vbic` and those in
-`tests/vbic` were made up for the tests.
+`tests/kit/ihp_hbt.md` and `tests/kit/ihp.md` hold differences between two programs that read files of IHP's open
+SG13G2 kit (Apache-2.0, "Copyright 2023 IHP PDK Authors", https://github.com/IHP-GmbH/IHP-Open-PDK at commit
+e73adb4045731ddec21634146d536380057f6a26). None of its cards or files is in this repository. `tools/first-run --kit
+ihp` fetches its 38 model files for ngspice and its license from there, and holds their names and their SHA-256.
+The circuits in `examples/ihp` and `examples/sky130` were written for Sumac. The six cards in
+`tests/kit/vbic` and those in `tests/vbic` were made up for the tests.
 
 ## Public designs used as a test corpus
 
@@ -459,7 +501,10 @@ The numeric constants and every run of six words of the tracked files were compa
 regression suite. No constant is shared with Xyce alone. The runs of words that both have are: the license texts
 and notices that the notice files hold, which Xyce holds as well; names of BSIM parameters with their values, in
 the order in which model cards give them; lines of the Berkeley BSIM4 code in the two patches, which Xyce has in
-its own BSIM4 model and which reached Sumac from ngspice (above); lines of netlists such as `l 0 0 w 0 0`; runs
+its own BSIM4 model and which reached Sumac from ngspice (above); names, parameters with their defaults and formulas
+of PSP 103 and JUNCAP 200 in `crates/sumac-psp103` and in the cards of `tests/bits/decks/cards.cir`, which Xyce has in
+code that comes from the Verilog-A of the same authors and which reached Sumac from the files in IHP's kit (above);
+lines of netlists such as `l 0 0 w 0 0`; runs
 of digits; and phrases that manuals of SPICE simulators have in common, such as "flows from the positive node
 through". Xyce occurs in three ways: `tests/referee` runs it, when it is installed, as a second simulator to
 compare with; `docs/spec/cosim.md` describes its C interface; a few documents name it.
@@ -475,6 +520,7 @@ the same.
 
 ## What is not here
 
-The repository holds no file and no data of a foundry kit other than the open SKY130 kit, and of the open GF180MCU
-kit no more than its entry above says: every data file is in one of the entries. The rule is in
+The repository holds no file and no data of a foundry kit other than the open SKY130 kit, of the open GF180MCU
+kit no more than its entry above says, and of IHP's open SG13G2 kit the names of its devices, files, sections and
+parameters and a few single values that tests, examples and the manual mention: every data file is in one of the entries. The rule is in
 `docs/architecture.md`: "Confidential foundry files never enter this repository, its tests or its issue tracker."

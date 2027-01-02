@@ -363,7 +363,10 @@ fn hard_operating_points_are_found() {
     close(solve(b)[o as usize], -VT * (1e5f64 + 1.0).ln(), "logarithmic amplifier");
 
     // The heart of a bandgap reference: both branches carry VT ln 8 / 1 kohm. A
-    // start-up current rules out the state in which nothing flows.
+    // start-up current rules out the state in which nothing flows. More voltage at the
+    // output lifts `x2`, behind its resistor, more than `x1`, so `x2` has to be at the
+    // inverting input. With the two exchanged there is a solution as well, at 1.177086 V, but
+    // no circuit stays there.
     let mut b = Bench::new();
     let (x1, x2, y, o) = (b.node("x1"), b.node("x2"), b.node("y"), b.node("out"));
     b.r(o, x1, 1e4);
@@ -372,9 +375,11 @@ fn hard_operating_points_are_found() {
     b.r(x2, y, 1e3);
     b.diode(y, 0, &[("is", 8e-15)]);
     b.i(0, x1, Source::dc(1e-9));
-    amplifier(&mut b, x2, x1, o, 1e5);
+    amplifier(&mut b, x1, x2, o, 1e5);
     let x = solve(b);
     close((x[o as usize] - x[x2 as usize]) / 1e4, VT * 8f64.ln() / 1e3, "bandgap core");
+    // From ngspice 47.
+    assert!((x[o as usize] - 1.176770).abs() < 1e-5, "bandgap core: {}", x[o as usize]);
 }
 
 /// A run without `uic` starts from the waveforms at time 0. A DC value given

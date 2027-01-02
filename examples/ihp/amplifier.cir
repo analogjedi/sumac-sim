@@ -1,0 +1,60 @@
+* A differential amplifier of IHP's SiGe transistors: 14 dB up to 79 GHz, and what their heat
+* does to the gain.
+*
+*   sumac run examples/ihp/amplifier.cir --raw amplifier.raw
+*   python3 examples/look.py amplifier.raw out
+*   python3 examples/look.py amplifier.raw out 1g
+*   python3 examples/look.py amplifier.raw x1.t
+*
+* IHP in the environment names the folder of the kit SG13G2 with cornerHBT.lib:
+* python3 tools/first-run --kit ihp fetches it and prints the line that does so.
+*
+* Look for:
+*
+* the speed  |v(out)| is 4.94 at 1 GHz, which is 13.9 dB, and 3 dB less at 79.0 GHz. Every
+*            output drives 20 fF.
+* the heat   v(x1.t) in the operating point: by 12.2 K a transistor of the pair is warmer than
+*            the chip around it. By hand: 2.5 mA times 1.5 V, times 3260 K/W.
+* the step   The gain is 5.87 at 1 kHz. A slow signal warms the two halves in turn, and the
+*            warmer one conducts better. The heat has a time constant of 5.2 ns and cannot
+*            follow a fast one. Without the heat, with selft=0 on each transistor, the gain
+*            is 5.04 at 1 kHz as at 1 GHz.
+* the bill   11.0 mA from 2.5 V
+*
+* ngspice 47 has 4.27 at 1 kHz. In its AC analysis the heat has the wrong sign: its own DC sweep
+* has a slope of 5.87. With selft=0 both programs agree in all digits that they print.
+*
+* The corners: with hbt_bcs instead of hbt_typ it is 5.46 at 1 GHz and 89.6 GHz, and with
+* hbt_wcs 4.50 and 70.4 GHz.
+*
+* The load resistors and the current sources are ideal. The kit's MOSFETs work (with rfmode=0),
+* while its resistors of polysilicon do not have their model in Sumac yet and stop with an error.
+*
+* The cards of the kit name 1.6 V as the most between collector and emitter, and no message comes
+* when it is more. Here it is 1.5 V.
+
+.lib "$IHP/cornerHBT.lib" hbt_typ
+
+vcc vcc 0 2.5
+vip ip  0 1.6 ac 0.5
+vin in  0 1.6 ac -0.5
+
+* The pair, with 2.5 mA in each half.
+x1 c1 ip e 0 npn13G2 Nx=4
+x2 c2 in e 0 npn13G2 Nx=4
+it e  0  5m
+r1 vcc c1 100
+r2 vcc c2 100
+* The followers, and what hangs on them.
+x3 vcc c1 om 0 npn13G2 Nx=4
+x4 vcc c2 op 0 npn13G2 Nx=4
+i3 om 0 3m
+i4 op 0 3m
+cm om 0 20f
+cp op 0 20f
+* The output as one voltage.
+eout out 0 op om 1
+
+.op
+.ac dec 20 1k 1t
+.end

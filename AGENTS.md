@@ -1,6 +1,6 @@
 # For agents
 
-Sumac is a circuit simulator kernel in Rust: fifteen crates, a C interface, a Python package and a command.
+Sumac is a circuit simulator kernel in Rust: sixteen crates, a C interface, a Python package and a command.
 
 ## If you were asked to install Sumac, try it or measure it
 
@@ -28,8 +28,8 @@ the path of this folder has a blank in it: the report says where that went.
   in" in `docs/manual.md` has the commands for a virtual environment.
 - **Models in Verilog** want a newer Verilator and Icarus than Ubuntu has up to 26.04: "Getting Verilator and Icarus" in
   `docs/manual.md` has the commands. Without them our tests of such models do not run, and all else works.
-- **It takes longer than most shell tools wait**: 10 to 30 minutes with `--all` on a fast machine and 50 to 95 with few
-  cores, most of it our own tests, and a few minutes without. Run it in the background and read what it prints: it says
+- **It takes longer than most shell tools wait**: 35 to 45 minutes with `--all` on a fast machine and well over an
+  hour, perhaps more than two, with few cores, most of it our own tests, and a few minutes without. Run it in the background and read what it prints: it says
   what comes, and how long each part took. If your shell ends it, start it again. It keeps what is there already.
 - **It needs the network** for the clone, for Rust and for two downloads, whose digests it checks. If your sandbox has
   none, ask for it. It needs no other rights.
@@ -46,6 +46,13 @@ the path of this folder has a blank in it: the report says where that went.
   `python3 examples/look.py out.raw` shows the result. "Coming from ngspice" in `docs/manual.md` says what is
   different here. If Sumac stops, its message says what it does not know. The SkyWater models are now in
   `target/first-run/root/deps/open_pdks-sky130A/sky130A/libs.tech/ngspice/sky130.lib.spice`.
+- **If they work with another open kit**, or want nothing but a kit: `python3 tools/first-run --kit gf180` fetches
+  GlobalFoundries' GF180MCU, `--kit ihp` IHP's SG13G2, `--kit sky130` SkyWater's, and `--kit all` all three. It
+  builds nothing, and prints the lines that run an example: run those. Never say that SG13G2 is supported
+  without saying what is still missing: its bipolar transistors, MOSFETs (with the default `rfmode=0`), diodes, taps and
+  MOS and MIM capacitors work, while `rfmode=1`, its polysilicon resistors, varicap and MOM capacitors stop with an
+  error. "Three open kits" in `docs/manual.md` has the table and the traps.
+  `tools/check --kit` is something else, see below.
 
 The rest of this file is for those who want to change the code.
 
@@ -59,12 +66,13 @@ tools/check
 ```
 
 The first gives `target/release/sumac` and `target/release/libsumac_capi.*`, the second runs the tests of one crate, the
-third all tests of the workspace, the last everything this machine can run. Two of its parts hold the bipolar model
-VBIC 1.2 against ngspice: "VBIC model" one transistor, for which it needs ngspice, and "VBIC circuits" eleven circuits
-with stored results. `--kit` adds every device of the SkyWater 130 and GF180MCU kits, SPICE's MOSFET levels 1 to 3 and
-the VDMOS on cards of our own, six VBIC cards of our own and the bipolar transistors of IHP's SG13G2 kit, whose three
-files lie where `SUMAC_IHP_HBT` says. Read the table that `tools/check` prints, not only its exit status: what was
-skipped or did not run has not passed.
+third all tests of the workspace, the last everything this machine can run. Two of its parts hold the bipolar model VBIC
+1.2 against ngspice: "VBIC model" one transistor, for which it needs ngspice, and "VBIC circuits" eleven circuits with
+stored results. `--kit` adds every device of the SkyWater 130 and GF180MCU kits, SPICE's MOSFET levels 1 to 3 and the
+VDMOS on cards of our own, six VBIC cards of our own and the working devices of IHP's SG13G2 kit. It fetches no kit:
+`tools/first-run --kit all` does, and `SUMAC_REFEREE_ROOT="$PWD/target/first-run/root"` says where they are. The
+MOSFETs of SG13G2 are compared only if ngspice has `psp103.osdi`, and the manual says how to compile that. Read the
+table that `tools/check` prints, not only its exit status: what was skipped or did not run has not passed.
 
 ## The contract
 
@@ -76,7 +84,7 @@ some of them right. It must not add one.
 
 - `docs/architecture.md`: how the engine works, and the rules for contributors. Read it before you touch the engine.
 - `docs/manual.md`: what Sumac reads, every interface, every option, the known defects.
-- MOSFET models: `crates/sumac-bsim4`, and in `crates/sumac-models/src` `bsim3.rs`, `mos1.rs`, `mos2.rs` and
+- MOSFET models: `crates/sumac-bsim4`, `crates/sumac-psp103`, and in `crates/sumac-models/src` `bsim3.rs`, `mos1.rs`, `mos2.rs` and
   `mos3.rs`, whose transistor around the channel is in `mosfet.rs`, their old gate capacitances in `meyer.rs` and their
   card, sizes, junctions and noise in `mos_parts.rs`, and `vdmos.rs`, the power MOSFET. A capacitance that is the
   derivative of no charge counts along the way ("Transient analysis" in the architecture). Never use the memory of a

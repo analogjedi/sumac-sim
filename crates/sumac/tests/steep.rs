@@ -507,3 +507,381 @@ fn a_contradiction_is_reported() {
     let e = run(deck, 1e-3).map(|_| ()).unwrap_err();
     assert!(e.contains("back and forth at t = 2.0") && e.contains("v(y)"), "{e}");
 }
+
+/// A steep behavioural clamp carrying a large constant bias in the same equation lets go in
+/// every integration method (including `preset=fast` and undrawn `trap` with a time-varying
+/// charge) when the extra 5 mA end, with or without small node capacitance.
+#[test]
+fn a_clamp_with_bias_in_one_equation_lets_go_in_all_methods() {
+    let time_cap = "Cq q 0 q='1p*v(q)*(1+0.05*sin(1e6*time))'\nRq q 0 1k\n";
+    for (mode_opts, extra) in [
+        ("method=trap", ""),
+        ("method=gear", ""),
+        ("method=trbdf2", ""),
+        ("method=trap", time_cap),
+    ] {
+        for volts in [0.02585, 0.00025865] {
+            for reltol in [1e-2, 1e-3] {
+                for (cap_line, cap) in [("", 0.0), ("C1 1 0 10f\n", 1e-14), ("C1 1 0 1p\n", 1e-12)] {
+                    let deck = format!(
+                        "offset\nI2 0 1 10\nI1 0 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 0 1.6meg\n\
+                         B1 1 0 I = 10 + 1e-9*(exp(min((v(1)-400)/{volts}, 700)) - 1)\n\
+                         {cap_line}{extra}.options {mode_opts}\n.tran 10n 30u\n.end\n"
+                    );
+                    let p = run(&deck, reltol).unwrap_or_else(|e| panic!("{mode_opts} v={volts} r={reltol} cap={cap}: {e}"));
+                    let (t, v) = (p.columns[0].as_slice(), p.signal("v(1)").unwrap());
+                    if cap == 0.0 {
+                        for (&tk, &vk) in t.iter().zip(v).filter(|(&tk, _)| tk >= 1.001e-6) {
+                            assert!(
+                                vk.abs() < 0.05,
+                                "{mode_opts} v={volts} r={reltol}: stayed at {vk} V at t={tk:e} s"
+                            );
+                        }
+                    }
+                    let last_t = *t.last().unwrap();
+                    let last_v = *v.last().unwrap();
+                    let truth = if cap > 0.0 { 400.0 * (-(last_t - 1.001e-6) / (1.6e6 * cap)).exp() } else { 0.0 };
+                    assert!(
+                        (last_v - truth).abs() < 0.5,
+                        "{mode_opts} v={volts} r={reltol} cap={cap}: ended at {last_v} V instead of {truth} V"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Adding and subtracting a temperature or rail offset inside a behavioural conductance
+/// leaves sub-picovolt internal rounding that exceeds `abstol` across a milliohm, without
+/// stopping `gear`, `trbdf2`, `preset=fast`, or undrawn `trap` when a charge contains `time`.
+#[test]
+fn coarse_rounding_inside_a_behavioural_law_does_not_stop_an_undrawn_run() {
+    let time_cap = "Cq q 0 q='1p*v(q)*(1+0.05*sin(1e6*time))'\nRq q 0 1k\n";
+    let laws = [
+        ("kelvin_1m", "V1 s 0 pulse(0 1 0.2u 50n 50n 0.5u 1u)\nR1 s a 1\nC1 a 0 1n\nB1 a 0 I = ((v(a)+273.15)-273.15)/1m\n"),
+        ("offset_1k_100s", "V1 s 0 pwl(0 0 0.5u 1 1.5u 0)\nR1 s a 10\nC1 a 0 100p\nB1 a 0 I = 100*((v(a)+1e3)-1e3)\n"),
+    ];
+    for (name, body) in laws {
+        for (opts, extra) in [
+            ("method=gear", ""),
+            ("method=trbdf2", ""),
+            ("method=trap", time_cap),
+        ] {
+            for reltol in [1e-3, 1e-4] {
+                let deck = format!("{name}\n{body}{extra}.options {opts}\n.tran 10n 2u\n.end\n");
+                let p = run(&deck, reltol).unwrap_or_else(|e| panic!("{name} ({opts}, reltol={reltol}): {e}"));
+                let (lo, hi) = range(&p, "v(a)");
+                assert!(lo > -1e-3 && hi < 2e-3, "{name} ({opts}): v(a) out of range [{lo}, {hi}]");
+            }
+        }
+    }
+}
+
+/// Six smooth-max ideal diodes blocking 400 V at rest have near-zero slope and ~50 pA of
+/// internal square-root rounding; undrawn methods finish cleanly without extra evaluations
+/// at every quiet step.
+#[test]
+fn smooth_blocking_diodes_at_rest_take_no_second_looks() {
+    let time_cap = "Cq q 0 q='1p*v(q)*(1+0.05*sin(1e6*time))'\nRq q 0 1k\n";
+    let mut diodes = String::from("smooth diodes\nVr r 0 400\n");
+    for k in 1..=6 {
+        diodes.push_str(&format!(
+            "V{k} s{k} 0 {k}\nR{k} s{k} a{k} 1k\nC{k} a{k} 0 1p\n\
+             B{k} a{k} r I = 0.5*((v(a{k},r)-0.7)+sqrt((v(a{k},r)-0.7)^2+1e-6))/1m\n"
+        ));
+    }
+    for (opts, extra, max_work) in [
+        ("method=gear", "", 450),
+        ("method=trbdf2", "", 900),
+        ("method=trap", time_cap, 500),
+    ] {
+        let deck = format!("{diodes}{extra}.options {opts} reltol=1e-3\n.tran 10n 2u\n.end\n");
+        let res = Design::parse(&deck, Path::new("smooth.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert!(res.error().is_none(), "{opts}: {:?}", res.error());
+        let w = res.stats.analyses[0].work;
+        assert!(
+            w.evaluations + w.checks <= max_work,
+            "{opts}: evaluations={} checks={} exceeded {max_work}",
+            w.evaluations,
+            w.checks
+        );
+    }
+}
+
+/// Neither a linear term in the node's own voltage (`E` regulator or parallel `G` + `B`)
+/// nor a `V=` behavioural clamp followed by a high-gain transconductance stage masks the
+/// exponential wall on undrawn steps.
+#[test]
+fn a_linear_term_or_gain_stage_does_not_hide_a_behavioural_clamp() {
+    let wall = "1e-9*(exp(min((v(1)-400)/0.00025865, 700)) - 1)";
+    let time_cap = "Cq q 0 q='1p*v(q)*(1+0.05*sin(1e6*time))'\nRq q 0 1k\n";
+    let cases = [
+        (
+            "e_reg_0p1",
+            format!("I2 0 1 10\nE1 e 0 vol='v(1) - 0.1*(10 + {wall})'\nRs 1 e 0.1\n"),
+        ),
+        (
+            "e_reg_10_10f",
+            format!("I2 0 1 10\nC1 1 0 10f\nE1 e 0 vol='v(1) - 10*(10 + {wall})'\nRs 1 e 10\n"),
+        ),
+        (
+            "lin_0p05",
+            format!("Glin 0 1 1 0 0.05\nB1 1 0 I = 0.05*v(1) + {wall}\n"),
+        ),
+        (
+            "v_wall_g1000",
+            format!("I2 0 1 10\nB2 c 0 V = 1e-3*(10 + {wall})\nG1 1 0 c 0 1000\n"),
+        ),
+    ];
+    for (name, clamp) in &cases {
+        for (opts, extra) in [
+            ("method=gear", ""),
+            ("method=trbdf2", ""),
+            ("method=trap", time_cap),
+        ] {
+            for reltol in [1e-2, 1e-3] {
+                let deck = format!(
+                    "{name}\nI1 0 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 0 1.6meg\n\
+                     {clamp}{extra}.options {opts}\n.tran 10n 3u\n.end\n"
+                );
+                let p = run(&deck, reltol).unwrap_or_else(|e| panic!("{name} ({opts}, reltol={reltol}): {e}"));
+                let last_v = *p.signal("v(1)").unwrap().last().unwrap();
+                assert!(
+                    last_v.abs() < 0.05,
+                    "{name} ({opts}, reltol={reltol}): ended at {last_v} V instead of ~1.6 mV"
+                );
+            }
+        }
+    }
+}
+
+/// Smooth-max blocking diodes on weakly held nodes (100 kohm to 10 Mohm) without
+/// capacitors or with 10 pF turn picoampere expression rounding into microvolts at
+/// the node. Because the undeclared remainder check only iterates on while corrections
+/// make monotonic headway and tracks sign-reversing rounding noise locally around each
+/// operating value, `gear`, `trbdf2`, and undrawn `trap` finish cleanly without extra
+/// evaluations at rest, while `1 uV` per e-fold exponential walls still walk off the
+/// wall and let go.
+#[test]
+fn smooth_blocking_diodes_on_weak_nodes_finish_and_microvolt_walls_let_go() {
+    let time_cap = "Cq q 0 q='1p*v(q)*(1+0.05*sin(1e6*time))'\nRq q 0 1k\n";
+    let mut five = String::from("block five\nVr r 0 48\n");
+    for k in 0..5 {
+        let vs = 1.0 + 0.1 * k as f64;
+        five.push_str(&format!(
+            "V{k} s{k} 0 {vs:.1}\nR{k} s{k} a{k} 10meg\n\
+             B{k} a{k} r I = 0.5*(v(a{k},r)+sqrt(v(a{k},r)^2+1e-12))/10m\n"
+        ));
+    }
+    for (opts, extra) in [
+        ("method=gear", ""),
+        ("method=trbdf2", ""),
+        ("method=trap", time_cap),
+    ] {
+        let deck = format!("{five}{extra}.options {opts}\n.tran 100n 20u\n.end\n");
+        let res = Design::parse(&deck, Path::new("five.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert!(res.error().is_none(), "five ({opts}): {:?}", res.error());
+        let a0 = *res.plots[0].signal("v(a0)").unwrap().last().unwrap();
+        assert!((a0 - 1.0).abs() < 1e-3, "five ({opts}): v(a0) = {a0}");
+        let w = res.stats.analyses[0].work;
+        assert!(w.evaluations <= 1500, "five ({opts}): evaluations = {}", w.evaluations);
+    }
+
+    for (count, cap, tran, max_evals) in [
+        (25, "", ".tran 100n 20u", 1000),
+        (20, "10p", ".tran 100u 40m", 1500),
+    ] {
+        let mut many = format!("block {count}\nVr r 0 400\n");
+        for k in 0..count {
+            let vs = 1.0 + 0.1 * k as f64;
+            many.push_str(&format!("V{k} s{k} 0 {vs:.1}\nR{k} s{k} a{k} 100k\n"));
+            if !cap.is_empty() {
+                many.push_str(&format!("C{k} a{k} 0 {cap}\n"));
+            }
+            many.push_str(&format!("B{k} a{k} r I = 0.5*(v(a{k},r)+sqrt(v(a{k},r)^2+1e-6))/1m\n"));
+        }
+        let deck = format!("{many}.options method=gear\n{tran}\n.end\n");
+        let res = Design::parse(&deck, Path::new("many.cir"), &LoadOptions::default()).unwrap().run().unwrap();
+        assert!(res.error().is_none(), "many {count} ({cap}): {:?}", res.error());
+        let w = res.stats.analyses[0].work;
+        assert!(
+            w.evaluations <= max_evals,
+            "many {count} ({cap}): evaluations = {} > {max_evals}",
+            w.evaluations
+        );
+    }
+
+    for (opts, extra) in [
+        ("method=gear", ""),
+        ("method=trbdf2", ""),
+        ("method=trap", time_cap),
+    ] {
+        let deck = format!(
+            "one_uv\nI1 0 1 pwl(0 5m 1u 5m 1.001u 0)\nRL 1 0 1.6meg\nI2 0 1 10\n\
+             B1 1 0 I = 10 + 1e-9*(exp(min((v(1)-400)/1e-6, 700)) - 1)\n\
+             {extra}.options {opts}\n.tran 10n 3u\n.end\n"
+        );
+        let p = run(&deck, 1e-3).unwrap_or_else(|e| panic!("one_uv ({opts}): {e}"));
+        let last_v = *p.signal("v(1)").unwrap().last().unwrap();
+        assert!(last_v.abs() < 0.05, "one_uv ({opts}): ended at {last_v} V");
+    }
+}
+
+/// Clamps that start off, are pulsed into conduction (or sit behind rounding noise first
+/// and are pulsed onto a wall later), and then have their drive removed must still be
+/// checked and let go. Covers smooth-max, square-law, early-noise-then-exponential, and a
+/// piecewise-linear diode inside an E source across `gear`, `trbdf2`, and undrawn `trap`.
+#[test]
+fn a_pulsed_clamp_with_bias_switches_on_and_lets_go() {
+    let time_cap = "Cq qq 0 q='1p*v(qq)*(1+0.05*sin(1e6*time))'\nRqq qq 0 1k\n";
+    let cases: [(&str, &str, f64, f64); 4] = [
+        (
+            "pulsed_smooth_12v",
+            "I1 0 1 pulse(0 5m 0.2u 1n 1n 0.8u 100u)\nI2 0 1 1\nRL 1 0 1meg\n\
+             B1 1 0 I = 1 + 0.5*((v(1)-12)+sqrt((v(1)-12)^2+1e-6))/10m\n",
+            -1.81025,
+            0.02,
+        ),
+        (
+            "pulsed_square_48v",
+            "I1 0 1 pulse(0 5m 0.1u 100n 100n 0.8u 100u)\nI2 0 1 10\nRL 1 0 100k\n\
+             B1 1 0 I = 10 + max(v(1)-48, 0)^2 * 1000\n",
+            0.0,
+            0.02,
+        ),
+        (
+            "early_noise_then_exp_400v",
+            "I1 0 1 pwl(0 0 1u 0 1.001u 5m 2u 5m 2.001u 0)\nRL 1 0 1.6meg\nI2 0 1 10\n\
+             B1 1 0 I = 10 + 1e-9*(exp(min((v(1)-400)/0.0258649, 700)) - 1)\n\
+             Vr r 0 500\nB2 1 r I = 0.5*(v(1,r)+sqrt(v(1,r)^2+1e-6))/1m\n",
+            -0.797118,
+            0.02,
+        ),
+        (
+            "pulsed_pwl_in_e_source",
+            "I1 0 1 pulse(0 5m 0u 1n 1n 0.4u 1u)\nI2 0 1 100\nRL 1 0 1meg\n\
+             E1 2 0 vol='v(1)-0.1*(100+(v(1)>400 ? (v(1)-400)/0.01 : 0))'\nRe 1 2 0.1\n",
+            0.0,
+            0.02,
+        ),
+    ];
+    for (name, body, want, tol) in cases {
+        for (opts, extra) in [
+            ("method=gear", ""),
+            ("method=trbdf2", ""),
+            ("method=trap", time_cap),
+        ] {
+            for reltol in [1e-2, 1e-3] {
+                if name == "early_noise_then_exp_400v" && reltol > 1e-3 {
+                    continue;
+                }
+                let stop = if name == "early_noise_then_exp_400v" { "4u" } else { "2u" };
+                let deck = format!("{name}\n{body}{extra}.options {opts}\n.tran 10n {stop}\n.end\n");
+                let p = run(&deck, reltol).unwrap_or_else(|e| panic!("{name} ({opts}, reltol={reltol}): {e}"));
+                let last_v = *p.signal("v(1)").unwrap().last().unwrap();
+                assert!(
+                    (last_v - want).abs() < tol,
+                    "{name} ({opts}, reltol={reltol}): ended at {last_v} V instead of {want} V"
+                );
+            }
+        }
+    }
+}
+
+/// Clamps driven by an RC-filtered pulse or a smooth rectified sine wave fade below their
+/// knee without an independent-source corner at the moment of release, while Newton may
+/// reuse derivatives from the conducting side or hold a `?:` branch during event search.
+/// Also checks a pulsed clamp beside a second shifted smooth diode whose landed state has
+/// cancellation rounding noise.
+#[test]
+fn a_clamp_with_bias_lets_go_when_its_drive_fades_without_a_corner() {
+    for method in ["gear", "trbdf2"] {
+        let rc_max = format!(
+            "rc_max\nVd d 0 pulse(0 1 10u 1n 1n 150u 330u)\nRd d e 1k\nCd e 0 10n\n\
+             G1 0 1 e 0 1m\nI2 0 1 10\nRL 1 0 1meg\nB1 1 0 I=10+max(0,(v(1)-12))/10m\n\
+             C1 1 0 5p\n.options method={method}\n.tran 1u 230u\n.end\n"
+        );
+        let p = run(&rc_max, 1e-3).unwrap_or_else(|e| panic!("rc_max ({method}): {e}"));
+        let v_end = *p.signal("v(1)").unwrap().last().unwrap();
+        assert!((v_end - 1.72).abs() < 0.15, "rc_max ({method}): ended at {v_end} V instead of ~1.72 V");
+
+        let half_if = format!(
+            "clean_half_if\nB9 0 1 I=0.01*max(0,sin(18850*time))^2\nI2 0 1 1\nRL 1 0 1meg\n\
+             B1 1 0 I=1+((v(1)-12)>0 ? (v(1)-12)/0.01 : 0)\nC1 1 0 5p\n\
+             .options method={method}\n.tran 1u 520u\n.end\n"
+        );
+        let p = run(&half_if, 1e-3).unwrap_or_else(|e| panic!("clean_half_if ({method}): {e}"));
+        let v_end = *p.signal("v(1)").unwrap().last().unwrap();
+        assert!(v_end < 0.5, "clean_half_if ({method}): ended at {v_end} V instead of ~0.17 V");
+    }
+
+    let noisy_wall = "noisy_wall\n\
+        I0 0 n0 pulse(0 0.00765 0.904u 1n 1n 0.192u 0.431u)\n\
+        Ib0 0 n0 0.02977\nRL0 n0 0 3.857e5\n\
+        B0 n0 0 I=0.02977+1e-14*(exp(min((v(n0)-400)/0.004663,700))-1)\n\
+        I1 0 n1 pwl(0 0 0.222u 0 0.223u 0.0021 0.349u 0.0021 0.34998u 0)\n\
+        Ib1 0 n1 215\nRL1 n1 0 1.27e6\n\
+        B1 c1 0 V=1e-3*(215+0.00402*max(1+(v(n1)-48)/0.0166,0)**8)\n\
+        G1 n1 0 c1 0 1e3\nVr1 r1 0 62.4\n\
+        Bd1 n1 r1 I=0.5*(v(n1,r1)+sqrt(v(n1,r1)^2+1e-9))/10m\n\
+        .options method=gear\n.tran 10n 3u\n.end\n";
+    let p = run(noisy_wall, 1e-3).unwrap_or_else(|e| panic!("noisy_wall: {e}"));
+    let v_n1 = *p.signal("v(n1)").unwrap().last().unwrap();
+    assert!(v_n1.abs() < 0.05, "noisy_wall: v(n1) ended at {v_n1} V instead of ~0 V");
+}
+
+/// A relaxation comparator without output capacitance beside a steep `n = 0.01` diode
+/// must not excuse an unpredicted jump to its other hysteresis branch after mid-run step
+/// refusals set `points = 1` on undrawn methods (`gear` and `trbdf2`).
+#[test]
+fn an_undrawn_comparator_beside_a_steep_diode_does_not_jump_to_its_other_state() {
+    let make = |method: &str| {
+        format!(
+            "relax_dropper\n\
+             B1 o 0 V = 3.75 + 3.75*tanh(9.3e+02*(v(n2) - v(n3)))\n\
+             V1 n4 0 3.75\n\
+             R1 o n2 1738.33\n\
+             R2 n2 n4 4934.89\n\
+             R3 o n3 1965.33\n\
+             C1 n3 0 3.68446e-09\n\
+             V2 n5 0 sin(0 400 67940.9 4.8e-07)\n\
+             R4 n5 n6 8062.6\n\
+             R5 n6 0 135.012\n\
+             V3 n7 0 1.6\n\
+             D1 n6 n7 DI1\n\
+             D2 0 n6 DI2\n\
+             R6 n3 n6 38965.1\n\
+             .model DI1 D(is=6.5e-11 n=0.01)\n\
+             .model DI2 D(is=1e-13 n=1 cjo=2.4e-13 vj=0.66 m=0.33)\n\
+             .ic v(n3)=0.0\n\
+             .options method={method}\n\
+             .tran 5.9e-07 0.00017 uic\n\
+             .save v(o) v(n2) v(n3)\n\
+             .end\n"
+        )
+    };
+    let crossings = |p: &Plot| -> Vec<f64> {
+        let (t, y) = (p.signal("time").unwrap(), p.signal("v(o)").unwrap());
+        let mut out = Vec::new();
+        for k in 1..t.len() {
+            if y[k - 1] < 3.75 && y[k] >= 3.75 {
+                let dt = t[k] - t[k - 1];
+                let dy = y[k] - y[k - 1];
+                out.push(t[k - 1] + (3.75 - y[k - 1]) * dt / dy);
+            }
+        }
+        out
+    };
+    let ref_edges = crossings(&run(&make("trap"), 1e-5).unwrap());
+    assert!(ref_edges.len() >= 3);
+    let ref_period = (ref_edges.last().unwrap() - ref_edges[0]) / (ref_edges.len() - 1) as f64;
+    for method in ["gear", "trbdf2"] {
+        for reltol in [1e-3, 1e-4] {
+            let edges = crossings(&run(&make(method), reltol).unwrap_or_else(|e| panic!("{method} {reltol}: {e}")));
+            assert_eq!(edges.len(), ref_edges.len(), "{method} ({reltol}): edges {edges:?} vs {ref_edges:?}");
+            let period = (edges.last().unwrap() - edges[0]) / (edges.len() - 1) as f64;
+            let err = (period / ref_period - 1.0).abs();
+            assert!(err < 0.01, "{method} ({reltol}): period {period:e} s vs {ref_period:e} s (err {err:.4})");
+        }
+    }
+}

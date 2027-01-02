@@ -337,6 +337,7 @@ impl Stepper {
     /// what is left over at each node. Returns whether the values belong to
     /// another point, because a device limited its voltages or was switched.
     pub(super) fn evaluate(&mut self, core: &mut Core, t: f64, alpha: f64, full: bool, limiting: Limiting) -> bool {
+        self.evaluated_time = t;
         let Core { eq, opt, pool, stats, .. } = core;
         let mode = Mode { time: t, charges: true, way: Way::On, derivatives: full, sums: false, limiting, hold: self.hold, gmin: opt.gmin };
         if full && !std::mem::replace(&mut self.written, true) {

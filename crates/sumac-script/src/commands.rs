@@ -28,11 +28,10 @@ const DRAWING: [&str; 27] = [
 ];
 
 /// They would start a program, leave the folder or load code. A deck may do none of that.
-const REFUSED: [(&str, &str); 7] = [
+const REFUSED: [(&str, &str); 6] = [
     ("shell", "a deck starts no other program"),
     ("system", "a deck starts no other program"),
     ("cd", "a deck stays in the folder it was started in"),
-    ("osdi", "a deck loads no compiled models"),
     ("codemodel", "a deck loads no compiled models"),
     ("use", "a deck loads no compiled models"),
     ("edit", "a deck starts no other program"),
@@ -142,6 +141,10 @@ impl Block<'_> {
         }
         if name == "optran" {
             self.tell(place, "'optran' has no effect: this program finds an operating point in its own way");
+            return Ok(());
+        }
+        if name == "osdi" {
+            self.tell(place, "'osdi' has no effect: compiled Verilog-A models are not loaded");
             return Ok(());
         }
         if let Some((_, why)) = REFUSED.iter().find(|r| r.0 == name) {

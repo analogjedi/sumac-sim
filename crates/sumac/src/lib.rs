@@ -41,7 +41,7 @@ pub use cycle::{CycleSink, CycleSpec};
 pub use data::{Memory, Plot, PlotInfo, PlotKind, Signal, Sink, Unit};
 pub use design::{with_room, Design, LoadOptions};
 pub use error::{Error, Kind as ErrorKind};
-pub use run::{Report, Run, Stats};
+pub use run::{Report, Run, SourceCharge, Stats};
 pub use sim::Simulation;
 
 pub use sumac_post as post;
@@ -58,6 +58,7 @@ use sumac_device::DeviceBuilder;
 pub fn builders() -> Vec<&'static dyn DeviceBuilder> {
     let mut all = sumac_models::builders();
     all.push(&sumac_bsim4::Bsim4);
+    all.push(&sumac_psp103::Psp103);
     all
 }
 

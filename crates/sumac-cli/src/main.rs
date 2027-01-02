@@ -4,6 +4,7 @@
 
 //! `sumac run <deck>`: do what a netlist asks for.
 
+use sumac::circuit::{Numeric, Preset};
 use sumac::post::{CycleEdge, CycleView};
 use sumac::raw::{remove_file, Format, RawWriter};
 use sumac::{same_file, with_room, About, BinWidth, Cancel, Control, CycleSpec, Design, Error, ErrorKind, Line, LoadOptions, Mark, PlotInfo, Rules, Sink, Step};
@@ -20,8 +21,8 @@ use std::time::Instant;
 const USAGE: &str = "usage: sumac run <deck> [--raw FILE] [--points-only] [--stats FILE]
                  [--reltol X] [--temp C] [--param NAME=VALUE]...
                  [--alter NAME=VALUE]... [--bin-width per-finger|total]
-                 [--threads N] [--json] [--quiet] [--write-outside]
-                 [--cycle-summary FILE] [--cycle-period T | --cycle-source NAME | --cycle-trigger SIGNAL]
+                 [--numeric MODE] [--preset PRESET] [--threads N] [--json] [--quiet] [--write-outside]
+                 [-I DIR]... [--cycle-summary FILE] [--cycle-period T | --cycle-source NAME | --cycle-trigger SIGNAL]
        sumac --version";
 
 const HELP: &str = "
@@ -32,6 +33,11 @@ prints the results. Warnings and errors go to standard error.
   --points-only       leave out of it the rows of a transient analysis at which the circuit
                       was not solved; they are there for the charge that flowed
   --stats FILE        write sizes, times and work done to FILE, as JSON
+  --numeric MODE      strict (same bits everywhere, default) or certified (today the
+                      same as strict)
+  --preset PRESET     golden (drawn steps and charge rows, default), accurate (today
+                      the same as golden) or fast (a preview: less accurate,
+                      read docs/modes.md first)
   --reltol X          relative tolerance, instead of the netlist's (default 1e-3)
   --temp C            temperature in degrees Celsius, instead of the netlist's
   --param NAME=VALUE  replace a top-level .param; may be repeated
@@ -44,6 +50,8 @@ prints the results. Warnings and errors go to standard error.
   --json              print the results as one JSON object, for a program to read
   --quiet             print no results, only warnings and errors
   --write-outside     let the netlist write files outside the current folder
+  --include DIR       look for .include and .lib files in DIR as well (-I DIR); may be
+                      repeated
   --cycle-summary F   stream per-cycle summaries of one .tran analysis to F as CSV, without
                       keeping the waveform; needs --cycle-period, --cycle-source or --cycle-trigger
   --cycle-period T    cycle length in seconds (e.g. 500n)
@@ -68,6 +76,8 @@ struct Args {
     raw: Option<PathBuf>,
     points_only: bool,
     stats: Option<PathBuf>,
+    numeric: Option<Numeric>,
+    preset: Option<Preset>,
     reltol: Option<f64>,
     temp: Option<f64>,
     params: Vec<(String, f64)>,
@@ -77,6 +87,7 @@ struct Args {
     json: bool,
     quiet: bool,
     write_outside: bool,
+    include_dirs: Vec<PathBuf>,
     cycle_summary: Option<PathBuf>,
     cycle_period: Option<f64>,
     cycle_source: Option<String>,
@@ -103,11 +114,13 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
     while let Some(arg) = args.next() {
         // Only file names need not be text.
         let raw_opt = arg.to_str().unwrap_or("");
-        let (option, inline) = if raw_opt.starts_with("--cycle-") {
+        let (option, inline) = if raw_opt.starts_with("--cycle-") || raw_opt.starts_with("--include=") {
             match raw_opt.split_once('=') {
                 Some((k, v)) => (k, Some(OsString::from(v))),
                 None => (raw_opt, None),
             }
+        } else if raw_opt.starts_with("-I") && raw_opt.len() > 2 {
+            ("-I", Some(OsString::from(&raw_opt[2..])))
         } else {
             (raw_opt, None)
         };
@@ -126,10 +139,33 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             }
         };
         let text = |v: OsString| v.to_str().map(str::to_owned).ok_or_else(|| format!("{shown}: not valid UTF-8"));
+        let parse_numeric = |s: &str| match s.to_ascii_lowercase().as_str() {
+            "strict" => Ok(Numeric::Strict),
+            "certified" => Ok(Numeric::Certified),
+            "" => Err("--numeric needs a value".into()),
+            _ => Err(format!("--numeric {s}: expected strict or certified")),
+        };
+        let parse_preset = |s: &str| match s.to_ascii_lowercase().as_str() {
+            "golden" => Ok(Preset::Golden),
+            "accurate" => Ok(Preset::Accurate),
+            "fast" => Ok(Preset::Fast),
+            "" => Err("--preset needs a value".into()),
+            _ => Err(format!("--preset {s}: expected golden, accurate or fast")),
+        };
+        if let Some(rest) = option.strip_prefix("--numeric=") {
+            out.numeric = Some(parse_numeric(rest)?);
+            continue;
+        }
+        if let Some(rest) = option.strip_prefix("--preset=") {
+            out.preset = Some(parse_preset(rest)?);
+            continue;
+        }
         match option {
             "--raw" => out.raw = Some(value()?.into()),
             "--points-only" => out.points_only = true,
             "--stats" => out.stats = Some(value()?.into()),
+            "--numeric" => out.numeric = Some(parse_numeric(&text(value()?)?)?),
+            "--preset" => out.preset = Some(parse_preset(&text(value()?)?)?),
             "--reltol" => out.reltol = Some(number(option, &text(value()?)?)?),
             "--temp" => out.temp = Some(number(option, &text(value()?)?)?),
             "--param" => {
@@ -157,6 +193,7 @@ fn parse(args: &[OsString]) -> Result<Args, String> {
             "--json" => out.json = true,
             "--quiet" => out.quiet = true,
             "--write-outside" => out.write_outside = true,
+            "--include" | "-I" => out.include_dirs.push(value()?.into()),
             "--cycle-summary" => out.cycle_summary = Some(value()?.into()),
             "--cycle-period" => {
                 let t = number(option, &text(value()?)?)?;
@@ -344,7 +381,10 @@ fn stop_on_interrupt() {
 fn stop_on_interrupt() {}
 
 fn load(args: &Args) -> Result<Design, Error> {
-    Design::load(&args.deck, &LoadOptions { bin_width: args.bin_width, ..Default::default() })
+    Design::load(
+        &args.deck,
+        &LoadOptions { bin_width: args.bin_width, include_dirs: args.include_dirs.clone() },
+    )
 }
 
 /// Apply the command line's settings.
@@ -357,6 +397,12 @@ fn settings(design: &mut Design, args: &Args) -> Result<(), Error> {
     }
     if let Some(n) = args.threads {
         design.set_option("threads", n as f64)?;
+    }
+    if let Some(numeric) = args.numeric {
+        design.set_option("numeric", numeric as u8 as f64)?;
+    }
+    if let Some(preset) = args.preset {
+        design.set_option("preset", preset as u8 as f64)?;
     }
     for (name, value) in &args.params {
         design.set_param(name, *value)?;

@@ -106,7 +106,20 @@ pub fn block(design: &Design, rules: &Rules, control: &mut Control<'_>) -> Step 
     let mut shown = ended.shown;
     for (at, plot) in ended.plots.iter().enumerate() {
         let analysis = plot.origin.map(|k| origins[k]).unwrap_or_else(|| {
-            run.stats.analyses.push(Report { analysis: made_by(plot.kind), seconds: 0.0, points: 0, work: Default::default(), error: None });
+            run.stats.analyses.push(Report {
+                analysis: made_by(plot.kind),
+                seconds: 0.0,
+                points: 0,
+                work: Default::default(),
+                numeric: Default::default(),
+                numeric_asked: None,
+                preset: Default::default(),
+                preset_asked: None,
+                fast_oscillator_phase_rad: None,
+                undrawn_sources: false,
+                source_charges: Vec::new(),
+                error: None,
+            });
             run.stats.analyses.len() - 1
         });
         for (k, sheet) in plot.sheets(design.title()).into_iter().enumerate() {
@@ -661,7 +674,21 @@ impl Host for Session<'_, '_> {
         }
         let known = matches!(
             name,
-            "temp" | "tnom" | "reltol" | "vntol" | "abstol" | "chgtol" | "gmin" | "trtol" | "itl1" | "itl2" | "itl4" | "method" | "seed"
+            "temp"
+                | "tnom"
+                | "reltol"
+                | "vntol"
+                | "abstol"
+                | "chgtol"
+                | "gmin"
+                | "trtol"
+                | "itl1"
+                | "itl2"
+                | "itl4"
+                | "method"
+                | "numeric"
+                | "preset"
+                | "seed"
         );
         if !known {
             return Ok(false);
@@ -671,6 +698,13 @@ impl Host for Session<'_, '_> {
             ("method", "trap" | "trapezoidal") => 0.0,
             ("method", "gear" | "gear2") => 1.0,
             ("method", _) => return Err(Problem::new(format!("the integration method is 'trap' or 'gear', not '{text}'"))),
+            ("numeric", "strict") => 0.0,
+            ("numeric", "certified") => 1.0,
+            ("numeric", _) => return Err(Problem::new(format!("numeric is 'strict' or 'certified', not '{text}'"))),
+            ("preset", "golden") => 0.0,
+            ("preset", "accurate") => 1.0,
+            ("preset", "fast") => 2.0,
+            ("preset", _) => return Err(Problem::new(format!("preset is 'golden', 'accurate' or 'fast', not '{text}'"))),
             // As a card reads it.
             _ => number(text).ok_or_else(|| Problem::new(format!("option '{name}' needs a number, not '{text}'")))?,
         };

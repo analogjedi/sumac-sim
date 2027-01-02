@@ -378,7 +378,12 @@ impl<'d> Elaborator<'d> {
     fn simple(&mut self, e: &Element<'d>, s: &Simple<'d>) -> Res<'d, ()> {
         let nodes: Vec<NodeId> = s.nodes.iter().map(|n| self.resolve(*n)).collect();
         let mut d = Device::new(format!("{}{}", self.scope.frame().path, e.name), s.kind, &nodes);
-        let mut size = Size { l: None, w: None, nf: 1.0, scale: self.scale, per_finger: self.per_finger, hspice: self.hspice };
+        let size_scale = if s.model.as_ref().is_some_and(|m| m.kind == ModelKind::Psp103va) {
+            1.0
+        } else {
+            self.scale
+        };
+        let mut size = Size { l: None, w: None, nf: 1.0, scale: size_scale, per_finger: self.per_finger, hspice: self.hspice };
         for p in &s.params {
             let v = self.scope.eval(&p.formula)?;
             let scaled = match p.rule {
@@ -642,6 +647,8 @@ impl<'d> Elaborator<'d> {
                 let m = args.iter().find(|a| a.name == "m");
                 value(arg) == Some(1.0) || m.is_some_and(|m| m.value == arg.value || (value(m).is_some() && value(m) == value(arg)))
             }
+            // Zero bends leave a straight resistor unchanged.
+            "b" => value(arg) == Some(0.0),
             _ => false,
         }
     }

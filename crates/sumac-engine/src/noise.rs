@@ -162,14 +162,54 @@ impl Generators {
     }
 }
 
+/// `c(n)` of `z / artanh(z) = c(0) + c(1) z^2 + c(2) z^4 + ..`, which is 1 - z^2/3 - 4 z^4/45 ..
+/// The product with `artanh(z) / z = 1 + z^2/3 + z^4/5 + ..` has to be 1.
+const LOG_MEAN: [f64; 16] = {
+    let mut c = [1.0; 16];
+    let mut n = 1;
+    while n < c.len() {
+        let (mut sum, mut j) = (0.0, 0);
+        while j < n {
+            sum += c[j] / (2 * (n - j) + 1) as f64;
+            j += 1;
+        }
+        c[n] = -sum;
+        n += 1;
+    }
+    c
+};
+
+/// `ln(f1 / f0)`. The quotient itself would be rounded, which between two close frequencies is
+/// a larger error than all others of an [`area`].
+fn width(f0: f64, f1: f64) -> f64 {
+    real::ln_1p((f1 - f0) / f0)
+}
+
 /// Integral of a density given at two frequencies, taken as a power law between
-/// them, which is what noise usually is.
-fn area(f0: f64, s0: f64, f1: f64, s1: f64) -> f64 {
+/// them, which is what noise usually is. `width` is that of the two.
+fn area(width: f64, f0: f64, s0: f64, f1: f64, s1: f64) -> f64 {
+    // With u = ln f the integrand is g = s f, an exponential function of u. Its mean is
+    // (g1 - g0) / ln(g1 / g0), and with z = (g1 - g0) / (g1 + g0) that logarithm is
+    // 2 artanh(z). So the mean is (g0 + g1) / 2 times z / artanh(z), also for g0 = g1, which
+    // is noise that falls with 1/f.
+    //
+    // All c(n) after the first are negative, and the sum of all is 0, the value at z = 1. So
+    // the series leaves out less than t^16 times the sum of the c(n) it has, which is 0.4:
+    // below 2^-54 for t up to 0.1. There g is up to 1.9 times as large at one end as at the
+    // other. In a sweep with 20 points per decade or more nearly all areas are like that, and
+    // the logarithm and the exponential function below would take most of an analysis.
+    let (g0, g1) = (0.5 * f0 * s0, 0.5 * f1 * s1);
+    let middle = g0 + g1;
+    let z = (g1 - g0) / middle;
+    let t = z * z;
+    // Not so if one density is 0 or infinite: then t is 1 or not a number.
+    if t <= 0.1 {
+        return width * middle * LOG_MEAN.iter().rev().fold(0.0, |sum, c| sum * t + c);
+    }
     if !(s0 > 0.0 && s1 > 0.0 && f0 > 0.0) || !(s0 + s1).is_finite() {
         return 0.5 * (s0 + s1) * (f1 - f0);
     }
-    // With u = ln f the integrand is s0 f0 exp(k (u - u0)).
-    let width = real::ln(f1 / f0);
+    // The integrand is s0 f0 exp(k (u - u0) / width).
     let k = real::ln(s1 / s0) + width;
     let mean = if k.abs() < 1e-4 { 1.0 + k * (0.5 + k / 6.0) } else { real::exp_m1(k) / k };
     s0 * f0 * width * mean
@@ -206,7 +246,7 @@ impl Sum<'_> {
     /// Three points are too few to tell. A power law can go through the top of a resonance and
     /// two points of its flank, and what is between them is then wrong by up to 7 %.
     pub fn collect(&mut self, points: [&Density; 5]) -> Result<(), Error> {
-        let between = |a: &Density, b: &Density| area(a.f, a.output, b.f, b.output);
+        let between = |a: &Density, b: &Density| area(width(a.f, b.f), a.f, a.output, b.f, b.output);
         let straight = |a: &Density, middle: &Density, b: &Density, allowed: f64| {
             let halves = between(a, middle) + between(middle, b);
             // Below that density there are rounding errors only, and no end of them.
@@ -242,14 +282,19 @@ impl Sum<'_> {
 
     fn add(&mut self, a: &Density, b: &Density) {
         let [up0, up] = [a, b].map(|d| 1.0 / (d.gain * d.gain));
+        let width = width(a.f, b.f);
+        // All sources go into this one. Their sum here first, or there would be as many
+        // rounding errors as sources and intervals together.
+        let mut input = 0.0;
         for ((sum, &s0), &s1) in self.report.parts.iter_mut().zip(&a.parts).zip(&b.parts) {
-            *sum += area(a.f, s0, b.f, s1);
+            *sum += area(width, a.f, s0, b.f, s1);
             // What makes no noise has no equivalent at the input, even if nothing gets from
             // there to the output.
             if s0 + s1 > 0.0 {
-                self.report.input += area(a.f, s0 * up0, b.f, s1 * up);
+                input += area(width, a.f, s0 * up0, b.f, s1 * up);
             }
         }
+        self.report.input += input;
     }
 }
 
@@ -299,6 +344,32 @@ mod tests {
         let (all, short) = (sum.report.parts[0], sum.short);
         assert_eq!(sum.report.input, all);
         (all, asked, !short)
+    }
+
+    /// Both ways to an area, up to the limit between them and beyond it.
+    #[test]
+    fn an_area_is_right_to_the_last_digits() {
+        assert!((LOG_MEAN[2] + 4.0 / 45.0).abs() < 1e-16 && (LOG_MEAN[3] + 44.0 / 945.0).abs() < 1e-16);
+        assert!(LOG_MEAN[1..].iter().all(|c| *c < 0.0) && LOG_MEAN.iter().sum::<f64>() < 0.4);
+        let close = |got: f64, exact: f64| assert!((got / exact - 1.0).abs() < 1e-15, "{got:e} instead of {exact:e}");
+        for k in 1..=400 {
+            // From f = 1 to 1.5, with f s from 1 - z to 1 + z
+            let z = k as f64 * 1e-3;
+            let (s0, s1) = (1.0 - z, (1.0 + z) / 1.5);
+            let exact = real::ln(1.5) * z / real::atanh(z);
+            close(area(width(1.0, 1.5), 1.0, s0, 1.5, s1), exact);
+            close(area(width(1.0, 1.5), 1.0, 1.5 * s1, 1.5, s0 / 1.5), exact);
+        }
+        // 1/f noise, also between frequencies so close that their quotient, once rounded, has
+        // lost a third of its logarithm's digits
+        let step = 1.0 / (1u64 << 20) as f64;
+        let series = step / 3.0 - step * step / 18.0 + step.powi(3) / 81.0;
+        close(area(width(3.0, 3.0 + step), 3.0, 7.0, 3.0 + step, 21.0 / (3.0 + step)), 21.0 * series);
+        close(area(width(1.0, 2.0), 1.0, 1e-300, 2.0, 0.5e-300), 1e-300 * real::ln(2.0));
+        // No power law goes through 0.
+        assert_eq!(area(width(1.0, 2.0), 1.0, 0.0, 2.0, 4.0), 2.0);
+        assert_eq!(area(width(1.0, 2.0), 1.0, 0.0, 2.0, 0.0), 0.0);
+        assert_eq!(area(width(1.0, 2.0), 1.0, f64::INFINITY, 2.0, 1.0), f64::INFINITY);
     }
 
     /// The noise of a resistor in a tank at 1 MHz: `pi/2 q` times its density at low frequencies

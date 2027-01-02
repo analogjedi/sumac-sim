@@ -7,8 +7,9 @@
     python3 tools/first-run            build it, run the examples, time it on transistors
     python3 tools/first-run --all      also build ngspice 47 to race against, and run the whole check
     python3 tools/first-run --quick    only build it and run the examples
+    python3 tools/first-run --kit ihp  only fetch the models of a foundry's kit: gf180, ihp, sky130 or all
 
-The first takes a few minutes, --all 10 to 30 minutes and 2 GB of disk. It installs nothing and
+The first takes a few minutes, --all 35 to 45 minutes or more and 2 GB of disk. It installs nothing and
 needs no special rights. What is missing it names, with the command that brings it, and ends with
 exit status 2: install that and start it again. A second run keeps what the first one downloaded
 and built, also if that one was interrupted.
@@ -19,6 +20,17 @@ system's folder for temporary files, and the report says where. It downloads the
 SkyWater 130 nm kit (21 MB), unless they are where tools/check looks for them, and with --all or
 --ngspice the source of ngspice 47 (13 MB), unless there is one. Both must have the SHA-256 that is
 written down in this file.
+
+--kit NAME, which may be given more than once, fetches the models of a kit, the way they are
+published, checks the SHA-256 of all that it downloads, and prints the lines that run an example with
+them. gf180 is GlobalFoundries' GF180MCU (0.8 MB), ihp is IHP's SG13G2 (0.4 MB), sky130 is SkyWater's
+(21 MB). A SkyWater kit that is on this machine already is used as it is, and not checked. --kit
+builds nothing and needs no Rust. Only sky130 needs zstd, to unpack it: where that is missing, the
+others are fetched all the same. Of SG13G2 the bipolar transistors, the MOSFETs (with rfmode=0),
+the diodes and the MOS and MIM capacitors work here. Its non-quasi-static RF MOSFETs (rfmode=1),
+its resistors of polysilicon, its varicap and its MOM capacitors do not yet: they stop with an
+error. A file of a kit that you have changed is not touched. (tools/check --kit is something else:
+it fetches nothing, and holds the devices of the kits that are there against ngspice.)
 
 The report is target/first-run/REPORT.md. It begins with what was not tested here, and what that
 takes. It names the processor and the system, and leaves out the user, the computer and where the
@@ -39,6 +51,7 @@ import math
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -65,6 +78,74 @@ KIT_FROM = ("https://github.com/fossi-foundation/ciel-releases/releases/download
             "sky130-ff08c23db8359afce3f134c454e7930586d0641c/")
 KIT_FILES = {"common.tar.zst": "7f7e8dcbb7b98ab15a5f9ed0acd3bd3f933f1925171724a9af25b18a1cd6f457",
              "sky130_fd_pr.tar.zst": "a6bdab2e6ff8f8eeb818898b2b4841d9d53fa3dfef6dd2548380ae32f344eb4f"}
+
+# The kits that come as single files, each from one commit of its public repository: where they go below ROOT, which is
+# where the tests look; the folder in there with the models; and the SHA-256 of every file. Of IHP's repository only
+# ngspice's models are here: the folder verilog-a beside them has files under other licenses.
+KITS = {
+    "gf180": {
+        "title": "GlobalFoundries GF180MCU", "place": "deps/gf180mcu/fd_pr", "models": "models/ngspice/",
+        "from": "https://raw.githubusercontent.com/fossi-foundation/globalfoundries-pdk-libs-gf180mcu_fd_pr/"
+                "84d7b62dc6fb5809ba8db99e76f70d49a7488981/",
+        "license": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "files": {
+            "design.spice": "7e222f050318388f37543a64fbd0be55cc15e4b93f57501a09f7c159c4c9e561",
+            "sm141064.spice": "69a7ab877344a6d477fdd11440457f64e7ad88a624504a737a161da463de8bc8",
+            "sm141064_mim.spice": "9b85cd009968d9aeb6b61046b24a63f39d6a463c4e4aee3949c8fd183c06666f",
+            "smbb000149.spice": "8a8d44d5f13d4a097e86fab598e97e82bb726af1cc01eb6d500739766dfd9363",
+        }},
+    "ihp": {
+        "title": "IHP SG13G2", "place": "deps/ihp-sg13g2", "models": "ihp-sg13g2/libs.tech/ngspice/models/",
+        "from": "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/e73adb4045731ddec21634146d536380057f6a26/",
+        "license": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+        "note": "Its bipolar transistors, MOSFETs (with rfmode=0), diodes, MOS and MIM capacitors work here. Its non-quasi-static "
+                "RF MOSFETs (rfmode=1), resistors of polysilicon, varicap and MOM capacitors do not yet: they stop with an error.",
+        "files": {
+            "cap_cmomf.lib": "410001def252a236f221442efcea6353874d1614db593db4142ea3b8a499a207",
+            "cap_cmomi.lib": "ae6270ea4abf6ad409065d6d24df2a9aa5b121cba3d6facbc14d6a3ceb7b424f",
+            "capacitors_mod.lib": "ff9eb4cc9fdccc0645d9db0bd37e25e9fee2a633765910a7f55ac2084c49695f",
+            "capacitors_mod_mismatch.lib": "6c550362c762362e276f0ed0a4f875616ab6a9de853f1a8f6851b52676ea6f77",
+            "capacitors_stat.lib": "68d2ef41174bcfae5997b355c4fd3dbe4f2b8ec4be30ff79d474052b3be1715a",
+            "cornerCAP.lib": "4fc4a0f17ca2aef66ca38c2d2e7cead3307b69508d304ed073129565ec1c3e56",
+            "cornerDIO.lib": "28e747e8f7437a3f539c5cc36f50c9d17c57c03ed463a4c9ee8f0a93a823fe0b",
+            "cornerHBT.lib": "b907e1b9681d4ca389e511525dda0babe4193e9893d1ba07fad5751e6a08eddd",
+            "cornerMOSCAP.lib": "68f3fc5450d6185cc45360662a0ca9d2640a31db3a082bc2af7ec589d2bfd807",
+            "cornerMOShv.lib": "5a1f862dc304fdfe2fb9758b15d54809a688d83c3ce981dad2e8473b3e93481a",
+            "cornerMOSlv.lib": "03d505847c880d233b341be115a1e5460edf4d8e9b3e8a7df791a52fa4455d67",
+            "cornerRES.lib": "e0432415be26b0e530ea1acea44000c42d65904b406955464e4a7f97e95bfa2c",
+            "diodes.lib": "e6211bd0318122fbeb707498ede893223c332098cbb21c441b28b9d8c365e83d",
+            "resistors_mod.lib": "b79812f31c7b757013a872fe419ad8c1cea3416f77f82826ac3ba34a4506e60d",
+            "resistors_stat.lib": "15b87c1af76d3a010ec28bf56f9a6f2f0c2874f95bc8f42dafba91f580380b02",
+            "sg13g2_bondpad.lib": "19b3edd62d507bfaf03633b3dc3e89b4ab4d43187a309e8fc665cc5af28a0a4f",
+            "sg13g2_dschottky_nbl1_mod.lib": "c3552c165acd21524043ff9a9b3938c71565722466e9568cf6b109408d5ff6da",
+            "sg13g2_dschottky_nbl1_stat.lib": "730c857bbaabb0c7876eb21b9b60a6882955db388956d082615763559c61d262",
+            "sg13g2_esd.lib": "4a4fb26a87f64bc6ed807f161cc7b3afaeb8d5ca7230b08ebba728e805caa925",
+            "sg13g2_hbt_mod.lib": "370f15b1a125a58cc44964cc7291f7d018e7b74c6731bd332a00fab53f94503d",
+            "sg13g2_hbt_stat.lib": "badafaca780a89ab2a7a2ebb4b3e04d0f482e0f52f6c6677f29c419fd99fccc2",
+            "sg13g2_moscap_mismatch.lib": "347786491f820dc1b74720f543dea2ec2d84ee0c3c8bafd8bb334563bd4487da",
+            "sg13g2_moscap_mod.lib": "4873c91eb09fbd167d3239683535d7cb72c6a66ff7419a08ef2817e80c4d2f8d",
+            "sg13g2_moscap_mod_mismatch.lib": "a8f5c79bb5327569e6fb7fdc3c4e64995f817fbdbc00931f4e3b19151d0cf112",
+            "sg13g2_moscap_parm.lib": "52e62c52e7097b3da032ba44127dd478821ee5263b065621f5cf45fc7ffc0490",
+            "sg13g2_moscap_stat.lib": "38bb882ac751c3e33da6deeb55d00a7526f2057ad3baab9b4f91945361dff817",
+            "sg13g2_moshv_mismatch.lib": "2e9612bdb8252c281f422511039dc9b3ea983892aec89f8ef3361592e68fed09",
+            "sg13g2_moshv_mod.lib": "58ce3084c253f2d3753c3b95386e8f4b81dcadfed4f4503dce56862a556c3328",
+            "sg13g2_moshv_mod_mismatch.lib": "75c30f6975aad4cfe95af7c80fcea142ab0df6c9d7667c09120c7d0c9b814801",
+            "sg13g2_moshv_parm.lib": "eea5bbed39184cb1e2654ae29425a9ed6ee2f2341d6cb76c472591c75237bd35",
+            "sg13g2_moshv_stat.lib": "cd30f22637e41fdbbaba506ebe0f17746b8438027e4651a7a87b241a39d68903",
+            "sg13g2_moslv_mismatch.lib": "2d3251e2d42eadb0f8af152a4915fdc60a68bceb95a2d17a52f90cfb34b7e63e",
+            "sg13g2_moslv_mod.lib": "84ec57080b9dd4666417f05db6f7b34c8dd3f12118929f9b308018613bece16e",
+            "sg13g2_moslv_mod_mismatch.lib": "fac66b4344da4e31dece9a95c32d7af5aac7b40a60b4e029201e1904fb4e8acd",
+            "sg13g2_moslv_parm.lib": "cbf10b8453a18bb70b8ad0d6e40faa0937338e699b5460947a94900db6c92a6e",
+            "sg13g2_moslv_stat.lib": "8d807e0ae41be381e655bf51f0eecf72269c8eaa022a2da59a1c90b0772e229a",
+            "sg13g2_svaricaphv_mod.lib": "b6ae39c7334c75c222ecdee9d6b04c9be48657e91351429aebac47d1192a9abb",
+            "sg13g2_svaricaphv_mod_mismatch.lib": "064e1c751508149f2674914c1791c418195c55fff7d82236d20c2c79f49030fe",
+        }},
+}
+# An example for each kit, a signal to look at, and the name that its netlist has for the folder with the models.
+EXAMPLES = {"gf180": ("gf180/ring.cir", "n1", "GF180", f"{KITS['gf180']['place']}/{KITS['gf180']['models']}"),
+            "ihp": ("ihp/amplifier.cir", "out", "IHP", f"{KITS['ihp']['place']}/{KITS['ihp']['models']}"),
+            "sky130": ("sky130/ring.cir", "n1", "SKY130", f"{KIT}/{os.path.dirname(LIBRARY)}")}
+
 # A release moves to the second place when the next one appears.
 NGSPICE_FROM = ["https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/47/",
                 "https://downloads.sourceforge.net/project/ngspice/ng-spice-rework/old-releases/47/"]
@@ -91,6 +172,7 @@ class Failed(Exception):
 
     def __init__(self, line, more="", table=()):
         super().__init__(line)
+        self.plain = line, more  # With the real folders in it, for the terminal and never for the report.
         self.line, self.more, self.table = private(line), private(more), list(table)
 
 
@@ -274,17 +356,17 @@ def fit_the_processor(has):
         os.environ.setdefault("RUSTFLAGS", OLDER)
 
 
-def look_for_tools(want_kit, want_ngspice):
+def look_for_tools(want_kit, want_ngspice, want_build=True):
     """Raises Missing with everything that has to be installed, not only the first."""
     if sys.platform not in ("linux", "darwin"):
         raise Missing([(f"macOS or Linux: Sumac does not build on {platform.system()}", "")])
     if sys.version_info < (3, 9):
         raise Missing([(f"Python 3.9 or later (this is {platform.python_version()}); start this file with that one", "")])
-    if sys.platform == "linux" and platform.machine() == "x86_64":
+    if want_build and sys.platform == "linux" and platform.machine() == "x86_64":
         fit_the_processor(Path("/proc/cpuinfo").read_text().split())
 
     needs = re.search(r'rust-version = "(\d+)\.(\d+)', (REPO / "Cargo.toml").read_text(encoding="utf-8"))
-    needs = tuple(map(int, needs.groups()))
+    needs = tuple(map(int, needs.groups())) if want_build else (0, 0)
     if rust() < needs:
         # A shell that was open before Rust was installed does not know where it is, and an older one of the
         # system may stand in front of it.
@@ -296,7 +378,7 @@ def look_for_tools(want_kit, want_ngspice):
     # What is missing, and the package of Debian and Ubuntu that has it.
     missing = {}
     for program, what in (("cc", "a C compiler"), ("c++", "a C++ compiler"), ("make", "make")):
-        if shutil.which(program) is None and (program == "cc" or want_ngspice):
+        if shutil.which(program) is None and (want_build and program == "cc" or want_ngspice):
             missing[what] = "build-essential"
     if want_kit and not (outside(f"{KIT}/{LIBRARY}") or (ROOT / KIT / LIBRARY).exists()
                          or zstd_in_python() or shutil.which("zstd")):
@@ -389,21 +471,28 @@ def known(file, digest):
     return hashlib.sha256(file.read_bytes()).hexdigest() == digest
 
 
-def fetch(sites, files):
-    """Downloads files into WORK, unless they are there. One that has not the digest we know is deleted."""
+def fetch(sites, files, inside=None):
+    """Downloads files into WORK or a folder in it, unless they are there. One that has not the digest we know is deleted."""
+    folder = inside or WORK
     for name, digest in files.items():
-        file, part, trouble = WORK / name, WORK / f"{name}.part", []
+        file, part, trouble = folder / name, folder / f"{name}.part", []
+        file.parent.mkdir(parents=True, exist_ok=True)
         if file.exists() and not known(file, digest):
             file.unlink()
         for site in sites:
             if file.exists():
                 break
-            say(f"   downloading {site}{name}")
+            if inside is None:
+                say(f"   downloading {site}{name}")
             try:
                 with urllib.request.urlopen(site + name, timeout=60) as source, open(part, "wb") as to:
                     shutil.copyfileobj(source, to)
-            except (OSError, http.client.HTTPException) as error:
-                trouble.append(f"{site}{name}: {error}")
+            except (OSError, http.client.HTTPException, ValueError) as error:
+                part.unlink(missing_ok=True)
+                # A ValueError repeats the address of the proxy, which may have a password in it.
+                known_how = isinstance(error, (OSError, http.client.HTTPException))
+                trouble.append(f"{site}{name}: " + (str(error) if known_how else "not asked for, because an address is malformed. "
+                                                    "Is that of your proxy right (http_proxy, https_proxy)?"))
                 continue
             if known(part, digest):
                 os.replace(part, file)
@@ -412,7 +501,7 @@ def fetch(sites, files):
                 trouble.append(f"{site}{name}: not the file that we know, its SHA-256 differs, so it was deleted")
         if not file.exists():
             raise Failed(f"no {name}", "\n".join(trouble) + "\nIs there a network? If you have the file from elsewhere, "
-                         "put it into target/first-run and start this again: its SHA-256 is checked all the same.")
+                         f"put it into {file.parent} and start this again: its SHA-256 is checked all the same.")
 
 
 def unpack(archive, folder):
@@ -452,8 +541,10 @@ def kit(options):
     own, theirs = ROOT / KIT, outside(f"{KIT}/{LIBRARY}")
     if theirs:
         link(own, theirs.parents[3])
-        return "SkyWater 130 nm, found on this machine", []
+        return "SkyWater 130 nm, found on this machine, not checked", []
     if (own / LIBRARY).exists():
+        if own.is_symlink():  # What an earlier run has found, whatever that is.
+            return "SkyWater 130 nm, found on this machine by an earlier run, not checked", []
         return "SkyWater 130 nm, open_pdks 1.0.547, there from before", []
     fetch([KIT_FROM], KIT_FILES)
     half = WORK / "kit.part"
@@ -465,6 +556,40 @@ def kit(options):
     clear(own)
     half.rename(own)
     return "SkyWater 130 nm, open_pdks 1.0.547, downloaded", []
+
+
+def kit_of_files(name):
+    """One of KITS. Nothing is put where the tests look before all of it is here and right, and what somebody has changed
+    there stays as it is."""
+    about = KITS[name]
+    own, title = ROOT / about["place"], about["title"]
+    files = {"LICENSE": about["license"], **{about["models"] + file: digest for file, digest in about["files"].items()}}
+    changed = [file for file, digest in files.items() if os.path.lexists(own / file)
+               and not ((own / file).is_file() and known(own / file, digest))]
+    if changed:
+        raise Failed(f"{len(changed)} of the files in {own} are not those of the kit",
+                     "\n".join(changed) + "\nNothing was touched. If the changes are yours, keep them: the kit is there. To have the "
+                     "published files, move that folder away and start this again.")
+    lacks = {file: digest for file, digest in files.items() if not (own / file).exists()}
+    if not lacks:
+        return f"{title}, there from before, every file as published", []
+    real = lambda path: Path(os.path.realpath(path))  # Unlike resolve() it says nothing of links that go round in a circle.
+    if real(WORK) not in real(own).parents:
+        raise Failed(f"{own} is a link to a folder elsewhere, in which {len(lacks)} files of the kit are missing",
+                     "\n".join(lacks) + "\nNothing was put there. Take the link away and start this again.")
+    away = [file for file in lacks if real(own) not in (real(own / file).parent, *real(own / file).parent.parents)]
+    if away:
+        raise Failed(f"a link in {own} leads to a folder elsewhere, in which {len(away)} files of the kit are missing",
+                     "\n".join(f"{file} would be {real(own / file)}" for file in away)
+                     + "\nNothing was put there. Take the link away and start this again.")
+    half = WORK / f"kit-{name}.part"
+    say(f"   downloading {len(lacks)} files from {about['from']}")
+    fetch([about["from"]], lacks, half)
+    for file in lacks:
+        (own / file).parent.mkdir(parents=True, exist_ok=True)
+        os.replace(half / file, own / file)
+    shutil.rmtree(half, ignore_errors=True)
+    return f"{title}, {len(lacks)} files, downloaded", []
 
 
 def is_47(program):
@@ -673,7 +798,7 @@ def untested(options, parts):
     lines = [f"- {name}: {line}" for name, verdict, line, *_ in parts if verdict == "not run"]
     if options.quick:
         lines.append("- time and error on transistors: `tools/first-run` without `--quick`")
-    lines += options.gaps if options.check else ["- the tests of this repository: `tools/first-run --check`, 10 to 30 minutes"]
+    lines += options.gaps if options.check else ["- the tests of this repository: `tools/first-run --check`, 35 to 45 minutes"]
     # Without the kit and ngspice both commands leave out what they are named for, and end well.
     brought = (ROOT / KIT / LIBRARY).exists() and (ROOT / NGSPICE).exists()
     first = "" if brought else "first `tools/first-run --ngspice`, then "
@@ -682,10 +807,66 @@ def untested(options, parts):
     jobs = f" --jobs {options.jobs}" if options.jobs else ""
     return ["Not tested on this machine:", "", *lines,
             "- every device of the kit against ngspice, and the rest of the check with it: "
-            f"{first}`{root} tools/check --kit{jobs}`, 10 to 45 minutes",
+            f"{first}`{root} tools/check --kit{jobs}`, 45 to 60 minutes",
             f"- the circuits that were built to make Sumac lie: {first}`{root} python3 -B tests/families/families.py --check "
             f"\"{target}/release/sumac\"`, a few minutes. Some of them are known to come out wrong with exit code 0: \"The record\" "
             "in README.md says how many, and what that means for a circuit of yours", ""]
+
+
+def example_of(name):
+    """The lines that run an example with a kit, for a shell in any folder."""
+    deck, signal, variable, models = EXAMPLES[name]
+    raw, program = f"{Path(deck).stem}.raw", EXE.relative_to(REPO) if REPO in EXE.parents else EXE
+    return [f"cd {shlex.quote(str(REPO))}", f"export {variable}={shlex.quote(str(ROOT / models))}",
+            *([] if EXE.exists() else [*([] if TARGET == (REPO / "target").resolve() else
+                                         [f"export CARGO_TARGET_DIR={shlex.quote(str(TARGET))}"]), "cargo build --release"]),
+            f"{shlex.quote(str(program))} run examples/{deck} --raw {raw}", f"python3 examples/look.py {raw} {signal}"]
+
+
+def sky130():
+    """(what is there, whether it was checked just now). What somebody has put there or changed stays as it is."""
+    own = ROOT / KIT
+    if own.is_symlink() or not own.exists():
+        return kit(None)[0], not own.is_symlink()
+    if (own / LIBRARY).exists():  # Not looked for elsewhere: a link would take its place.
+        return "SkyWater 130 nm, there from before, not checked again", False
+    if not own.is_dir() or any(own.iterdir()):
+        raise Failed(f"{own} is there, but has no {LIBRARY}",
+                     "Nothing was touched. If that folder has changes of yours, keep it: move it away and start this again.")
+    return kit(None)[0], not own.is_symlink()
+
+
+def kits(names):
+    """tools/first-run --kit: each of them, also if one before it fails or needs a program that is not here."""
+    failed, missing = [], []
+    for name in names:
+        say(f"== {name}")
+        try:
+            if name == "sky130":
+                look_for_tools(True, False, want_build=False)
+                line, checked = sky130()
+            else:
+                line, checked = kit_of_files(name)[0], True
+        except Missing as lacks:
+            missing.append(name)
+            say("   MISSING on this machine:" + "".join(f"\n   {what}\n       {how}" for what, how in lacks.args[0]))
+            continue
+        except (Failed, OSError) as error:
+            why, more = error.plain if isinstance(error, Failed) else (str(error), "")
+            failed.append(name)
+            say(f"   FAILED: {why}" + "".join(f"\n   | {each}" for each in more.splitlines()))
+            continue
+        if name == "sky130" and not checked:
+            line += f": {os.path.realpath(ROOT / KIT)}"
+        say("\n".join([f"   {'right' if checked else 'there'}: {line}", *([f"   {KITS['ihp']['note']}"] if name == "ihp" else []),
+                       "   An example with it:", "", *example_of(name), ""]))
+    if len(failed) + len(missing) < len(names):
+        say(f"tools/check finds the kits that are there with\n\nexport SUMAC_REFEREE_ROOT={shlex.quote(str(ROOT))}\n")
+    if missing:
+        say(f"NOT FETCHED: {', '.join(missing)}. Install what is missing for it, see above, then start this again.")
+    if failed or not missing:
+        say(f"FAILED: {', '.join(failed)}" if failed else "OK")
+    return 1 if failed else 2 if missing else 0
 
 
 def report(command, options, facts, parts):
@@ -711,9 +892,15 @@ def main():
     ap.add_argument("--ngspice", action="store_true", help="build ngspice 47, unless there is one, and race against it")
     ap.add_argument("--check", action="store_true", help="run the whole check of this repository, tools/check")
     ap.add_argument("--all", action="store_true", help="--ngspice and --check")
+    ap.add_argument("--kit", action="append", choices=[*EXAMPLES, "all"], metavar="NAME",
+                    help="only fetch the models of a foundry kit: gf180, ihp, sky130 or all; may be repeated. "
+                         "(tools/check --kit is something else: it tests the devices of the kits that are there)")
     ap.add_argument("--jobs", type=int, help="build jobs and test threads (default: one for each thread of the "
                                                  "processor, fewer if the memory is short)")
     options = ap.parse_args()
+    if options.kit and (options.quick or options.ngspice or options.check or options.all or options.jobs is not None):
+        ap.error("--kit only fetches models and goes with no other option: start this again without it for the rest")
+    named = list(EXAMPLES if "all" in (options.kit or []) else dict.fromkeys(options.kit or []))
     options.ngspice |= options.all
     options.check |= options.all
     options.built, options.gaps = 0, []
@@ -725,11 +912,14 @@ def main():
             wanted.append(("ngspice", ngspice, "13 MB to download and a few minutes to build, if there is none"))
         wanted.append(("race" if options.ngspice else "timing", race, "two minutes; five circuits, their time and their error"))
     if options.check:
-        wanted.append(("whole check", check, "10 to 30 minutes; tools/check, log in target/first-run/check.log"))
+        wanted.append(("whole check", check, "35 to 45 minutes; tools/check, log in target/first-run/check.log"))
 
     sys.stdout.reconfigure(errors="replace")
     try:
-        look_for_tools(not options.quick, options.ngspice)
+        if named:
+            look_for_tools(False, False, want_build=False)  # What a single kit needs is asked for when its turn comes.
+        else:
+            look_for_tools(not options.quick, options.ngspice)
     except Missing as missing:
         say("Missing on this machine. Install it, then start this again:")
         for what, how in missing.args[0]:
@@ -754,8 +944,10 @@ def main():
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         if signal.getsignal(number) != signal.SIG_IGN:  # as under nohup
             signal.signal(number, stop)
+    if named:
+        return kits(named)
 
-    say("This takes " + ("10 to 30 minutes" if options.check else "about ten minutes" if options.ngspice else "a few minutes")
+    say("This takes " + ("35 to 45 minutes" if options.check else "about ten minutes" if options.ngspice else "a few minutes")
         + ", and less the second time. What comes:")
     for name, _, what in wanted:
         say(f"  {name:19}{what}")

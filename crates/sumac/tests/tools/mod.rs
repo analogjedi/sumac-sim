@@ -25,6 +25,25 @@ pub fn sky130(test: &str) -> Option<PathBuf> {
     find(&format!("skipped {test}"), "SUMAC_SKY130", "SKY130 library", place)
 }
 
+/// A library of SG13G2, `cornerHBT.lib` or another: in the folder `$SUMAC_IHP_HBT`, or where the kit
+/// comparison looks as well (tests/kit/ihp_hbt.py). A folder may hold the three files of the npn and
+/// nothing else. Then the other libraries are looked for in the next place, or the test is skipped.
+pub fn ihp(test: &str, library: &str) -> Option<PathBuf> {
+    let named = std::env::var_os("SUMAC_IHP_HBT").map(PathBuf::from);
+    let places = named.clone().map_or_else(|| ["-models", ""].map(|end| root().join(format!("deps/ihp-sg13g2{end}"))).to_vec(), |n| vec![n]);
+    let folders: Vec<PathBuf> = places
+        .iter()
+        .flat_map(|place| ["", "ihp-sg13g2/libs.tech/ngspice/models", "libs.tech/ngspice/models"].map(|folder| place.join(folder)))
+        .filter(|folder| folder.join("cornerHBT.lib").is_file())
+        .collect();
+    let found = folders.iter().map(|folder| folder.join(library)).find(|file| file.is_file());
+    if found.is_none() {
+        assert!(named.is_none() || !folders.is_empty(), "SUMAC_IHP_HBT names '{}', where the models are not", places[0].display());
+        eprintln!("skipped {test}: no {library} of the SG13G2 kit; set SUMAC_IHP_HBT to the folder with its models");
+    }
+    found
+}
+
 /// The files `design` and `sm141064` of GF180MCU: in the folder `$SUMAC_GF180`, in a clone of the
 /// foundry's repository, or in an installed kit, whose older releases end in `.ngspice`. The kit
 /// comparison looks in the same places (tests/kit/gf180.py).

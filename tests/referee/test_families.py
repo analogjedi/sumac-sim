@@ -1166,6 +1166,77 @@ class Judges(unittest.TestCase):
         right = self.turned("1.2u", 2e-9)
         self.check("printstep: comparison step 2n 0.0001", right, steps_jump_over_the_chatter=self.turned("1.2u", 2e-9, 1.345), too_slow=slower(right, 1.014))
 
+    def test_rc_switch(self):
+        curves = {"s": lambda s: 2.5 - 2.5 * math.cos(math.tau * s / 10e-6), "i(v1)": lambda s: -2e-4 * (1 + math.sin(math.tau * s / 10e-6))}
+        self.against(of(even(20e-6, 10e-9), curves))
+        right = of(even(20e-6, 100e-9), curves)
+        self.check("rc_switch: 100pF 10ns 0.001", right, charge_lost=edit(right, "i(v1)", lambda s, v: 1.15 * v),
+                   false_peak=edit(right, "s", lambda s, v: 5.2 if 5e-6 < s < 5.2e-6 else v),
+                   voltage_low=edit(right, "s", lambda s, v: 0.9 * v))
+
+    def test_buck(self):
+        curves = {
+            "o": lambda s: 2.0 * (1 - math.exp(-s / 15e-6)),
+            "i(v1)": lambda s: -0.25 * (1 - 0.3 * math.cos(math.tau * s / 10e-6)),
+        }
+        self.against(of(even(60e-6, 20e-9), curves))
+        right = of(even(60e-6, 100e-9), curves)
+        self.check("buck: R=8.39ohm d=0.551u 0.001", right, charge_lost=edit(right, "i(v1)", lambda s, v: 0.85 * v),
+                   false_peak=edit(right, "o", lambda s, v: 2.5 if 10e-6 < s < 10.2e-6 else v),
+                   output_off=edit(right, "o", lambda s, v: 0.95 * v))
+
+    def test_dickson_tank(self):
+        curves = {
+            "out": lambda s: 20.0 - 15.0 * math.exp(-s / 1e-6),
+            "i(vdd)": lambda s: -2e-4 * math.exp(-s / 1.5e-6),
+            "i(v1)": lambda s: 5e-5 * math.exp(-s / 1.5e-6),
+            "i(v2)": lambda s: 8e-5 * math.exp(-s / 1.5e-6),
+        }
+        self.against(of(even(4e-6, 1e-9), curves))
+        right = of(even(4e-6, 1e-9), curves)
+        self.check("dickson_tank: 73.2uH 0.001", right, supply_charge_off=edit(right, "i(vdd)", lambda s, v: 1.03 * v),
+                   clock_charge_off=edit(right, "i(v1)", lambda s, v: 0.97 * v),
+                   peak_off=edit(right, "out", lambda s, v: 1.03 * v))
+
+    def test_dcm_buck(self):
+        stop, period = 167.216e-6, 8.3608e-6
+        def vx(s):
+            ph = (s % period) / period
+            return 11.98 if ph < 0.6 else (-0.7 if ph < 0.85 else 8.1)
+        def il(s):
+            ph = (s % period) / period
+            return 0.8 * ph if ph < 0.6 else (0.48 * (0.85 - ph) / 0.25 if ph < 0.85 else 0.0)
+        curves = {"x": vx, "o": lambda s: 8.1 * (1 - 0.5 * math.exp(-s / 30e-6)), "i(vi)": lambda s: -0.25 if (s % period) / period < 0.6 else 0.0, "i(l1)": il}
+        self.against(of(even(stop, 20e-9), curves))
+        right = of(even(stop, 160e-9), curves)
+        self.check("dcm_buck: 12V roff=41.9k 0.001", right,
+                   false_voltage_peak=edit(right, "x", lambda s, v: 16.99 if s > 140e-6 and v == 8.1 else v),
+                   coil_reverses=edit(right, "i(l1)", lambda s, v: -0.05 if s > 140e-6 and v == 0.0 else v),
+                   charge_lost=edit(right, "i(vi)", lambda s, v: 0.95 * v),
+                   output_off=edit(right, "o", lambda s, v: v + 0.5 if s > 150e-6 else v))
+
+    def test_pulsed_tank(self):
+        w, tau = math.tau * 1e6, 50 / (math.pi * 1e6)
+        # After the pulse, from two of its rates: 10 mA into 100 ohm up to 0.1 us + 10 ns / 2, and back 0.51 us later.
+        def ring(s, f=1.0):
+            def one(s): return math.exp(-s / tau) * math.sin(w * f * s) if s > 0 else 0.0
+            return one(s - 0.105e-6) - one(s - 0.615e-6)
+        right = of(even(40e-6, 20e-9), {"a": ring})
+        self.check("pulsed_tank: Q=50 0.001", right, slow=edit(right, "a", lambda s, v: ring(s, 0.998)),
+                   too_high=edit(right, "a", lambda s, v: 1.05 * v), zero=edit(right, "a", lambda s, v: 0.0))
+
+    def test_mains_bridge(self):
+        def current(s):
+            ph = s % 10e-3
+            return (-1) ** (int(s / 10e-3)) * 2.6 * math.sin(math.pi * (ph - 3e-3) / 1.5e-3) if 3e-3 < ph < 4.5e-3 else 0.0
+        curves = {"p": lambda s: 313.0 * (1 - math.exp(-s / 4e-3)), "i(v1)": current}
+        self.against(of(even(60e-3, 2e-6), curves))
+        right = of(even(60e-3, 20e-6), curves)
+        self.check("mains_bridge: 325V 0.001", right,
+                   rings_on=edit(right, "i(v1)", lambda s, v: v + 0.2 * (-1) ** round(s / 20e-6)),
+                   crest_off=edit(right, "i(v1)", lambda s, v: 1.1 * v if abs(v) > 2.5 else v),
+                   output_off=edit(right, "p", lambda s, v: 1.03 * v))
+
 
 class Families(unittest.TestCase):
     """What all families have in common."""
@@ -1174,11 +1245,12 @@ class Families(unittest.TestCase):
         self.assertEqual({name[5:] for name in dir(Judges) if name.startswith("test_")}, set(families.FAMILIES))
 
     def test_expected_has_every_setting_and_no_other(self):
-        told = families.expected()
-        self.assertEqual(list(told), list(settings()))
-        self.assertLessEqual(max(map(len, told)), 44)
-        self.assertLessEqual({outcome for outcome, _ in told.values()}, set(families.RANK))
-        self.assertEqual([key for key, (outcome, why) in told.items() if (len(why) > 1) != (outcome in ("WRONG", "CRASH"))], [], "a reason for each WRONG")
+        for path in (None, families.HERE / "expected-fast.txt"):
+            told = families.expected(path)
+            self.assertEqual(list(told), list(settings()))
+            self.assertLessEqual(max(map(len, told)), 44)
+            self.assertLessEqual({outcome for outcome, _ in told.values()}, set(families.RANK))
+            self.assertEqual([key for key, (outcome, why) in told.items() if (len(why) > 1) != (outcome in ("WRONG", "CRASH"))], [], "a reason for each WRONG")
         self.assertEqual(sum(len(list(f())) for f in families.FAMILIES.values()), len(settings()), "two settings have one name")
 
     def test_the_longest_step(self):

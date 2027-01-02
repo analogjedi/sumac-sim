@@ -4,7 +4,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 """Fifty power converters, rectifiers and charge pumps as designers draw them.
 
-    python3 tests/power/power.py [--quick] [--reltol 1e-3,1e-4] [-j N] [--only TEXT] PROGRAM
+    python3 tests/power/power.py [--quick] [--preset PRESET] [--expected FILE] [--reltol 1e-3,1e-4] [-j N] [--only TEXT] PROGRAM
 
 PROGRAM is a sumac command, or an ngspice (known by its name).  Every deck of
 tests/power/decks runs at each tolerance.  What is judged are means over the last
@@ -122,7 +122,7 @@ def is_ngspice(program):
     return "ngspice" in os.path.basename(program)
 
 
-def run(program, name, reltol, work, limit, longest=0.0, source=None, extra=""):
+def run(program, name, reltol, work, limit, longest=0.0, source=None, extra="", preset=None):
     """(state, message, seconds, seconds of the analysis, steps, plot)"""
     text = "\n".join(lines(source or os.path.join(HERE, "decks", name + ".cir")))
     folder = tempfile.mkdtemp(prefix=f"{name}-{reltol:g}-", dir=work)
@@ -134,6 +134,8 @@ def run(program, name, reltol, work, limit, longest=0.0, source=None, extra=""):
         else:
             command = [program, "run", "deck.cir", "--raw", "out.raw", "--reltol", f"{reltol:g}",
                        "--threads", "1", "--quiet", "--stats", "stats"]
+            if preset:
+                command += ["--preset", preset]
         start = time.monotonic()
         # A file size limit stands behind the time limit: a run that crawls writes much.
         guarded = ["/bin/sh", "-c", 'ulimit -f 4000000; exec "$@"', "sh"] + command
@@ -267,9 +269,9 @@ def judge(name, reltol, plot, table, allow_flux=True):
     return ("right" if worst <= 1 else "WRONG"), ", ".join(text)
 
 
-def expected():
+def expected(path=None):
     table = {}
-    path = os.path.join(HERE, "expected.txt")
+    path = path or os.path.join(HERE, "expected.txt")
     if os.path.exists(path):
         for line in lines(path):
             if line.strip() and not line.startswith("#"):
@@ -282,6 +284,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("program")
     p.add_argument("--quick", action="store_true")
+    p.add_argument("--preset", help="preset passed to Sumac runs")
+    p.add_argument("--expected", help="expected outcomes file (default: expected-fast.txt with --preset fast, else expected.txt)")
     p.add_argument("--reltol", default="1e-3,1e-4")
     p.add_argument("-j", type=int, default=4)
     p.add_argument("--only", default="")
@@ -289,7 +293,8 @@ def main():
     p.add_argument("--work", help="folder for the runs, made if it is not there; a temporary one otherwise")
     a = p.parse_args()
     program = os.path.abspath(a.program)
-    table, wanted = references(), expected()
+    default_expected = "expected-fast.txt" if (a.preset or "").lower() == "fast" else "expected.txt"
+    table, wanted = references(), expected(a.expected or os.path.join(HERE, default_expected))
     reltols = [1e-3] if a.quick else [float(x) for x in a.reltol.split(",")]
     names = [n for n in CIRCUITS if a.only in n ]
     if not kit():
@@ -304,7 +309,7 @@ def main():
 
         def one(job):
             name, reltol = job
-            state, text, seconds, analysis, steps, plot = run(program, name, reltol, work, a.limit)
+            state, text, seconds, analysis, steps, plot = run(program, name, reltol, work, a.limit, preset=a.preset)
             if state == "ran":
                 state, text = judge(name, reltol, plot, table)
             return name, reltol, state, text, seconds, analysis, steps

@@ -29,12 +29,12 @@ choosing them. Also, "the C-colored SPICE" does not work on a T-shirt. The serio
 
 A compiler that takes its time, fewer EDA engineers who speak the language, and a borrow checker with opinions.
 
-Nor is Rust magic. It will happily compile a wrong equation: every one of the 53 wrong answers in
+Nor is Rust magic. It will happily compile a wrong equation: every one of the 54 wrong answers in
 [our own table](../README.md#the-record) comes from code that compiled. That is what the tests are for.
 
 And it has an escape hatch called `unsafe`. We use it to talk to C and to other simulators, for the threads, and in the
-hottest inner loops. Nine of the fifteen crates, every device model and the netlist reader among them, contain none,
-and the compiler holds them to it. The first command lists the nine, the second tells you where to look first:
+hottest inner loops. Ten of the sixteen crates, every device model and the netlist reader among them, contain none,
+and the compiler holds them to it. The first command lists the ten, the second tells you where to look first:
 
 ```sh
 grep -rl 'forbid(unsafe_code)' crates/*/src/lib.rs

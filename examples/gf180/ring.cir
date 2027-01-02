@@ -4,7 +4,8 @@
 *   python3 examples/look.py ring.raw
 *   python3 examples/look.py ring.raw n1
 *
-* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice.
+* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice:
+* python3 tools/first-run --kit gf180 fetches it and prints the line that does so.
 *
 * Look for: the period of v(n1) is 1.020 ns. An edge goes around the ring twice until it is
 * back as it was, so one inverter takes a twenty-second part of that, 46.4 ps. The wires are

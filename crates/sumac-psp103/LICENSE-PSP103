@@ -1,0 +1,102 @@
+sumac-psp103 is part of Sumac and is distributed under the Mozilla Public
+License, version 2.0 (https://mozilla.org/MPL/2.0/). The terms of NXP
+Semiconductors, Delft University of Technology, and CEA below apply as well, to
+the PSP 103 and JUNCAP 200 equations in it.
+
+The PSP 103 and JUNCAP 200 equations in this crate (the files in src/) are a
+modification, a translation to Rust, of PSP 103.8.2 and JUNCAP 200.6.2,
+developed by NXP Semiconductors, Delft University of Technology, and CEA
+(CEA-Leti), with earlier contributions by Arizona State University and Philips
+Research. They were translated from the Verilog-A files distributed in IHP's
+open SG13G2 kit (https://github.com/IHP-GmbH/IHP-Open-PDK,
+ihp-sg13g2/libs.tech/verilog-a/psp103): psp103.va, Common103_macrodefs.include,
+PSP103_parlist.include, PSP103_scaling.include, PSP103_macrodefs.include,
+PSP103_module.include, JUNCAP200_parlist.include, JUNCAP200_varlist.include,
+JUNCAP200_InitModel.include and JUNCAP200_macrodefs.include.
+
+What was changed: the equations are evaluated in SIMD batches over Sumac's
+deterministic floating-point lanes; derivatives are computed by forward-mode
+dual numbers; Newton steps are restricted with the functions of sumac-bsim4;
+and correlated induced gate noise uses a single internal voltage node.
+
+Each of the Verilog-A source files carries the copyright notice below (with
+version 200.6.2, April 2021 on the four JUNCAP200_*.include files), and
+releasenotesPSP103.8.2.txt holds the Compact Model Coalition In-Code Statement
+that follows it.
+
+psp103.va:
+
+//  (c) Copyright notice
+//
+//  Since 2015 until today, PSP has been co-developed by NXP Semiconductors and
+//  CEA-Leti. For this part of the model, each claim undivided ownership and copyrights
+//  Since 2012 until 2015, PSP has been co-developed by NXP Semiconductors and
+//  Delft University of Technology. For this part of the model, each claim undivided
+//  ownership and copyrights
+//  Until and including 2011, PSP has been co-developed by NXP Semiconductors and
+//  Arizona State University. For this part of the model, NXP Semiconductors claims
+//  undivided ownership and copyrights.
+//
+//
+//  Version: 103.8.2 (PSP), 200.6.2 (JUNCAP), June 2022
+
+releasenotesPSP103.8.2.txt:
+
+======================================================================================
+======================================================================================
+                      Silicon Integration Initiative (Si2)
+                    Compact Model Coalition In-Code Statement
+
+  Software is distributed as is, completely without warranty or service support. The
+  Commissariat a l'energie atomique et aux energies alternatives (CEA), NXP
+  Semiconductors, and Delft University of Technology, along with their employees are
+  not liable for the condition or performance of the software.
+
+  NXP Semiconductors, Delft University of Technology, and CEA own the copyright and
+  grant users a perpetual, irrevocable, worldwide, non-exclusive, royalty-free license
+  with respect to the software as set forth below.
+  
+  NXP Semiconductors, Delft University of Technology, and CEA hereby disclaim all
+  implied warranties.
+
+  NXP Semiconductors, Delft University of Technology, and CEA grant the users the right
+  to modify, copy, and redistribute the software and documentation, both within the
+  user's organization and externally, subject to the following restrictions:
+  
+    1. The users agree not to charge for the NXP Semiconductors, Delft University of
+       Technology, and CEA-developed code itself but may charge for additions,
+       extensions, or support.
+
+    2. In any product based on the software, the users agree to acknowledge NXP
+       Semiconductors, Delft University of Technology, and CEA that developed the
+       software. This acknowledgement shall appear in the product documentation.
+
+    3. Redistributions to others of source code and documentation must retain the
+       copyright notice, disclaimer, and list of conditions.
+
+    4. Redistributions to others in binary form must reproduce the copyright notice,
+       disclaimer, and list of conditions in the documentation and/or other materials
+       provided with the distribution.
+
+  CMC In-Code Statement Revision: 103.8.2 (PSP), 2022/06/21
+                                  200.6.2 (JUNCAP), 2021/04/21
+
+======================================================================================
+======================================================================================
+
+  Authors: G.D.J. Smit, A.J. Scholten, and D.B.M. Klaassen (NXP Semiconductors)
+           O. Rozeau, S. Martinie and T. Poiroux (CEA-Leti)
+
+  Former contributers:
+           G. Gildenblat, W. Yao, Z. Zhu, X. Li and W. Wu (Arizona State University)
+           R. van Langevelde (Philips Research)
+           R. van der Toorn (Delft University of Technology)
+           J.C. Barbé (CEA-Leti)
+
+  The most recent version of the model code, the documentation, and contact
+  information can be found on:
+
+       http://www.cea.fr/cea-tech/leti/pspsupport
+       
+======================================================================================
+======================================================================================

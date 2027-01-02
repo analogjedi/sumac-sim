@@ -1,0 +1,50 @@
+* Eleven inverters of SG13G2's MOSFETs at 1.2 V, chasing each other's tail at 1.71 GHz.
+*
+*   sumac run examples/ihp/ring.cir --raw ring.raw
+*   python3 examples/look.py ring.raw
+*   python3 examples/look.py ring.raw n1
+*
+* IHP in the environment names the folder of the kit SG13G2 with cornerMOSlv.lib:
+* python3 tools/first-run --kit ihp fetches it and prints the line that does so.
+*
+* Look for:
+*
+* the period  v(n1) repeats after 584.7 ps. An edge goes around the ring twice until it is back
+*             as it was, so one inverter takes a twenty-second part of that, 26.6 ps. That is
+*             without wires, which every layout has.
+* the bill    217 uA from vdd in the mean
+*
+* The corners: with mos_ss instead of mos_tt the period is 717.0 ps, and with mos_ff 475.1 ps.
+*
+* This kit works out the areas of drain and source itself, from w and ng. In the other two kits
+* most transistors have none unless you write them. w is the width of all fingers together and ng is their
+* number: with ng=2 on each line the two fingers share a drain, and the ring needs 515.3 ps.
+*
+* ngspice 47 has the same numbers, but it needs the model psp103.osdi, which has to be compiled
+* first. The manual says how. Here the model is built in.
+
+.lib "$IHP/cornerMOSlv.lib" mos_tt
+
+vdd vdd 0 1.2
+
+x1  n1  n2  vdd inverter
+x2  n2  n3  vdd inverter
+x3  n3  n4  vdd inverter
+x4  n4  n5  vdd inverter
+x5  n5  n6  vdd inverter
+x6  n6  n7  vdd inverter
+x7  n7  n8  vdd inverter
+x8  n8  n9  vdd inverter
+x9  n9  n10 vdd inverter
+x10 n10 n11 vdd inverter
+x11 n11 n1  vdd inverter
+.ic v(n1)=0
+
+.subckt inverter in out vdd
+xn out in 0   0   sg13_lv_nmos w=1u l=0.13u
+xp out in vdd vdd sg13_lv_pmos w=2u l=0.13u
+.ends
+
+.tran 1p 10n
+.save v(n1) v(n2) i(vdd)
+.end

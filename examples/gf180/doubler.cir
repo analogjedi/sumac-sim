@@ -4,7 +4,8 @@
 *   python3 examples/look.py doubler.raw
 *   python3 examples/look.py doubler.raw out
 *
-* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice.
+* GF180 in the environment names the folder of the kit with design.spice and sm141064.spice:
+* python3 tools/first-run --kit gf180 fetches it and prints the line that does so.
 *
 * While c1 is low, xn1 charges the capacitor at a from the input. Then c1 lifts a to twice the
 * input, and xp1 lets the charge out. The other half does the same half a period later, and

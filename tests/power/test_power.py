@@ -62,9 +62,10 @@ class Judge(unittest.TestCase):
             self.assertAlmostEqual(error, off)
 
     def test_what_is_expected_is_a_circuit_that_is_not_right(self):
-        for (name, _), state in power.expected().items():
-            self.assertIn(name, CIRCUITS)
-            self.assertIn(state, ("WRONG", "stop", "crawls"))
+        for path in (None, os.path.join(power.HERE, "expected-fast.txt")):
+            for (name, _), state in power.expected(path).items():
+                self.assertIn(name, CIRCUITS)
+                self.assertIn(state, ("WRONG", "stop", "crawls"))
 
 
 class Seconds(unittest.TestCase):
